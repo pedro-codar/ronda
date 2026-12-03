@@ -31,12 +31,15 @@ seguinte.
    3. **O agendador do sistema** (schtasks no Windows, crontab no Mac e no Linux): `ronda agenda ver` grava o
       script em `.ronda/dados/agenda/` e imprime o comando para registrar. O script roda primeiro o gatilho só
       olhando (segundos, sem Claude) e só chama o `claude -p` se há trabalho. **Registrar muda o sistema: só
-      com o sim da pessoa.** Diga também que o Claude sem ninguém precisa das permissões do Ronda liberadas no
-      projeto (`node`, `git`, `supabase`, `gh`).
-3. **Sem ninguém para dizer sim** (a sessão é ela mesma uma rodada sem conversa): escreva a escolha no perfil,
+      com o sim da pessoa.**
+3. **As permissões.** Em qualquer via, a rodada roda sem ninguém para aprovar comando: sem as permissões do
+   Ronda liberadas no projeto, ela para no primeiro `node`. O `agenda ver` imprime o bloco para o
+   `.claude/settings.local.json` do projeto (`node`, `git`, `supabase`, `gh`, ler e escrever arquivo). Mostre-o à
+   pessoa: **quem libera é ela**; você nunca escreve regra de permissão por conta própria.
+4. **Sem ninguém para dizer sim** (a sessão é ela mesma uma rodada sem conversa): escreva a escolha no perfil,
    não registre nada no sistema, e deixe na caixa:
-   `ronda pendencia nova --tipo decisao --titulo "Ligar a agenda do Ronda neste projeto?" --detalhe "<o comando de registrar que o agenda ver imprimiu>" --opcao "registrar como está" --opcao "outro intervalo (diga qual)" --padrao "a rodada só roda quando alguém pede"`.
-4. `ronda agenda ver` de novo: confira a agenda do perfil e diga à pessoa onde ela roda e como desligar.
+   `ronda pendencia nova --tipo decisao --titulo "Ligar a agenda do Ronda neste projeto?" --detalhe "<o comando de registrar que o agenda ver imprimiu>" --opcao "registrar como está" --opcao "outro intervalo (diga qual)" --padrao "a rodada só roda quando alguém pede"`. As permissões também: se faltam, uma pendência `--tipo decisao` com o bloco no `--detalhe`.
+5. `ronda agenda ver` de novo: confira a agenda do perfil e diga à pessoa onde ela roda e como desligar.
 
 ## B. A rodada automática
 

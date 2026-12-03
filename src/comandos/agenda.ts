@@ -33,6 +33,9 @@ import { UsageError } from './uso.ts';
 /** Saída do gatilho quando a rodada termina ali (nada mudou, ou o Supabase local não está de pé). */
 export const SAIDA_SEM_TRABALHO = 9;
 
+/** O que a rodada sem ninguém roda (o CLI do Ronda pelo node, o git, o Supabase local, o gh do nível 3 e 4). */
+export const PERMISSOES_DA_RODADA = ['Bash(node:*)', 'Bash(git:*)', 'Bash(supabase:*)', 'Bash(gh:*)', 'Read', 'Write', 'Edit', 'Glob', 'Grep'];
+
 /** O pedido que a agenda faz ao Claude. */
 export const PEDIDO_DA_RODADA = 'Ronda: rode a rodada automática neste projeto (skills/ronda/AUTOMATICO.md).';
 
@@ -255,7 +258,9 @@ function comoRegistrar(via: ViaDaAgenda, raiz: string, intervalo: number, script
     '  Para registrar (só com o sim da pessoa: muda o sistema):',
     `    ${script.registrar}`,
     `  Para desligar: ${script.desligar}`,
-    '  O script chama "claude" pelo PATH e roda sem ninguém: as permissões do Ronda (node, git, supabase, gh) precisam estar liberadas para este projeto.',
+    '  O script chama "claude" pelo PATH e roda sem ninguém para aprovar comando: sem as permissões do Ronda liberadas',
+    '  no projeto, a rodada para no primeiro comando. Quem libera é a pessoa, no .claude/settings.local.json do projeto:',
+    `    { "permissions": { "allow": [${PERMISSOES_DA_RODADA.map((p) => JSON.stringify(p)).join(', ')}] } }`,
   ];
 }
 
