@@ -47,6 +47,8 @@ export interface Cenario {
   marcas: Record<string, string>;
   canarios: Canario[];
   sql: { criar: string; apagar: string };
+  /** A pista deste cenário (src/pista.ts): o número que trocou o marcador {{pista}}. Sem pista, a 1. */
+  pista?: number;
 }
 
 const APELIDO = /^[a-z][a-z0-9-]*$/;
@@ -101,6 +103,7 @@ export function lerCenario(source: string, rondaDir: string): Cenario {
   for (const [nome, valor] of Object.entries(marcasRaw)) {
     if (!MARCA.test(nome)) p(`a marca "${nome}" precisa ser minúscula com sublinhado.`);
     if ((MARCAS_DA_CONTA_NOVA as readonly string[]).includes(nome)) p(`a marca "${nome}" é do req (a conta nova): escolha outro nome.`);
+    if (nome === 'pista') p('a marca "pista" é do motor (o número da pista, src/pista.ts): escolha outro nome.');
     if (typeof valor !== 'string') p(`a marca "${nome}" precisa ser texto.`);
     marcas[nome] = valor as string;
   }
@@ -126,13 +129,13 @@ export function lerCenario(source: string, rondaDir: string): Cenario {
   };
 }
 
-/** O cenário do projeto, de <projeto>/.ronda/cenario.json. */
+/** O cenário do projeto, de <projeto>/.ronda/cenario.json, na pista 1 (as outras pistas: src/pista.ts). */
 export function carregarCenario(p: Pick<Projeto, 'rondaDir'>): Cenario {
   const file = join(p.rondaDir, PERFIL_CENARIO);
   if (!existsSync(file)) {
     throw new ConfigError(`o projeto não tem o cenário: falta ${file}. O perfil do projeto (etapa "iniciar") declara as contas e as marcas.`);
   }
-  return lerCenario(readFileSync(file, 'utf8'), p.rondaDir);
+  return lerCenario(readFileSync(file, 'utf8').replaceAll('{{pista}}', '1'), p.rondaDir);
 }
 
 /** A conta pelo apelido ou pelo e-mail. */
@@ -141,9 +144,9 @@ export function contaDe(cenario: Cenario, como: string): Conta | undefined {
   return cenario.contas[c] ?? Object.values(cenario.contas).find((x) => x.email === c);
 }
 
-/** Os valores das marcas: as do perfil, mais o e-mail de cada conta (email_<apelido com _>). */
+/** Os valores das marcas: as do perfil, mais o e-mail de cada conta (email_<apelido com _>) e o número da pista. */
 export function valoresDasMarcas(cenario: Cenario): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = { pista: String(cenario.pista ?? 1) };
   for (const c of Object.values(cenario.contas)) out[`email_${c.apelido.replaceAll('-', '_')}`] = c.email;
   return { ...out, ...cenario.marcas };
 }

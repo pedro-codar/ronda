@@ -21,6 +21,8 @@ import { withReadOnly } from '../db.ts';
 import { guardarEnviado, objetoDoStorage } from '../enviados.ts';
 import { ARQUIVO_TEXTO_LIMITE, checkArea, keptHeaders, redact, storedBody, writeEvidence, BODY_LIMIT, type ArquivoEnviado, type Before, type Evidence } from '../evidencia.ts';
 import { RefusedError } from '../guard.ts';
+import { comExclusivo, esperarExclusivo } from '../exclusivo.ts';
+import { canariosDeOutrasPistas, pistasNoBanco } from '../pista.ts';
 import { apiRequest, type ApiRequest, type ApiResponse } from '../http.ts';
 import { canariosNaResposta, marcadoresEm, preencher, valoresDasMarcas, type Cenario } from '../perfil.ts';
 import { ContaNaoConfirmada, credentialsFor, forgetSession, parseSender, senderName, senderVariable, type Sender } from '../sessoes.ts';
@@ -355,6 +357,8 @@ async function confirmarContaNova(ctx: Contexto, area: string, conta: ContaNova)
 
 /** Manda e grava a evidência, sem imprimir nada. */
 export async function sendReq(ctx: Contexto, input: ReqInput): Promise<SentReq> {
+  // Outra pista com o exclusivo (a configuração do Auth, o lote, o conserto): espera ela soltar.
+  await esperarExclusivo(ctx.projeto.dadosDir, ctx.pista);
   const cenario = ctx.cenario();
   const { projeto, dirs } = ctx;
   const antes: SentReq[] = [];
@@ -392,8 +396,14 @@ export async function sendReq(ctx: Contexto, input: ReqInput): Promise<SentReq> 
     ...(plan.arquivoDados ? { rawBody: plan.arquivoDados } : { body: plan.bodySent }),
   };
   const responses: ApiResponse[] = [];
-  if (plan.parallel) responses.push(...(await Promise.all(Array.from({ length: plan.times }, () => apiRequest(projeto.apiUrl, req)))));
-  else for (let i = 0; i < plan.times; i++) responses.push(await apiRequest(projeto.apiUrl, req));
+  const mandar = async () => {
+    if (plan.parallel) responses.push(...(await Promise.all(Array.from({ length: plan.times }, () => apiRequest(projeto.apiUrl, req)))));
+    else for (let i = 0; i < plan.times; i++) responses.push(await apiRequest(projeto.apiUrl, req));
+  };
+  // O lote é do projeto inteiro: o limite de tentativas do Auth é por endereço, e todas as pistas mandam do mesmo
+  // 127.0.0.1. Enquanto ele manda, a pista fica com o exclusivo e as outras esperam.
+  if (plan.times > 1) await comExclusivo(ctx.projeto.dadosDir, dirs.travas, ctx.pista, `req --repetir (pista ${ctx.pista})`, mandar);
+  else await mandar();
   const first = responses[0]!;
 
   let repeat: Evidence['repeat'];
@@ -404,6 +414,7 @@ export async function sendReq(ctx: Contexto, input: ReqInput): Promise<SentReq> 
     repeat = { times: plan.times, parallel: plan.parallel, statuses, counts, distinctBodies: new Set(responses.map((r) => redact(r.text))).size };
   }
   const canarios = canariosNaResposta(cenario, first.text);
+  const outrasPistas = canariosDeOutrasPistas(ctx.lab?.dev ?? projeto, ctx.pista, first.text, pistasNoBanco(ctx.projeto.dadosDir));
   let contaNova: Evidence['contaNova'];
   if (plan.contaNovaGerada) contaNova = { email: plan.contaNovaGerada.email, uso: 'cadastrada neste envio' };
   else if (plan.sender.kind === 'nova') contaNova = { email: plan.sender.conta.email, uso: 'mandou', confirmacao: plan.sender.conta.confirmacao };
@@ -412,6 +423,7 @@ export async function sendReq(ctx: Contexto, input: ReqInput): Promise<SentReq> 
       area: plan.area,
       date,
       como: senderName(plan.sender),
+      pista: ctx.pista,
       rotulo: plan.rotulo,
       writes: plan.writes,
       request: {
@@ -433,6 +445,7 @@ export async function sendReq(ctx: Contexto, input: ReqInput): Promise<SentReq> 
         cut: redact(first.text).length > BODY_LIMIT,
       },
       ...(canarios.length ? { canarios } : {}),
+      ...(outrasPistas.length ? { outrasPistas } : {}),
       ...(repeat ? { repeat } : {}),
       curl: curlOf(projeto.apiUrl.origin, plan),
     },
@@ -479,7 +492,7 @@ export async function runReq(ctx: Contexto, input: ReqInput, out: (t: string) =>
     out(`evidência ${a.id}  (${a.ev.rotulo}, antes deste envio)  →  ${a.ev.como}  ${a.plan.method} ${redact(a.ev.request.pathSent)}  →  HTTP ${a.first.status}`);
     if (a.ev.contaNova) out(`  conta nova: ${a.ev.contaNova.email}`);
   }
-  out(`evidência ${id}  →  ${ctx.projeto.apiUrl.host}${ctx.lab ? ` (laboratório do ar, commit ${ctx.lab.estado.curto})` : ''}  (${file})`);
+  out(`evidência ${id}  →  ${ctx.projeto.apiUrl.host}${ctx.lab ? ` (laboratório do ar, commit ${ctx.lab.estado.curto})` : ''}${ctx.pista === 1 ? '' : `  [pista ${ctx.pista}]`}  (${file})`);
   out(`${ev.como}  ${plan.method} ${redact(ev.request.pathSent)}  →  HTTP ${first.status}`);
   if (ev.contaNova?.uso === 'cadastrada neste envio') {
     const nova = lerContasNovas(ctx.dirs.contasNovas).find((c) => c.email === ev.contaNova!.email);
@@ -490,6 +503,9 @@ export async function runReq(ctx: Contexto, input: ReqInput, out: (t: string) =>
   }
   if (ev.request.arquivo) out(`  arquivo: ${ev.request.arquivo.nome}, ${ev.request.arquivo.bytes} bytes, ${ev.request.arquivo.tipo}`);
   if (ev.canarios) out(`  canário(s) na resposta: ${ev.canarios.join(', ')}`);
+  for (const o of ev.outrasPistas ?? []) {
+    out(`  canário(s) da pista ${o.pista} na resposta: ${o.textos.join(', ')} (a leitura alcança o cenário de outra pista; quem prova é o canário desta pista, a ${ctx.pista}. Se é a dona lendo o próprio dado, as pistas se cruzaram: diga no relatório)`);
+  }
   if (ev.before?.note) out(`  antes: ${ev.before.note}`);
   else if (ev.before) out(`  antes: ${ev.before.rows.length}${ev.before.cut ? '+' : ''} linha(s) de ${ev.before.table} guardadas na evidência (para desfazer)`);
   else if (['PATCH', 'PUT', 'DELETE'].includes(plan.method) && plan.pathSent.startsWith('/rest/v1/')) {

@@ -8,10 +8,9 @@
 //             cadastrou (e as linhas que apontam para elas sem cascata) e roda o SQL de apagar
 //
 // Só aqui o Ronda escreve no banco. A inspeção (o `req`) só lê o banco, e escreve só pela API, como o app.
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { withWrite } from '../db.ts';
-import { apiRequest, loginSession } from '../http.ts';
+import { sqlDaPista } from '../pista.ts';
+import { apiRequest } from '../http.ts';
 import { preencher, valoresDasMarcas, type Cenario } from '../perfil.ts';
 import { PERFIL_JSON, temPerfil } from '../perfil-projeto.ts';
 import { conferirPerfil, linhasDaConferencia } from './perfil.ts';
@@ -20,9 +19,12 @@ import { esquecerEnviados, lerEnviados } from '../enviados.ts';
 import { credentialsFor, forgetAllSessions, parseSender } from '../sessoes.ts';
 import type { Contexto } from '../contexto.ts';
 
+/** O SQL do cenário, na pista do comando (o marcador {{pista}} trocado pelo número dela). */
 function sql(ctx: Contexto, rel: string): string {
-  return readFileSync(join(ctx.projeto.rondaDir, rel), 'utf8');
+  return sqlDaPista(ctx.projeto, rel, ctx.pista);
 }
+
+const naPista = (ctx: Contexto): string => (ctx.pista === 1 ? '' : ` da pista ${ctx.pista}`);
 
 export async function runCenarioCriar(ctx: Contexto, out: (t: string) => void = console.log): Promise<number> {
   const cenario = ctx.cenario();
@@ -31,8 +33,8 @@ export async function runCenarioCriar(ctx: Contexto, out: (t: string) => void = 
     await c.query(sql(ctx, cenario.sql.criar));
   });
   forgetAllSessions({ file: ctx.dirs.sessoes, locksDir: ctx.dirs.travas });
-  out(`Cenário criado no banco local (${ctx.projeto.dbUrl.host}): ${Object.keys(cenario.contas).length} contas, ${cenario.canarios.length} canários.`);
-  out('Confira com: cenario conferir');
+  out(`Cenário${naPista(ctx)} criado no banco local (${ctx.projeto.dbUrl.host}): ${Object.keys(cenario.contas).length} contas, ${cenario.canarios.length} canários.`);
+  out(`Confira com: cenario conferir${ctx.pista === 1 ? '' : ` --pista ${ctx.pista}`}`);
   return 0;
 }
 
@@ -84,7 +86,7 @@ export async function runCenarioApagar(ctx: Contexto, out: (t: string) => void =
   if (novas.length) {
     out(`Contas novas que o req cadastrou: ${r.contas} apagada(s) do Auth local${r.linhas ? `, com ${r.linhas} linha(s) que apontavam para elas sem cascata` : ''}.`);
   }
-  out(`Cenário apagado do banco local (${ctx.projeto.dbUrl.host}).`);
+  out(`Cenário${naPista(ctx)} apagado do banco local (${ctx.projeto.dbUrl.host}).`);
   if (ficaram.length) {
     out(`Ficaram no Storage (apague pelo req, com DELETE, como quem pode): ${ficaram.join('; ')}`);
     return 1;
@@ -104,7 +106,9 @@ export async function conferir(ctx: Contexto, cenario: Cenario = ctx.cenario()):
   const contas: Conferencia['contas'] = [];
   for (const c of Object.values(cenario.contas)) {
     try {
-      tokens[c.apelido] = (await loginSession(ctx.projeto.apiUrl, anon, c.email, cenario.senha)).access_token;
+      // O login fica guardado (o req o reaproveita): com várias pistas, o limite de entradas do Auth por endereço
+      // é de todas juntas.
+      tokens[c.apelido] = (await credentialsFor(ctx.projeto.apiUrl, anon, { kind: 'user', conta: c }, cenario.senha, { file: ctx.dirs.sessoes, locksDir: ctx.dirs.travas })).token;
       contas.push({ apelido: c.apelido, ok: true });
     } catch (err) {
       contas.push({ apelido: c.apelido, ok: false, erro: (err as Error).message.split('\n')[0]! });

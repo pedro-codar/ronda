@@ -170,8 +170,21 @@ function linhaDaAgenda(s: Situacao): string {
   return `<p class="meta agenda">Rodada automática ${onde}${ultima}.</p>`;
 }
 
+/** O que corre agora: várias inspeções podem estar rodando ao mesmo tempo, cada uma na sua pista. */
+function linhaDoAgora(s: Situacao): string {
+  const a = s.agora;
+  if (!a) return '';
+  const partes: string[] = [];
+  if (a.rodadaAutomatica) partes.push(`a rodada automática começou às ${esc(dataBr(a.rodadaAutomatica))}`);
+  for (const p of a.pistas) partes.push(`pista ${p.pista}: ${esc(p.para)}${p.areas.length ? ` (${esc(p.areas.join(', '))})` : ''}, desde ${esc(dataBr(p.desde))}`);
+  if (a.exclusivo) partes.push(`o exclusivo está com a pista ${a.exclusivo.pista} (${esc(a.exclusivo.para)}) até ${esc(dataBr(a.exclusivo.ate))}`);
+  return `<p class="meta agora">Correndo agora: ${partes.join(' · ')}. Esta página é um retrato: as rodadas em curso entram no placar quando fecham.</p>`;
+}
+
 function linhaDaArea(a: AreaNoPainel): string {
-  const situacao = a.abertos
+  const situacao = a.emInspecao !== undefined
+    ? `<span class="chip cinza">em inspeção agora (pista ${a.emInspecao})</span>${a.abertos ? ` <span class="chip vermelho">${plural(a.abertos, 'aberto', 'abertos')}</span>` : ''}`
+    : a.abertos
     ? `<span class="chip vermelho">${plural(a.abertos, 'aberto', 'abertos')}</span>`
     : a.ultimaRodada
       ? '<span class="chip verde">nada aberto</span>'
@@ -378,6 +391,7 @@ export function paginaDaSituacao(s: Situacao, versao = ''): string {
   <h1>Segurança de ${esc(nomeDoProjeto)}</h1>
   <p class="meta">Gerado em ${esc(dataBr(s.geradoEm.toISOString()))}${s.perfil.estado === 'ok' ? ` · ${plural(s.areas.filter((a) => !a.foraDoPerfil).length, 'área', 'áreas')} no perfil` : ''} · ${plural(s.rodadas, 'inspeção registrada', 'inspeções registradas')}${linhaDoLab} · página local, não se publica (mostra furos abertos).</p>
   ${linhaDaAgenda(s)}
+  ${linhaDoAgora(s)}
   ${caixaDePendencias(s.pendencias)}
   <div class="resposta ${r.tom}"><div class="titulo">${esc(r.titulo)}</div><p>${esc(r.detalhe)}</p></div>
   ${numeros}

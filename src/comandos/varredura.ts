@@ -218,7 +218,7 @@ async function semLogin(ctx: Contexto, d: Descoberta, perfil: Perfil): Promise<s
 }
 
 function gravar(ctx: Contexto, nome: string, linhas: string[]): string {
-  const dir = join(ctx.projeto.dadosDir, 'varredura');
+  const dir = ctx.dirs.varredura;
   mkdirSync(dir, { recursive: true });
   const carimbo = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
   const arquivo = join(dir, `${carimbo}-${nome}.md`);

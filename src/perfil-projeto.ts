@@ -14,6 +14,7 @@
 //     "no_ar": { "fonte": "branch", "ref": "main" },
 //     "laboratorio": { "usar": true, "deslocamento": 1000 },
 //     "automacao": 2,
+//     "pistas": 4,
 //     "agenda": { "via": "sistema", "intervalo": 60 },
 //     "conserto": { "base": "main", "prefixo": "ronda/", "migrations": "supabase/migrations" },
 //     "dados": { "schemas": ["public"], "buckets": ["exames"] },
@@ -37,6 +38,8 @@ export const NIVEIS_DE_AUTOMACAO: Record<number, string> = {
   4: 'rodada sozinha: roda pela agenda, sem ninguém pedir, e entrega como o 3; nunca mescla',
 };
 export const AUTOMACAO_PADRAO = 2;
+/** Quantas pistas a inspeção do projeto inteiro abre por padrão. */
+export const PISTAS_PADRAO = 4;
 
 /**
  * Onde a agenda do nível 4 roda, na ordem de preferência: a tarefa agendada do app Claude (local), o `/loop`
@@ -112,6 +115,11 @@ export interface Perfil {
    */
   laboratorio: { usar: boolean; deslocamento: number; project_id?: string };
   automacao: 1 | 2 | 3 | 4;
+  /**
+   * Quantas pistas a inspeção do projeto inteiro abre por padrão (src/pista.ts): quantas áreas correm ao mesmo
+   * tempo, cada uma com o seu cenário. O teto é o da máquina (o `pista lista` diz). Perfil antigo: o padrão.
+   */
+  pistas: number;
   /** A agenda da rodada automática (nível 4): onde roda e de quantos em quantos minutos. */
   agenda?: { via: ViaDaAgenda; intervalo: number };
   conserto: { base: string; prefixo: string; migrations: string };
@@ -295,6 +303,13 @@ export function conferirPerfilCru(raw: unknown): { perfil?: Perfil; problemas: s
     else p(`"automacao" é um número de 1 a 4 (padrão ${AUTOMACAO_PADRAO}): ${Object.entries(NIVEIS_DE_AUTOMACAO).map(([k, v]) => `${k} = ${v.split(':')[0]}`).join('; ')}.`);
   }
 
+  // pistas
+  let pistas = PISTAS_PADRAO;
+  if (raw.pistas !== undefined) {
+    if (typeof raw.pistas === 'number' && Number.isInteger(raw.pistas) && raw.pistas >= 1 && raw.pistas <= 8) pistas = raw.pistas;
+    else p(`"pistas" é quantas áreas a inspeção roda ao mesmo tempo, cada uma na sua pista: um inteiro de 1 a 8 (padrão ${PISTAS_PADRAO}).`);
+  }
+
   // agenda
   let agenda: Perfil['agenda'];
   if (raw.agenda !== undefined && raw.agenda !== null) {
@@ -374,12 +389,12 @@ export function conferirPerfilCru(raw: unknown): { perfil?: Perfil; problemas: s
       }
   }
 
-  const conhecidos = new Set(['versao', 'empresa', 'papeis', 'areas', 'sem_canario', 'no_ar', 'laboratorio', 'automacao', 'agenda', 'conserto', 'dados', 'servicos_de_fora', 'origem', '$comentario']);
+  const conhecidos = new Set(['versao', 'empresa', 'papeis', 'areas', 'sem_canario', 'no_ar', 'laboratorio', 'automacao', 'pistas', 'agenda', 'conserto', 'dados', 'servicos_de_fora', 'origem', '$comentario']);
   for (const k of Object.keys(raw)) if (!conhecidos.has(k)) p(`campo desconhecido "${k}" (os campos são: ${[...conhecidos].filter((c) => c !== '$comentario').join(', ')}).`);
 
   if (problemas.length || !empresa) return { problemas };
   return {
-    perfil: { versao: VERSAO_DO_PERFIL, empresa, papeis, areas, sem_canario: semCanario, no_ar: noAr, laboratorio, automacao, ...(agenda ? { agenda } : {}), conserto, dados, servicos_de_fora: servicos, origem },
+    perfil: { versao: VERSAO_DO_PERFIL, empresa, papeis, areas, sem_canario: semCanario, no_ar: noAr, laboratorio, automacao, pistas, ...(agenda ? { agenda } : {}), conserto, dados, servicos_de_fora: servicos, origem },
     problemas,
   };
 }
@@ -512,6 +527,7 @@ export function perfilEmTexto(perfil: Perfil, regrasDaCasa?: string): string[] {
       : `Laboratório do ar: não${o('laboratorio')}.`,
   );
   out.push(`Automação: nível ${perfil.automacao}, ${NIVEIS_DE_AUTOMACAO[perfil.automacao]}${o('automacao')}.`);
+  out.push(`Pistas: até ${perfil.pistas} área(s) ao mesmo tempo na inspeção do projeto inteiro, cada uma com o seu cenário (o teto é o da máquina)${o('pistas')}.`);
   if (perfil.agenda || perfil.automacao === 4) {
     out.push(
       perfil.agenda

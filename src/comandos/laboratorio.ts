@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { baseName, loadFindingStates, loadInspections, type FindingState, type Inspection, type InspectionResult } from '../achados.ts';
 import { notReplayable, signal } from '../conserto.ts';
 import { abrirContexto, type Contexto } from '../contexto.ts';
+import { pedidoNaPista } from '../pista.ts';
 import { localDate, readEvidence, type Evidence } from '../evidencia.ts';
 import {
   arquivoDoEstado,
@@ -55,7 +56,7 @@ export interface LabDeps {
 const TEMPO_DO_START = 20 * 60_000;
 
 /** O que o laboratório grava em .ronda/dados/laboratorio e o `lab parar` apaga (as evidências ficam). */
-const DO_LABORATORIO = ['sessoes.json', 'contas-novas.json', 'arquivos-enviados.json', 'exclusivo.json', 'descoberta.json', 'varredura'];
+const DO_LABORATORIO = ['sessoes.json', 'contas-novas.json', 'arquivos-enviados.json', 'exclusivo.json', 'descoberta.json', 'varredura', 'pistas'];
 
 function perfilComLab(dev: Projeto): Perfil {
   const perfil = carregarPerfil(dev);
@@ -335,13 +336,14 @@ export async function runLabReteste(
         continue;
       }
       try {
+        const pedido = pedidoNaPista(ctx.lab?.dev ?? ctx.projeto, antes.pista, ctx.pista ?? 1, antes.request);
         const { id: novoId, ev } = await enviar({
           area: f.area,
           como: antes.como,
           method: antes.request.method,
-          path: antes.request.path,
-          ...(antes.request.body !== undefined ? { body: antes.request.body } : {}),
-          ...(antes.request.headers ? { headers: headersOf(antes) } : {}),
+          path: pedido.path,
+          ...(pedido.body !== undefined ? { body: pedido.body } : {}),
+          ...(pedido.headers ? { headers: headersOf({ ...antes, request: pedido }) } : {}),
           ...(antes.repeat ? { repetir: antes.repeat.times, ...(antes.repeat.parallel ? { paralelo: true } : {}) } : {}),
           rotulo: `ar ${f.id} ${papel}`,
         });
