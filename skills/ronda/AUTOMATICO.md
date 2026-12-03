@@ -131,9 +131,9 @@ Se a rodada não consertou, não há o que voltar.
 
 ### B.6 Fechar a rodada
 
-1. `ronda situacao`: grava o painel, com a caixa no topo.
-2. `ronda agenda fim --resumo "<uma linha: áreas olhadas, achados novos, consertos, pendências deixadas>"`. Se a
+1. `ronda agenda fim --resumo "<uma linha: áreas olhadas, achados novos, consertos, pendências deixadas>"`. Se a
    rodada não pôde terminar o que o gatilho pediu, `--parou "<motivo>"`: a próxima refaz.
+2. `ronda situacao`, depois do `fim`: grava o painel com a caixa no topo e esta rodada como a última.
 3. A última mensagem, curta: o que mudou, o que a rodada fez, os achados novos (o F-NNN e uma frase), a branch ou
    a PR, e quantas pendências esperam a pessoa (com os P-NNN). Sem pergunta: a pergunta está na caixa.
 
