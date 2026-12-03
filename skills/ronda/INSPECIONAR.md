@@ -148,6 +148,11 @@ ronda achado novo --area <área> --alvo <o target da rodada> --atacante <o attac
   --perigo <critico|alto|medio|baixo> --nota "<o que é, numa frase>. Evidências <controle>, <ataque>. Conserto: <o da classe, adaptado>"
 ```
 
+A nota é o que o brief de conserto leva para quem vai consertar sem conhecer o Ronda: a frase de negócio clara,
+e o `Conserto:` adaptado ao projeto. Quando um conserto só fecha alvos diferentes (a mesma função de apoio
+frouxa por trás de duas tabelas), diga na nota de cada um `Causa: <nome curto>`, o mesmo nos dois: o
+`conserto brief --causa` os junta.
+
 Um achado por alvo e atacante (o par que o reteste usa): o mesmo furo com dois atacantes são dois achados.
 Já existe achado com o mesmo alvo e atacante (`ronda achado ver`): cite o F-NNN, não crie outro. O perigo:
 
@@ -320,13 +325,19 @@ rodada. Recusada, o mesmo tipo não volta a ser proposto. Ajuste pedido: reescre
    gravados e as propostas na caixa, com o P-NNN; se nenhum, diga "nenhum" e por quê) e quantas pistas
    correram ao mesmo tempo.
    Feche com uma linha: para consertar, a pessoa pede "conserta os achados" (o roteiro do `CONSERTAR.md`, até
-   onde o nível de automação do perfil deixa).
+   onde o nível de automação do perfil deixa) ou leva o brief de cada um para outra sessão (no nível 1, os
+   briefs já saem prontos: seção 3).
 
 ## 3. No fim
 
 - Desfaça o que escreveu e confira. Feche toda pista que você abriu (`ronda pista fechar N`; `ronda pista lista`
   sem nenhuma aberta). O cenário da pista 1 fica de pé para o reteste; quem quiser tirá-lo roda
   `ronda cenario apagar`.
+- **Nível 1** (`automacao` 1 no perfil, só relatório): a saída da inspeção é o **brief** de cada achado aberto,
+  `ronda conserto brief --causa` (o `CONSERTAR.md`, seção 7). No resumo para a pessoa, cada achado traz o
+  caminho do brief dele: é o texto que ela cola na sessão que vai consertar (um card, a sessão de um colega). Na
+  volta, `/ronda fechar F-NNN` confere. Nos outros níveis, gere o brief quando a pessoa disser que o conserto vai
+  para outra sessão.
 - `ronda situacao` grava a página da situação (o placar por área, os achados com o conserto) para a pessoa
   abrir; o conserto de cada achado é o que vem depois de "Conserto:" na nota do `achado novo`.
 - `ronda exclusivo soltar`, se você pegou (`ronda exclusivo ver`).

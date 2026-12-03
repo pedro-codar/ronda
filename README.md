@@ -59,6 +59,13 @@ Claude julga cada um; `conserto provar` confere e só então o achado vira `corr
 e de depois ligadas. Ataque fechado com o controle quebrado é conserto ruim, não fechado. O achado fica `fechado`
 no reteste de uma inspeção depois que a branch entra na base.
 
+O conserto também pode acontecer em outra sessão (um card, a sessão de um colega, a PR de outra pessoa). O
+Ronda direciona o Claude Code de quem conserta: `conserto brief` transforma o achado num texto que uma sessão
+que não conhece o Ronda executa sozinha (o furo, onde está, a prova, quem precisa continuar conseguindo, o
+conserto da classe, as regras da casa e o comando que confere). No nível 1, a inspeção já entrega o brief de
+cada achado. Na volta, "/ronda fechar F-NNN": o `reteste` refaz a prova e as provas `protegido` de hoje, o
+Claude julga e o `fechar --reteste` fecha o achado, se o conserto já está na base.
+
 ## O que está no ar
 
 O desenvolvimento anda à frente do que está publicado: o furo fechado numa branch continua aberto para quem usa
@@ -157,8 +164,10 @@ do git do projeto.
 | `req --area <área> --como <conta\|sem-login\|nova> <MÉTODO> <caminho>` | manda à API local e grava a evidência numerada do dia: pedido, resposta, curl, as linhas de antes de cada PATCH/PUT/DELETE, nenhum token. Aceita `--body`, `--body-arquivo`, `--arquivo` (sobe ao Storage; a evidência guarda nome, tamanho e tipo), `--header`, `--rotulo`, `--sessao-nova`, `--repetir N [--paralelo]` e as marcas do cenário (`{{empresa_a}}`). `{{email_novo}}` cadastra uma conta nova e `--como nova` manda como ela; o `cenario apagar` a tira. No `--repetir`, `{{n}}` (o número do envio) e `{{email_novo}}` mudam a cada envio, e a evidência guarda o que foi em cada um (a corrida de N cadastros contra um teto). `--campo nome=valor` e `--campo nome=@arquivo` mandam um formulário multipart (com o sha256 do arquivo); `--autorizacao <nome>` manda o token de parceiro que o cenário declara, com `--como sem-login`, e nunca o grava. Com o alvo no Auth, mostra o limite do `[auth.rate_limit]`. Alvo que fala com serviço de fora (a Edge, a função do banco, o gatilho): um envio passa com aviso; o lote só com a aprovação do dia, senão recusa e deixa a pendência na caixa |
 | `aprovar lote <alvo> --vezes N --por <quem> \| aprovar ver` | grava o sim da pessoa para o lote do `req` num alvo que fala com fora: só hoje, até N envios. Resolve a pendência do lote daquele alvo. O serviço que o perfil marca com `"teste"` passa sem aprovação |
 | `achado novo\|muda\|ver` | o registro dos achados F-NNN, com trava entre processos |
-| `fechar --area <área> [--dia]` | confere a forma da rodada e do relatório, recusa vazou sem achado, grava o registro e faz o reteste |
+| `fechar --area <área> [--dia] [--reteste]` | confere a forma da rodada e do relatório, recusa vazou sem achado, grava o registro e faz o reteste; com `--reteste`, a rodada é o rascunho do `reteste`. O achado aberto só fecha quando o código testado está na base do conserto |
+| `reteste [F-NNN ...] [--sem-regressao]` | depois de um conserto feito fora (um card, outra sessão, uma PR): refaz o controle, o ataque e o desfazer de cada achado e as provas `protegido` de hoje, e escreve `.ronda/dados/evidencias/<área>/<dia>/_reteste.json` para o Claude julgar |
 | `conserto refazer [F-NNN ...]` | depois do conserto aplicado e commitado: refaz o controle, o ataque e o desfazer de cada achado e toda prova `protegido` que existia, e escreve o rascunho da prova em `.ronda/dados/consertos/<dia>/_conserto.json` |
+| `conserto brief [F-NNN ...] [--causa]` | o brief de conserto, para colar numa sessão do Claude Code que não conhece o Ronda: o furo, onde está, a prova (as evidências pelo caminho, sem token), quem precisa continuar conseguindo, o conserto e a prova de que fechou da classe, as regras da casa e o comando que confere. `--causa` junta os achados da mesma causa. Grava em `.ronda/dados/briefs/` e imprime |
 | `conserto provar [--dia]` | confere a prova julgada (a mesma requisição, depois do commit, sem regressão) e o código do conserto (migration nova, commitada, aplicada no banco local, numa branch que não é a base, sem apagar tabela nem abrir tudo); o que fechou vira `corrigido`. Saída 6 recusado, 8 nem tudo fechou |
 | `situacao [--abrir]` | a página local da situação em `.ronda/dados/situacao.html` (sem rede): a caixa de pendências no topo, estou seguro?, o placar por área do perfil, os achados abertos por perigo com o conserto proposto, os fechados e o caminho até as evidências |
 | `agenda gatilho [--so-olhar] [--json]` | a rodada automática (nível 4) só trabalha se algo mudou desde a última: diz o que mudou, as áreas para olhar e o estado da árvore, e deixa a rodada em curso (as áreas dela correm em pistas); sem mudança, ou com o Supabase local desligado, sai 9 em segundos |

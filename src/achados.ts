@@ -295,10 +295,12 @@ export function applyRoundRetest(
   date: string,
   scope: string,
   merged?: (commit: string) => boolean,
-): { findings: FindingState[]; closed: string[]; reopened: string[]; waiting: string[] } {
+  headInBase?: boolean,
+): { findings: FindingState[]; closed: string[]; reopened: string[]; waiting: string[]; waitingOpen: string[] } {
   const closed: string[] = [];
   const reopened: string[] = [];
   const waiting: string[] = [];
+  const waitingOpen: string[] = [];
   const day = date.slice(0, 10);
   const ids = (list: readonly RoundOutcome[]) => [...new Set(list.flatMap((o) => o.evidence))].join(', ');
   const next = findings.map((f) => {
@@ -314,13 +316,19 @@ export function applyRoundRetest(
       waiting.push(f.id);
       return f;
     }
+    // O aberto consertado fora do roteiro (sem a prova do conserto): o reteste recusou no código que está na
+    // máquina, mas esse código ainda não entrou na base. Fecha quando entrar.
+    if (f.status === 'aberto' && headInBase === false) {
+      waitingOpen.push(f.id);
+      return f;
+    }
     if (f.status === 'aberto' || f.status === 'corrigido') {
       closed.push(f.id);
       return { ...f, status: 'fechado' as const, history: [...f.history, { date: day, status: 'fechado' as const, note: `reteste recusou (${scope}; evidências ${ids(mine)})` }] };
     }
     return f;
   });
-  return { findings: next, closed, reopened, waiting };
+  return { findings: next, closed, reopened, waiting, waitingOpen };
 }
 
 /**
@@ -455,6 +463,8 @@ export interface RecordInput {
   merged?: (commit: string) => boolean;
   /** A rodada foi contra o laboratório do ar, neste commit: o reteste vai para `live`, e o estado não muda. */
   live?: { commit: string };
+  /** O código testado está na base? false: o aberto recusado espera (não fecha). */
+  headInBase?: boolean;
   /** A pista em que a rodada correu, quando não é a 1. */
   pista?: number;
 }
@@ -464,6 +474,8 @@ export interface RecordedInspection {
   file: string;
   /** Os corrigidos que o reteste recusou de novo, mas cujo conserto ainda não entrou na base. */
   waiting?: string[];
+  /** Os abertos que o reteste recusou, mas o código testado ainda não está na base. */
+  waitingOpen?: string[];
   /** Os registros da mesma rodada que este substituiu (nome do arquivo). */
   replaced?: string[];
 }
@@ -472,15 +484,15 @@ export interface RecordedInspection {
 export function recordInspection(input: RecordInput): RecordedInspection {
   const date = (input.date ?? new Date()).toISOString();
   const findings = loadFindingStates(input.files.findings);
-  let retest: { closed: string[]; reopened: string[]; waiting: string[] };
+  let retest: { closed: string[]; reopened: string[]; waiting: string[]; waitingOpen: string[] };
   let live: { leaking: string[]; refused: string[] } | undefined;
   if (input.live) {
     const r = applyLiveRetest(findings, input.roundOutcomes, date, input.scope, input.live.commit);
     if (r.leaking.length || r.refused.length) checkedSave(r.findings, input.files.findings);
-    retest = { closed: [], reopened: [], waiting: [] };
+    retest = { closed: [], reopened: [], waiting: [], waitingOpen: [] };
     live = r;
   } else {
-    const r = applyRoundRetest(findings, input.roundOutcomes, date, input.scope, input.merged);
+    const r = applyRoundRetest(findings, input.roundOutcomes, date, input.scope, input.merged, input.headInBase);
     if (r.closed.length || r.reopened.length) checkedSave(r.findings, input.files.findings);
     retest = r;
   }
@@ -510,7 +522,7 @@ export function recordInspection(input: RecordInput): RecordedInspection {
   const replaced = replaceSameRound(dir, inspection);
   const file = join(dir, inspectionFileName(inspection));
   writeFileSync(file, `${JSON.stringify(inspection, null, 2)}\n`, 'utf8');
-  return { inspection, file, ...(replaced.length ? { replaced } : {}), ...(retest.waiting.length ? { waiting: retest.waiting } : {}) };
+  return { inspection, file, ...(replaced.length ? { replaced } : {}), ...(retest.waiting.length ? { waiting: retest.waiting } : {}), ...(retest.waitingOpen.length ? { waitingOpen: retest.waitingOpen } : {}) };
 }
 
 /** As evidências que os resultados citam (controle, ataque, desfazer). */

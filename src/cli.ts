@@ -11,7 +11,9 @@ import { runAprovarLote, runAprovarVer } from './comandos/aprovar.ts';
 import { runAgendaFim, runAgendaGatilho, runAgendaVer } from './comandos/agenda.ts';
 import { runCanal } from './comandos/canal.ts';
 import { runCenarioApagar, runCenarioConferir, runCenarioCriar } from './comandos/cenario.ts';
+import { runConsertoBrief } from './comandos/brief.ts';
 import { runConsertoProvar, runConsertoRefazer } from './comandos/conserto.ts';
+import { runReteste } from './comandos/reteste.ts';
 import { runDescobrir } from './comandos/descobrir.ts';
 import { runPendenciaLista, runPendenciaNova, runPendenciaResolver } from './comandos/pendencia.ts';
 import { runPerfilConferir, runPerfilVer } from './comandos/perfil.ts';
@@ -27,7 +29,7 @@ import { conferirReserva, MAX_PISTA, parsePista, PistaNaoReservada } from './pis
 import { runLabParar, runLabReteste, runLabSituacao, runLabSubir } from './comandos/laboratorio.ts';
 import { UsageError } from './comandos/uso.ts';
 import { abrirContexto, type Contexto } from './contexto.ts';
-import { isMergedInto } from './git.ts';
+import { codigoNaBase, isMergedInto } from './git.ts';
 import { carregarPerfil, temPerfil } from './perfil-projeto.ts';
 import { NotLocalError, RefusedError } from './guard.ts';
 import { PendenciaError } from './pendencias.ts';
@@ -113,13 +115,24 @@ Comandos:
   achado muda F-NNN --nota <texto> [--estado aberto|aceito] [--motivo <texto>] [--perigo ...] [--alvo ...] [--atacante ...]
   achado ver [F-NNN]
              o registro dos achados, com trava entre processos
-  fechar --area <área> [--dia AAAA-MM-DD]
-             confere a forma da rodada (_rodada.json e relatório), grava o registro e faz o reteste
+  fechar --area <área> [--dia AAAA-MM-DD] [--reteste]
+             confere a forma da rodada (_rodada.json e relatório), grava o registro e faz o reteste; com
+             --reteste, a rodada é o rascunho do "reteste" (_reteste.json). O achado aberto só fecha se o
+             código testado já está na base do conserto
+  reteste [F-NNN ...] [--sem-regressao]
+             depois de um conserto feito fora do Ronda (um card, outra sessão, uma PR): refaz o controle, o
+             ataque e o desfazer de cada achado (sem F-NNN, os abertos) e as provas protegido de hoje, e
+             escreve o rascunho .ronda/dados/evidencias/<área>/<dia>/_reteste.json para o Claude julgar
   conserto refazer [F-NNN ...]
              depois do conserto aplicado no Supabase local e commitado: refaz o controle, o ataque e o
              desfazer de cada achado (sem F-NNN, todos os abertos) e toda prova protegido que existia,
              e escreve o rascunho da prova (.ronda/dados/consertos/<dia>/_conserto.json) para o
              Claude julgar
+  conserto brief [F-NNN ...] [--causa]
+             o brief de conserto: um texto para colar numa sessão do Claude Code que não conhece o Ronda,
+             com o furo, onde está, a prova, quem precisa continuar conseguindo, o conserto do catálogo, as
+             regras da casa e o comando que confere no fim. Sem F-NNN, os abertos; --causa junta os da
+             mesma causa. Grava em .ronda/dados/briefs/ e imprime
   conserto provar [--dia AAAA-MM-DD]
              confere a prova julgada e o código do conserto (migration nova, commitada, aplicada, numa
              branch que não é a base) e marca como corrigido o que fechou, com o antes e o depois
@@ -169,7 +182,8 @@ O perfil nasce com o "iniciar" da skill do Ronda (descobrir, perguntas, cenário
 A inspeção completa segue o roteiro da skill (skills/ronda/INSPECIONAR.md): mapa, varredura, req, achado, fechar e o
 que a rodada ensinou ao catálogo do projeto (catalogo aprender, catalogo propor); o projeto inteiro abre uma pista
 por área e inspeciona as áreas ao mesmo tempo, uma por subagente.
-O conserto segue skills/ronda/CONSERTAR.md: conserto refazer, o julgamento, conserto provar.
+O conserto segue skills/ronda/CONSERTAR.md: conserto refazer, o julgamento, conserto provar; ou, quando outra
+sessão conserta: conserto brief, e na volta reteste, o julgamento, fechar --reteste.
 O laboratório do ar segue skills/ronda/LABORATORIO.md: lab subir, inspeção com --lab, fechar --lab, lab parar.
 A rodada automática (nível 4) segue skills/ronda/AUTOMATICO.md: agenda gatilho, o que mudou, agenda fim.`;
 
@@ -419,12 +433,14 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
       throw new UsageError('use: achado novo | achado muda F-NNN | achado ver [F-NNN].');
     }
     case 'fechar': {
-      const { values } = opcoes(resto, { area: { type: 'string' }, dia: { type: 'string' } });
+      const { values } = opcoes(resto, { area: { type: 'string' }, dia: { type: 'string' }, reteste: { type: 'boolean' } });
       const ctx = contexto(values, exige(values.area, 'area'));
       const cenario = ctx.cenario();
-      // O reteste só fecha o corrigido cujo conserto já entrou na base do perfil. Contra o ar, o reteste vai para
-      // o "no ar" do achado e o estado do código não muda.
-      const base = !ctx.lab && temPerfil(ctx.projeto) ? carregarPerfil(ctx.projeto).conserto.base : undefined;
+      // O reteste só fecha o corrigido cujo conserto já entrou na base do perfil, e o aberto quando o código
+      // testado é o da base. Contra o ar, o reteste vai para o "no ar" do achado e o estado do código não muda.
+      const conserto = !ctx.lab && temPerfil(ctx.projeto) ? carregarPerfil(ctx.projeto).conserto : undefined;
+      const base = conserto?.base;
+      const naBase = conserto ? codigoNaBase(ctx.projeto.raiz, conserto.base, [conserto.migrations, 'supabase/functions']) : undefined;
       const catalogo = catalogoDe(ctx);
       const saida = runFechar(
         {
@@ -443,6 +459,8 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
           ...(ctx.lab ? { live: { commit: ctx.lab.estado.curto } } : { repo: ctx.projeto.raiz }),
           ...(ctx.pista !== 1 ? { pista: ctx.pista } : {}),
           ...(base ? { merged: (commit: string) => isMergedInto(ctx.projeto.raiz, commit, base) !== false } : {}),
+          ...(naBase !== undefined ? { headInBase: naBase } : {}),
+          ...(values.reteste ? { retest: true } : {}),
         },
         escrever,
         escrever,
@@ -501,8 +519,9 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
       throw new UsageError('use: catalogo lista [--json] | catalogo ver <classe> | catalogo propor --id ... --arquivo ... --achado F-NNN --por-que ... | catalogo aprender --classe ... --area ... --caso ... --onde ... --muda ...');
     }
     case 'conserto': {
-      const { values, positionals } = opcoes(resto, { dia: { type: 'string' } });
+      const { values, positionals } = opcoes(resto, { dia: { type: 'string' }, causa: { type: 'boolean' } });
       const [sub, ...ids] = positionals;
+      if (values.causa && sub !== 'brief') throw new UsageError('--causa é do conserto brief.');
       semLab(values, 'conserto', 'o conserto se aplica e se prova no Supabase de desenvolvimento; o ar se confere com "lab reteste" e "fechar --lab".');
       semPista(values, 'conserto', 'o conserto muda o banco de todas as pistas e se prova na pista 1, o cenário de sempre (a prova de outra pista é refeita com os valores da 1).');
       const ctx = abrirContexto(values.projeto);
@@ -510,11 +529,22 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
         if (values.dia !== undefined) throw new UsageError('o refazer é sempre de hoje; --dia é do provar.');
         return runConsertoRefazer(ctx, ids, {}, escrever);
       }
+      if (sub === 'brief') {
+        if (values.dia !== undefined) throw new UsageError('o brief é de hoje; --dia é do provar.');
+        return runConsertoBrief(ctx, ids, { causa: values.causa === true, catalogo: join(RONDA_DIR, 'catalogo'), cli: join(RONDA_DIR, 'src', 'cli.ts') }, escrever);
+      }
       if (sub === 'provar') {
         if (ids.length) throw new UsageError('use: conserto provar [--dia AAAA-MM-DD] (os achados estão no rascunho).');
         return runConsertoProvar(ctx, { ...(values.dia ? { dia: values.dia } : {}) }, {}, escrever, escrever);
       }
-      throw new UsageError('use: conserto refazer [F-NNN ...] | conserto provar [--dia AAAA-MM-DD].');
+      throw new UsageError('use: conserto refazer [F-NNN ...] | conserto provar [--dia AAAA-MM-DD] | conserto brief [F-NNN ...] [--causa].');
+    }
+    case 'reteste': {
+      const { values, positionals } = opcoes(resto, { 'sem-regressao': { type: 'boolean' } });
+      semLab(values, 'reteste', 'contra o ar, o reteste é o "lab reteste".');
+      semPista(values, 'reteste', 'o conserto muda o banco de todas as pistas e o reteste refaz na pista 1, o cenário de sempre (a prova de outra pista é refeita com os valores da 1).');
+      const ctx = abrirContexto(values.projeto);
+      return runReteste(ctx, positionals, { classIds: idsDoCatalogo(catalogoDe(ctx)), semRegressao: values['sem-regressao'] === true }, escrever);
     }
     case 'mapa': {
       const { values } = opcoes(resto, { area: { type: 'string' }, json: { type: 'boolean' } });
