@@ -439,3 +439,62 @@ test('a descoberta inteira e o resumo que o comando imprime', () => {
   const vazio = montarDescoberta({ ...{ ronda: 'r', raiz, portas: { api: 1, db: 2, email: 3 }, configToml: '', git: d.git }, banco: { ...cru, tabelas: [], temPapeis: false } });
   assert.equal(vazio.avisos.length, 2);
 });
+
+test('o vínculo de verdade vence as tabelas com quem criou a linha, e o papel de texto livre conta', () => {
+  // Um projeto grande: várias tabelas com a empresa e uma coluna "criado_por" que aponta para o perfil do
+  // usuário. O vínculo é a que tem o par (usuário, empresa) único e a coluna "papel", mesmo sem CHECK.
+  const unico = (t: string, ...colunas: string[]) => ({ schema: 'public', tabela: t, nome: `${t}_${colunas.join('_')}_key`, tipo: 'u', definicao: '', colunas });
+  const grande: BancoCru = {
+    ...cru,
+    tabelas: [...cru.tabelas, tabela('perfis'), tabela('anotacoes'), tabela('membros')],
+    colunas: [
+      ...cru.colunas,
+      coluna('perfis', 'id'),
+      coluna('anotacoes', 'id'),
+      coluna('anotacoes', 'clinica_id'),
+      coluna('anotacoes', 'criado_por'),
+      coluna('anotacoes', 'situacao', 'text', { valores: ['aberta', 'fechada'] }),
+      coluna('membros', 'id'),
+      coluna('membros', 'criado_por'),
+      coluna('membros', 'membro_id'),
+      coluna('membros', 'clinica_id'),
+      coluna('membros', 'papel', 'text'),
+    ],
+    restricoes: [
+      ...cru.restricoes,
+      pk('perfis', 'id'),
+      fk('perfis', 'id', 'auth.users'),
+      pk('anotacoes', 'id'),
+      fk('anotacoes', 'clinica_id', 'public.clinicas'),
+      fk('anotacoes', 'criado_por', 'public.perfis'),
+      pk('membros', 'id'),
+      fk('membros', 'criado_por', 'public.perfis'),
+      fk('membros', 'membro_id', 'public.perfis'),
+      fk('membros', 'clinica_id', 'public.clinicas'),
+      unico('membros', 'membro_id', 'clinica_id'),
+    ],
+  };
+  const b = montarBanco(grande);
+  const candidatos = candidatosAVinculo(b.tabelas, candidatasAEmpresa(b.tabelas)[0]);
+  const membros = candidatos.find((v) => v.tabela === 'membros');
+  assert.equal(membros?.usuario, 'membro_id', 'o usuário é o do par único, não quem criou');
+  assert.equal(membros?.coluna_papel, 'papel');
+  assert.equal(membros?.par_unico, true);
+  const anotacoes = candidatos.find((v) => v.tabela === 'anotacoes');
+  assert.ok(candidatos.indexOf(membros!) < candidatos.indexOf(anotacoes!), 'a tabela com quem criou fica atrás');
+  assert.equal(candidatos.find((v) => v.tabela === 'vinculos')?.coluna_papel, 'papel');
+});
+
+test('as pastas do app: um grupo por módulo e nada de outro worktree dentro do projeto', () => {
+  assert.equal(pastaDeAgrupamento('src/modules/vendas/telas/Caixa.tsx'), 'src/modules/vendas');
+  assert.equal(pastaDeAgrupamento('src/features/agenda/x.ts'), 'src/features/agenda');
+  assert.equal(pastaDeAgrupamento('src/modules/x.ts'), 'src/modules');
+  const raiz = join(dir, 'app-com-worktree');
+  mkdirSync(join(raiz, 'src', 'modules', 'agenda'), { recursive: true });
+  mkdirSync(join(raiz, 'copia-de-outra-branch', 'src'), { recursive: true });
+  writeFileSync(join(raiz, 'src', 'modules', 'agenda', 'a.ts'), "await supabase.from('consultas').select('*');");
+  writeFileSync(join(raiz, 'copia-de-outra-branch', '.git'), 'gitdir: ../.git/worktrees/copia\n');
+  writeFileSync(join(raiz, 'copia-de-outra-branch', 'src', 'b.ts'), "await supabase.from('nao_conta').select('*');");
+  const { pastas } = lerApp(raiz);
+  assert.deepEqual(pastas.map((p) => p.pasta), ['src/modules/agenda']);
+});
