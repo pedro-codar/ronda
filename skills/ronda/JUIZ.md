@@ -105,9 +105,17 @@ Cada resultado diz a prova (`proof`); o `fechar` confere se ela tem as evidênci
   (veredito `protegido` pelas regras acima) **e** o controle ainda passando, mais cada caminho legítimo que
   o conserto tocou. Ataque recusado com o controle quebrado não é fechado: o conserto quebrou o app.
 - **No local, tudo é livre:** ler, escrever, apagar, repetir, usar qualquer conta do cenário. Desfaça o que
-  escreveu. A exceção é o que sai da máquina: Edge Function que fala com e-mail, mensagem, IA, cobrança ou
-  nota fiscal. Uma requisição pontual pode (o `req` avisa); várias (`--repetir`, `--paralelo`, o mesmo
-  botão em lote) só com a aprovação da pessoa, no mínimo que prova, e nunca para endereço de gente de
-  verdade.
+  escreveu. A exceção é o que sai da máquina: e-mail, mensagem, IA, cobrança ou nota fiscal. O `req` confere
+  sozinho, antes de mandar, o que o alvo alcança: o código da Edge (e o que ela importa e as Edges que ela
+  chama), o corpo da função do banco e o dos gatilhos da tabela que chamam HTTP, e os `servicos_de_fora` do
+  perfil. Um envio passa, e o `req` avisa (`AVISO: ... fala com serviço de fora`, e `servicosDeFora` na
+  evidência). O lote (`--repetir`) só roda com a aprovação do dia para aquele alvo e até N envios, que a
+  pessoa dá e você grava: `aprovar lote <alvo> --vezes N --por "<quem aprovou>"`. Sem ela, o `req` recusa
+  antes de mandar qualquer coisa e deixa a pendência do lote na caixa; pergunte na conversa (o que sai, para
+  onde e quantas vezes) e só grave o sim que ela deu. Sem ninguém para perguntar (a rodada automática), a
+  prova segue sem o lote: o veredito daquela classe fica `inconclusivo`, com o motivo "falta a aprovação do
+  lote (P-NNN)". O serviço que o perfil marca como de teste (`"teste"`: a chave de teste do provedor, um host
+  local falso) passa sem trava. Mande o mínimo que prova, e nunca para endereço de gente de verdade: o e-mail
+  do lote é `{{email_novo}}`, do domínio de teste.
 - **Nunca a produção.** O Ronda só fala com o que está na máquina. Achado que depende de configuração que
   só existe na produção sai com o veredito do local e uma dúvida para conferir o painel.

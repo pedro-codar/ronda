@@ -64,7 +64,7 @@ toda escrita, as linhas de antes.
 
 ```sh
 req --area <área> --como <quem> [--rotulo "<nome>"] [--repetir N [--paralelo]] [--header '<cabeçalho>'] \
-  <MÉTODO> '<caminho>' [--body '<json>' | --arquivo <arquivo>]
+  [--autorizacao <nome>] <MÉTODO> '<caminho>' [--body '<json>' | --arquivo <arquivo> | --campo 'nome=valor'...]
 ```
 
 - **`--como`:** `empresa-a` (o dono da empresa A, o controle de quase tudo), `empresa-b` (o dono da B),
@@ -90,15 +90,33 @@ req --area <área> --como <quem> [--rotulo "<nome>"] [--repetir N [--paralelo]] 
   `.ronda/dados/contas-novas.json`. Depois, `{{email_nova}}` e `{{senha_nova}}` são os da última conta nova
   (ou da que manda, com `--como nova`). A senha nunca vai para a evidência.
 - **Id de ninguém**, para o diferencial: `00000000-0000-4000-8000-000000000000`.
-- **`--repetir N` e `--paralelo`:** limite de tentativas, repetição e corrida, numa evidência só.
+- **`--repetir N` e `--paralelo`:** limite de tentativas, repetição e corrida, numa evidência só. Sem
+  marca que muda, os N envios são iguais. Com `{{n}}` (o número do envio, de 1 a N, em qualquer lugar:
+  caminho, corpo, cabeçalho, campo) ou `{{email_novo}}` (uma conta nova por envio), cada envio leva os
+  valores dele, e a evidência guarda o que foi em cada um (`repeat.envios`) e as respostas diferentes
+  (`repeat.variantes`). É assim que se prova a corrida de N cadastros contra um teto: N pedidos ou
+  cadastros com e-mails diferentes, ao mesmo tempo (o único do banco barra os iguais e esconde o furo).
+- **Limite do Auth:** com o alvo no `/auth/v1/...`, o `req` mostra (e a evidência guarda) o limite de
+  tentativas que vale no local (`[auth.rate_limit]` do config.toml, ou o padrão do Supabase). Repetir menos
+  que ele não prova nada (regra 8 do juiz).
 - **`--arquivo <caminho>`:** com `POST`, `PUT` ou `PATCH`, manda os bytes do arquivo como estão, como corpo
   (o Storage aceita assim, sem multipart; o `req` não troca marca dentro do arquivo); o tipo vem da extensão
   (ou de um `--header 'Content-Type: ...'`). A evidência guarda o nome, o tamanho, o tipo e o sha256, e o
   conteúdo só quando é texto de até 2 000 bytes. O que subiu ao Storage, o `cenario apagar` tira no fim
   (pela API, como quem subiu).
-- **Serviço de fora:** Edge Function que fala com e-mail, mensagem, IA ou cobrança sai da máquina. Uma
-  requisição pontual pode, e o `req` avisa; em lote, só com a aprovação da pessoa (o juiz, "Depois do
-  veredito").
+- **`--campo 'nome=valor'` e `--campo 'nome=@<arquivo>'`:** um formulário multipart (o que a tela manda com
+  `FormData`), no lugar do `--body` e do `--arquivo`; o valor aceita marcas, e `;type=<tipo>` depois do
+  arquivo troca o tipo da extensão. A evidência guarda cada campo, e o arquivo pelo mesmo resumo (com o
+  sha256). Um texto que começa com `@` vai escrito `\@`.
+- **`--autorizacao <nome>`:** o Authorization próprio que o projeto aceita além do login (token de parceiro,
+  chave de API do próprio projeto), só quando o cenário o declara em `"autorizacoes"` e só com `--como
+  sem-login` (ele entra no lugar do login). A trava recusa a service_role, a chave secreta, a chave "live" de
+  um provedor e o JWT de um Supabase de fora. O valor nunca vai para a evidência (o curl usa
+  `$AUTORIZACAO_<NOME>`, do `token`). O `--header Authorization` continua recusado.
+- **Serviço de fora:** a Edge, a função do banco ou o gatilho da tabela que fala com e-mail, mensagem, IA ou
+  cobrança sai da máquina. O `req` confere antes de mandar: uma requisição pontual passa com aviso; o lote
+  (`--repetir`), só com a aprovação do dia que a pessoa dá (`aprovar lote <alvo> --vezes N --por "<quem>"`).
+  Sem ela, ele recusa e deixa a pendência na caixa (o juiz, "Depois do veredito").
 
 ## O `canal`
 

@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, relative } from 'node:path';
 import type pg from 'pg';
+import { hostsDaEdge, hostsNoCodigo } from './servicos-de-fora.ts';
 import { parseToml, type TomlComListas, type TomlValue } from './toml.ts';
 
 // ---------------------------------------------------------------------------------------------------------
@@ -796,8 +797,6 @@ export function chamadasDoSupabase(texto: string): { tabelas: string[]; rpcs: st
   };
 }
 
-const HOSTS_DE_IMPORT = /^(esm\.sh|deno\.land|jsr\.io|cdn\.jsdelivr\.net|unpkg\.com|cdn\.skypack\.dev|raw\.githubusercontent\.com|npmjs\.com|www\.npmjs\.com)$/;
-
 /** As Edge Functions de supabase/functions/: o que cada uma lê, chama e importa. */
 export function lerEdges(raiz: string, verifyJwt: Record<string, boolean>): Edge[] {
   const dir = join(raiz, 'supabase', 'functions');
@@ -827,10 +826,7 @@ export function lerEdges(raiz: string, verifyJwt: Record<string, boolean>): Edge
           if (pac) pacotes.add((pac[1] ?? pac[2] ?? pac[3])!);
           continue;
         }
-        for (const h of todos(linha, /https?:\/\/([A-Za-z0-9.-]+)/g)) {
-          const host = h.toLowerCase();
-          if (!HOSTS_DE_IMPORT.test(host) && !/^(localhost|127\.0\.0\.1|0\.0\.0\.0|kong|host\.docker\.internal)$/.test(host)) hosts.add(host);
-        }
+        for (const h of hostsNoCodigo(linha)) hosts.add(h);
       }
       const ch = chamadasDoSupabase(texto);
       ch.tabelas.forEach((t) => tabelas.add(t));
@@ -838,6 +834,8 @@ export function lerEdges(raiz: string, verifyJwt: Record<string, boolean>): Edge
       if (/SERVICE_ROLE/.test(texto)) servico = true;
       if (/auth\s*\.\s*getUser\(|auth\s*\.\s*getClaims\(/.test(texto)) quem = true;
     }
+    // O que ela alcança pelo código compartilhado (../_shared/) e pelas Edges que chama: o mesmo leitor do req.
+    for (const h of hostsDaEdge(raiz, nome)) hosts.add(h);
     out.push({
       nome,
       compartilhada: nome.startsWith('_'),

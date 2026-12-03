@@ -5,6 +5,7 @@ import { parseArgs, type ParseArgsConfig } from 'node:util';
 import { FindingError } from './achados.ts';
 import { classesDoCatalogo } from './catalogo.ts';
 import { runAchadoMuda, runAchadoNovo, runAchadoVer } from './comandos/achado.ts';
+import { runAprovarLote, runAprovarVer } from './comandos/aprovar.ts';
 import { runAgendaFim, runAgendaGatilho, runAgendaVer } from './comandos/agenda.ts';
 import { runCanal } from './comandos/canal.ts';
 import { runCenarioApagar, runCenarioConferir, runCenarioCriar } from './comandos/cenario.ts';
@@ -17,7 +18,7 @@ import { runMapa } from './comandos/mapa.ts';
 import { runVarredura } from './comandos/varredura.ts';
 import { descreverExclusivo, exclusivoAtual, ExclusivoOcupado, pegarExclusivo, soltarExclusivo } from './exclusivo.ts';
 import { runSituacao } from './comandos/situacao.ts';
-import { parseBody, runReq, undoGitBashPath } from './comandos/req.ts';
+import { parseBody, parseCampo, runReq, undoGitBashPath } from './comandos/req.ts';
 import { runToken } from './comandos/token.ts';
 import { runLabParar, runLabReteste, runLabSituacao, runLabSubir } from './comandos/laboratorio.ts';
 import { UsageError } from './comandos/uso.ts';
@@ -79,9 +80,17 @@ Comandos:
              inspeção está com ele; vence sozinho em 60 minutos, pegar de novo renova
   req --area <área> --como <conta|sem-login|nova> <MÉTODO> <caminho>
       [--body <json>] [--body-arquivo <arquivo>] [--arquivo <arquivo>] [--header "Nome: valor"]...
+      [--campo nome=valor | --campo nome=@arquivo]... [--autorizacao <nome>]
       [--rotulo <texto>] [--sessao-nova] [--repetir N [--paralelo]]
              manda uma requisição à API local e grava a evidência (sem token nenhum).
-             O caminho aceita as marcas do cenário: /rest/v1/tarefas?id=eq.{{tarefa_a}}
+             O caminho aceita as marcas do cenário: /rest/v1/tarefas?id=eq.{{tarefa_a}}; no --repetir,
+             {{n}} (o número do envio) e {{email_novo}} mudam a cada envio. --campo monta um formulário
+             multipart; --autorizacao manda o Authorization próprio que o cenário declara (com
+             --como sem-login). Alvo que fala com serviço de fora: um envio passa com aviso, o lote só
+             com a aprovação do dia
+  aprovar lote <alvo> --vezes N --por <quem aprovou> [--motivo <texto>] | aprovar ver
+             grava o sim da pessoa para o lote do req num alvo que fala com fora (só hoje, até N
+             envios) e resolve a pendência do lote daquele alvo
   canal --area <área> --como <conta>... (--tabela <tabela> [--filtro <col>=eq.<valor>] [--evento INSERT|UPDATE|DELETE|*]
         | --topico <nome> [--privado]) [--segundos N] [--rotulo <texto>] [--header "Nome: valor"]...
         [--provocar-como <conta> (<MÉTODO> <caminho> [--body <json>] [--provocar-header "N: v"]... | --presenca <json>)]
@@ -211,6 +220,8 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
         'sessao-nova': { type: 'boolean' },
         repetir: { type: 'string' },
         paralelo: { type: 'boolean' },
+        campo: { type: 'string', multiple: true },
+        autorizacao: { type: 'string' },
       });
       if (positionals.length !== 2) throw new UsageError('use: req --area <área> --como <conta> <MÉTODO> <caminho>.');
       if ([values.body, values['body-arquivo'], values.arquivo].filter((v) => v !== undefined).length > 1) {
@@ -235,9 +246,21 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
           ...(values['sessao-nova'] ? { sessaoNova: true } : {}),
           ...(values.repetir !== undefined ? { repetir: Number(values.repetir) } : {}),
           ...(values.paralelo ? { paralelo: true } : {}),
+          ...(values.campo ? { campos: values.campo.map((c) => parseCampo(c, (caminho) => readFileSync(caminho))) } : {}),
+          ...(values.autorizacao !== undefined ? { autorizacao: values.autorizacao } : {}),
         },
         escrever,
       );
+    }
+    case 'aprovar': {
+      const { values, positionals } = opcoes(resto, { vezes: { type: 'string' }, por: { type: 'string' }, motivo: { type: 'string' } });
+      semLab(values, 'aprovar', 'a aprovação do lote é uma só, do projeto, e vale também no laboratório.');
+      const ctx = abrirContexto(values.projeto);
+      if (positionals[0] === 'lote' && positionals.length === 2) {
+        return runAprovarLote(ctx, positionals[1]!, { vezes: Number(exige(values.vezes, 'vezes')), por: exige(values.por, 'por'), ...(values.motivo ? { motivo: values.motivo } : {}) }, escrever);
+      }
+      if (positionals[0] === 'ver') return runAprovarVer(ctx, escrever);
+      throw new UsageError('use: aprovar lote <alvo> --vezes N --por "<quem aprovou>" [--motivo <texto>] | aprovar ver.');
     }
     case 'canal': {
       const { values, positionals } = opcoes(resto, {

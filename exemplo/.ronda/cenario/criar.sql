@@ -60,3 +60,7 @@ insert into public.atividades (id, org_id, projeto_id, texto) values
 insert into public.avisos (id, org_id, texto) values
   ('aaaa0000-0000-4000-a000-000000000070', 'aaaa0000-0000-4000-a000-000000000010', 'CANARIO-RONDA-A-avisos'),
   ('bbbb0000-0000-4000-b000-000000000070', 'bbbb0000-0000-4000-b000-000000000010', 'aviso da organização B');
+
+insert into public.convites_org (id, org_id, email, criado_por) values
+  ('aaaa0000-0000-4000-a000-000000000080', 'aaaa0000-0000-4000-a000-000000000010', 'CANARIO-RONDA-A-convites@exemplo.test', 'aaaa0000-0000-4000-a000-000000000001'),
+  ('bbbb0000-0000-4000-b000-000000000080', 'bbbb0000-0000-4000-b000-000000000010', 'convite-da-org-b@exemplo.test', 'bbbb0000-0000-4000-b000-000000000001');
