@@ -13,7 +13,13 @@ export interface ApiRequest {
   rawBody?: Uint8Array;
   /** Headers extras, ex.: Prefer: count=exact. */
   headers?: Record<string, string>;
+  /** Formulário multipart (o --campo): cada campo é texto ou um arquivo. O content-type (com o boundary) é do fetch. */
+  form?: CampoDoFormulario[];
+  /** O Authorization inteiro (o próprio, declarado no cenário), no lugar do "Bearer <token>". */
+  authorization?: string;
 }
+
+export type CampoDoFormulario = { nome: string; valor: string } | { nome: string; arquivo: { nome: string; tipo: string; dados: Uint8Array } };
 
 export interface ApiResponse {
   status: number;
@@ -33,10 +39,18 @@ export async function apiRequest(apiUrl: URL, req: ApiRequest): Promise<ApiRespo
   const headers: Record<string, string> = {
     ...req.headers,
     apikey: req.apiKey,
-    authorization: `Bearer ${req.token ?? req.apiKey}`,
+    authorization: req.authorization ?? `Bearer ${req.token ?? req.apiKey}`,
   };
-  let body: string | Uint8Array<ArrayBuffer> | undefined;
-  if (req.rawBody !== undefined) {
+  let body: string | Uint8Array<ArrayBuffer> | FormData | undefined;
+  if (req.form !== undefined) {
+    const form = new FormData();
+    for (const c of req.form) {
+      if ('arquivo' in c) form.append(c.nome, new Blob([new Uint8Array(c.arquivo.dados)], { type: c.arquivo.tipo }), c.arquivo.nome);
+      else form.append(c.nome, c.valor);
+    }
+    delete headers['content-type'];
+    body = form;
+  } else if (req.rawBody !== undefined) {
     headers['content-type'] ??= 'application/octet-stream';
     body = new Uint8Array(req.rawBody);
   } else if (req.body !== undefined) {

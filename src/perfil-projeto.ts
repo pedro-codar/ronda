@@ -17,7 +17,8 @@
 //     "agenda": { "via": "sistema", "intervalo": 60 },
 //     "conserto": { "base": "main", "prefixo": "ronda/", "migrations": "supabase/migrations" },
 //     "dados": { "schemas": ["public"], "buckets": ["exames"] },
-//     "servicos_de_fora": [ { "nome": "e-mail", "edges": ["enviar-convite"], "hosts": ["api.email.exemplo"], "variaveis": ["EMAIL_API_KEY"], "no_local": "chama de verdade" } ],
+//     "servicos_de_fora": [ { "nome": "e-mail", "edges": ["enviar-convite"], "hosts": ["api.email.exemplo"], "variaveis": ["EMAIL_API_KEY"], "no_local": "chama de verdade" },
+//                           { "nome": "mapa", "edges": ["rota"], "hosts": [], "variaveis": ["MAPA_KEY"], "no_local": "chave de teste", "teste": "a chave do local é a de teste do provedor" } ],
 //     "origem": { "automacao": "padrao", "conserto": "padrao", "no_ar": "pessoa" }
 //   }
 import { existsSync, readFileSync } from 'node:fs';
@@ -116,7 +117,11 @@ export interface Perfil {
   agenda?: { via: ViaDaAgenda; intervalo: number };
   conserto: { base: string; prefixo: string; migrations: string };
   dados: { schemas: string[]; buckets: string[] };
-  servicos_de_fora: Array<{ nome: string; edges: string[]; hosts: string[]; variaveis: string[]; no_local: string }>;
+  /**
+   * Os serviços de fora que as Edges (ou o banco) chamam. `teste`: por que o serviço é de teste no local (a chave
+   * de teste do provedor, um host local falso); com ele, o lote do `req` passa sem a aprovação do dia.
+   */
+  servicos_de_fora: Array<{ nome: string; edges: string[]; hosts: string[]; variaveis: string[]; no_local: string; teste?: string }>;
   origem: Record<string, 'pessoa' | 'padrao'>;
 }
 
@@ -359,7 +364,9 @@ export function conferirPerfilCru(raw: unknown): { perfil?: Perfil; problemas: s
           hosts: listaDeNomes(s.hosts, `servicos_de_fora[${n}].hosts`, /^[A-Za-z0-9.-]+$/, 'hosts'),
           variaveis: listaDeNomes(s.variaveis, `servicos_de_fora[${n}].variaveis`, /^[A-Za-z0-9_]+$/, 'nomes de variável (nunca o valor)'),
           no_local: String(s.no_local ?? ''),
+          ...(texto(s.teste) ? { teste: s.teste.trim() } : {}),
         });
+        if (s.teste !== undefined && !texto(s.teste)) p(`servicos_de_fora[${n}] (${s.nome}): "teste" diz por que o serviço é de teste no local (ex.: "chave de teste do provedor", "host local falso"); sem isso, tire o campo.`);
       });
   }
 
@@ -524,7 +531,7 @@ export function perfilEmTexto(perfil: Perfil, regrasDaCasa?: string): string[] {
   out.push(
     `Serviços de fora: ${
       perfil.servicos_de_fora.length
-        ? perfil.servicos_de_fora.map((s) => `${s.nome} (${[...s.edges, ...s.hosts].join(', ') || 'sem Edge'}; no local: ${s.no_local})`).join('; ')
+        ? perfil.servicos_de_fora.map((s) => `${s.nome} (${[...s.edges, ...s.hosts].join(', ') || 'sem Edge'}; no local: ${s.no_local}${s.teste ? `; de teste: ${s.teste}, o lote passa sem aprovação` : ''})`).join('; ')
         : 'nenhum'
     }.`,
   );
