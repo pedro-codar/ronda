@@ -16,6 +16,7 @@ import { carregarPerfil, PERFIL_MD, temPerfil, type Perfil } from '../perfil-pro
 import type { Cenario } from '../perfil.ts';
 import { ARQUIVO_DA_DESCOBERTA } from './descobrir.ts';
 import { PASTA_DO_CATALOGO_DO_PROJETO } from '../catalogo.ts';
+import { lerPendencias } from '../pendencias.ts';
 import { UsageError } from './uso.ts';
 
 type Ctx = Pick<Contexto, 'projeto' | 'dirs' | 'cenario'>;
@@ -73,6 +74,7 @@ export function runConsertoBrief(ctx: Ctx, ids: readonly string[], opts: OpcoesD
     cli: opts.cli,
     achados,
     inspecoes: loadInspections(ctx.dirs.inspecoes),
+    pendencias: lerPendencias(ctx.projeto.dadosDir),
     paginas: paginasDoCatalogo(opts.catalogo, join(ctx.projeto.rondaDir, PASTA_DO_CATALOGO_DO_PROJETO)),
     evidencia: (area, id) => {
       const arquivo = evidenceFile(area, id, ctx.dirs.evidencias);

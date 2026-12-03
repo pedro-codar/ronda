@@ -198,8 +198,10 @@ alvo (a mesma tabela atacada pela outra empresa e pelo sem login), ou os que a n
 função de apoio frouxa que três policies usam). Ele grava `.ronda/dados/briefs/F-NNN.md` (ou
 `causa-<nome>.md`) e imprime o texto: o furo numa frase, onde está, a prova (pelo caminho das evidências, sem
 token), quem precisa continuar conseguindo (os controles, as provas protegido da área, os canários), o
-"Como consertar" e o "Como provar que fechou" da classe, as regras da casa do `PERFIL.md` e o fim (aplicar no
-Supabase local, o `reteste` para a própria sessão conferir, e `/ronda fechar F-NNN` na volta).
+"Como consertar" e o "Como provar que fechou" da classe, a decisão que é da pessoa (a pendência da caixa que
+cita os achados, com as opções; sem resposta, a sessão que conserta não escolhe por ela), as regras da casa do
+`PERFIL.md` e o fim (aplicar no Supabase local, o `reteste` para a própria sessão conferir, e `/ronda fechar
+F-NNN` na volta). Pendência respondida depois do brief: gere o brief de novo.
 
 Antes de gerar, deixe a nota do achado boa para quem não é especialista: a frase de negócio e o
 `Conserto: ...` adaptado ao projeto (o brief copia os dois). Diga à pessoa onde está cada brief e que ele é para

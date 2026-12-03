@@ -14,6 +14,7 @@ import { readEvidence, writeEvidence } from '../src/evidencia.ts';
 import { lerSituacao } from '../src/painel/dados.ts';
 import { fichasDoCatalogo } from '../src/painel/catalogo.ts';
 import { paginaDaSituacao } from '../src/painel/pagina.ts';
+import { novaPendencia, responderPendencia } from '../src/pendencias.ts';
 import { caminhos } from '../src/projeto.ts';
 import { REPORT_SECTIONS } from '../src/rodada.ts';
 
@@ -404,4 +405,21 @@ test('o reteste refaz a prova de limite por último e avisa que a prova do Auth 
   const texto = out.join('\n');
   assert.match(texto, /ATENÇÃO: a prova de F-001 \(POST \/auth\/v1\/token\) é do Auth/);
   assert.doesNotMatch(texto, /F-002 \(GET/);
+});
+
+test('a decisão que é da pessoa: a pendência aberta do achado vai no brief, e a sessão que conserta não escolhe por ela', () => {
+  const { ctx, dirs } = projeto();
+  inspecaoDeAntes(dirs);
+  const aberta = novaPendencia(join(dirs.evidencias, ".."), dirs.travas, { tipo: 'decisao', titulo: 'A lista pública de itens pode sumir?', detalhe: 'A vitrine sem login lê itens.', opcoes: ['Fecha para o anon', 'Mantém só os públicos'], achados: ['F-002'] }).pendencia;
+  const respondida = novaPendencia(join(dirs.evidencias, ".."), dirs.travas, { tipo: 'decisao', titulo: 'A B pode ver os itens marcados como vitrine?', achados: ['F-001'] }).pendencia;
+  responderPendencia(join(dirs.evidencias, ".."), dirs.travas, respondida.id, 'não, só a própria loja');
+  const outra = novaPendencia(join(dirs.evidencias, ".."), dirs.travas, { tipo: 'decisao', titulo: 'Uma decisão de outro achado', achados: ['F-009'] }).pendencia;
+  assert.equal(runConsertoBrief(ctx, [], { causa: true, catalogo: CATALOGO, cli: CLI }, () => {}), 0);
+  const t = readFileSync(join(dirs.evidencias, '..', 'briefs', 'causa-itens.md'), 'utf8');
+  assert.match(t, /^## A decisão que é da pessoa/m);
+  assert.ok(t.includes(`### ${aberta.id}: A lista pública de itens pode sumir?`));
+  assert.match(t, /1\. Fecha para o anon\n2\. Mantém só os públicos/);
+  assert.match(t, /Ainda sem resposta\.\*\* .*não escolha uma opção por ele/);
+  assert.match(t, /\*\*A pessoa respondeu\*\* \(\d{4}-\d{2}-\d{2}\): não, só a própria loja\. Siga a resposta\./);
+  assert.ok(!t.includes(outra.titulo));
 });

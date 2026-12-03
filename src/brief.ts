@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { baseName, DANGER_LABELS, type FindingState, type Inspection, type InspectionResult } from './achados.ts';
 import { idDaClasse, KEBAB } from './catalogo.ts';
 import type { Descoberta } from './descoberta.ts';
+import type { Pendencia } from './pendencias.ts';
 import { hasToken, redact, slug, type Evidence } from './evidencia.ts';
 import type { Area, Perfil } from './perfil-projeto.ts';
 import { SEM_LOGIN, type Cenario } from './perfil.ts';
@@ -147,6 +148,8 @@ export interface EntradaDoBrief {
   migracoesQueCitam?: (nome: string) => string[];
   /** O caminho da proposta do nível 1, quando existe (consertos/<dia>/proposta.md). */
   proposta?: string;
+  /** As pendências da caixa (a decisão que é da pessoa); entram as abertas e respondidas que citam os achados. */
+  pendencias?: readonly Pendencia[];
   agora?: Date;
 }
 
@@ -457,6 +460,26 @@ export function textoDoBrief(g: Grupo, entrada: EntradaDoBrief): string {
     if (pg.comoProvarQueFechou) conserto.push('', `### Como provar que fechou: ${pg.titulo}`, '', pg.comoProvarQueFechou);
   }
 
+  // A decisão que é da pessoa: a pendência aberta que cita estes achados. A sessão que conserta não escolhe por ela.
+  const decisao: string[] = [];
+  const idsDoGrupo = new Set(g.achados.map((f) => f.id));
+  for (const p of entrada.pendencias ?? []) {
+    if (p.estado === 'resolvida' || !(p.achados ?? []).some((a) => idsDoGrupo.has(a))) continue;
+    decisao.push(`### ${p.id}: ${p.titulo}`, '');
+    if (p.detalhe) decisao.push(p.detalhe, '');
+    if (p.opcoes?.length) decisao.push(...p.opcoes.map((o, i) => `${i + 1}. ${o}`), '');
+    if (p.resposta) decisao.push(`**A pessoa respondeu** (${p.resposta.quando.slice(0, 10)}): ${p.resposta.texto}. Siga a resposta.`, '');
+    else {
+      decisao.push(
+        '**Ainda sem resposta.** Esta escolha é de quem é dono do projeto, não desta sessão: não escolha uma opção por ele. ' +
+          'Conserte o que não depende dela; se o conserto inteiro depende, pare antes de mudar o banco e devolva a pergunta a quem pediu o conserto, com as opções acima. ' +
+          `No fim, diga o que ficou esperando a ${p.id}.`,
+        '',
+      );
+    }
+  }
+  while (decisao.at(-1) === '') decisao.pop();
+
   // As regras.
   const regras: string[] = [
     `- O conserto sai da branch \`${base}\` e entra nela (por PR, ou como a casa faz). Só fecha de vez quando estiver na \`${base}\`.`,
@@ -497,6 +520,7 @@ export function textoDoBrief(g: Grupo, entrada: EntradaDoBrief): string {
     { titulo: 'A prova', linhas: prova },
     { titulo: 'Quem precisa continuar conseguindo', linhas: quem },
     { titulo: 'O conserto proposto', linhas: conserto },
+    { titulo: 'A decisão que é da pessoa', linhas: decisao },
     { titulo: 'As regras', linhas: regras },
     { titulo: `No fim: aplicar e conferir`, linhas: fim },
   ])}\n`;
