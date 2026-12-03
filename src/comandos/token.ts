@@ -3,7 +3,7 @@
 // em si não usa isto: toda requisição dela passa pelo `req`.
 import { CONTA_NOVA, lerContasNovas, ultimaContaNova } from '../contas-novas.ts';
 import { loginSession } from '../http.ts';
-import { tokenVariable } from '../sessoes.ts';
+import { credentialsFor, tokenVariable } from '../sessoes.ts';
 import type { Contexto } from '../contexto.ts';
 
 const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
@@ -19,7 +19,8 @@ export async function runToken(ctx: Contexto, out: (t: string) => void = console
   const tokens: Array<[string, string]> = [];
   for (const c of Object.values(cenario.contas)) {
     try {
-      tokens.push([c.apelido, (await loginSession(ctx.projeto.apiUrl, anon, c.email, cenario.senha)).access_token]);
+      // O login guardado vale (o mesmo que o req usa): com várias pistas, o limite de entradas do Auth é de todas.
+      tokens.push([c.apelido, (await credentialsFor(ctx.projeto.apiUrl, anon, { kind: 'user', conta: c }, cenario.senha, { file: ctx.dirs.sessoes, locksDir: ctx.dirs.travas })).token]);
     } catch (e) {
       throw new Error(`${(e as Error).message}. As contas do cenário existem? Rode "cenario conferir" (ou "cenario criar").`);
     }
