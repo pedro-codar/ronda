@@ -256,7 +256,10 @@ export function avaliarTabela(t: Tabela, f: Fatos, deOnde: string[] = []): ItemD
     }
   }
   if (d.banco.realtime.includes(`${t.schema}.${t.nome}`)) {
-    sinais.push('está na publicação do Realtime');
+    const assinam = d.app.filter((p) => (p.tempo_real ?? []).includes(t.nome)).map((p) => p.pasta);
+    sinais.push(
+      `está na publicação do Realtime${assinam.length ? ` (o app assina em ${assinam.join(', ')})` : ''}: prove pelo canal, a dona e o atacante ouvindo juntos (canal --tabela ${t.schema === 'public' ? t.nome : `${t.schema}.${t.nome}`})`,
+    );
     classes.add('realtime-sem-autorizacao');
   }
   if (policies.some((p) => usaUserMetadata(p.using) || usaUserMetadata(p.with_check))) {
@@ -521,6 +524,24 @@ export function mapaDaArea(area: Area, d: Descoberta, perfil: Perfil, f: Fatos =
   return { area: area.nome, ...(area.descricao ? { descricao: area.descricao } : {}), app: area.app, itens, faltando };
 }
 
+/** Os fatos do Realtime: as tabelas publicadas, as policies dos canais privados e os canais que o app abre. */
+export function fatosDoRealtime(d: Descoberta): string[] {
+  const resumo = (x: string | null) => (x ? x.replace(/\s+/g, ' ').slice(0, 500) : '-');
+  const policies = d.banco.policies.filter((p) => p.schema === 'realtime' && p.tabela === 'messages');
+  const canais = d.app.filter((p) => p.canais?.length);
+  const fatos = [
+    ...(d.banco.realtime.length ? [`tabelas na publicação do Realtime: ${d.banco.realtime.join(', ')}`] : []),
+    ...policies.map((p) => `policy dos canais privados (realtime.messages) ${p.nome}: ${p.comando} para ${p.papeis.join(', ')}; using ${resumo(p.using)}; with check ${resumo(p.with_check)}`),
+    ...canais.map((p) => `${p.pasta} abre os canais: ${p.canais!.join(', ')}${p.tempo_real?.length ? `; assina as tabelas ${p.tempo_real.join(', ')}` : ''}`),
+  ];
+  if (!fatos.length) return [];
+  if (!policies.length && canais.some((p) => p.canais!.some((c) => c.endsWith('(privado)')))) {
+    fatos.push('o app abre canal privado e não há policy em realtime.messages: ninguém entra (confira o controle) ou a policy está em outro lugar');
+  }
+  fatos.push('prove pelo canal: a dona e o atacante ouvindo juntos, com a provocação da dona no meio da janela (catalogo/realtime-sem-autorizacao.md)');
+  return fatos;
+}
+
 /** As classes que valem para o projeto inteiro, com os fatos que as fazem valer. */
 export function classesDoProjeto(d: Descoberta, perfil: Perfil): ItemDoProjeto[] {
   const out: ItemDoProjeto[] = [];
@@ -551,7 +572,7 @@ export function classesDoProjeto(d: Descoberta, perfil: Perfil): ItemDoProjeto[]
     ...d.app.filter((p) => p.variaveis.some((v) => /SERVICE_ROLE|SECRET/i.test(v))).map((p) => `${p.pasta} lê ${p.variaveis.filter((v) => /SERVICE_ROLE|SECRET/i.test(v)).join(', ')}`),
   ]);
   add('metadados-do-usuario', d.jwt.filter((j) => j.campos.some((c) => c.startsWith('user_metadata'))).map((j) => `${j.tipo} ${j.objeto} lê ${j.campos.join(', ')}`));
-  add('realtime-sem-autorizacao', d.banco.realtime.length ? [`tabelas na publicação do Realtime: ${d.banco.realtime.join(', ')}`] : []);
+  add('realtime-sem-autorizacao', fatosDoRealtime(d));
   const urls = [auth.site_url, auth.additional_redirect_urls].flat().filter((x) => x !== undefined);
   add('url-do-cliente', urls.length ? [`URLs de retorno do Auth: ${urls.map(String).join(', ')}`] : []);
   return out;

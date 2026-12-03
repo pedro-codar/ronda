@@ -10,7 +10,8 @@ export class RefusedError extends Error {
   override name = 'RefusedError';
 }
 
-const ALLOWED_PROTOCOLS = new Set(['http:', 'https:', 'postgres:', 'postgresql:']);
+// ws: e wss: são o WebSocket do Realtime (o `canal`), com a mesma conferência do host.
+const ALLOWED_PROTOCOLS = new Set(['http:', 'https:', 'ws:', 'wss:', 'postgres:', 'postgresql:']);
 
 // 127.0.0.0/8, escrito em decimal com pontos. Outras grafias (0x7f.1, 2130706433) são recusadas de
 // propósito: em URLs postgres:// o Node não as normaliza.

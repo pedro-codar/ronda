@@ -161,10 +161,10 @@ test('sem perfil e sem dados: a página avisa que falta o iniciar', async () => 
 test('com perfil e sem dados: avisa que falta inspecionar e põe toda área como nunca inspecionada', () => {
   const dir = projeto({ perfil: true });
   const s = lerSituacao({ raiz: dir, rondaDir: join(dir, '.ronda'), dadosDir: join(dir, '.ronda', 'dados') }, new Map());
-  assert.deepEqual(s.areas.map((a) => a.nome), ['organizacao', 'tarefas', 'cobranca']);
+  assert.deepEqual(s.areas.map((a) => a.nome), ['organizacao', 'tarefas', 'cobranca', 'tempo-real']);
   const html = paginaDaSituacao(s);
   assert.match(html, /Ainda não há inspeção/);
-  assert.equal(html.match(/nunca inspecionada</g)?.length, 3);
+  assert.equal(html.match(/nunca inspecionada</g)?.length, 4);
   assert.match(resposta(s).detalhe, /Nenhuma área foi inspecionada/);
 });
 
@@ -183,7 +183,7 @@ test('com achados: o topo responde, o crítico vem primeiro, cada um com classe,
   assert.equal(r.tom, 'perigo');
   assert.equal(r.titulo, 'Não. Há 3 furos abertos: 1 crítico, 1 alto e 1 médio.');
   assert.match(r.detalhe, /1 já tem o conserto provado numa branch e espera entrar no ar/);
-  assert.match(r.detalhe, /2 áreas ainda não foram inspecionadas/);
+  assert.match(r.detalhe, /3 áreas ainda não foram inspecionadas/);
 
   assert.deepEqual(s.achados.map((a) => a.id), ['F-002', 'F-001', 'F-004', 'F-003', 'F-005']);
   const f1 = s.achados.find((a) => a.id === 'F-001')!;
@@ -255,7 +255,7 @@ test('tudo inspecionado e nada aberto: o topo diz que sim', () => {
   const dir = projeto({
     perfil: true,
     dados: (dados) => {
-      for (const area of ['organizacao', 'tarefas', 'cobranca']) {
+      for (const area of ['organizacao', 'tarefas', 'cobranca', 'tempo-real']) {
         escreve(join(dados, 'inspecoes', `2026-12-02-10-00-00-${area}.json`), {
           date: '2026-12-02T13:00:00.000Z', area, scope: `inspeção de ${area}`, attackers: [], who: 'teste', counts: {}, leaked: [], closed: [], reopened: [],
         });

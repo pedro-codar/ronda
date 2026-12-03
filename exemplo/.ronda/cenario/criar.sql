@@ -53,6 +53,14 @@ insert into public.faturas (id, org_id, descricao, valor_centavos, paga, vencime
   ('aaaa0000-0000-4000-a000-000000000050', 'aaaa0000-0000-4000-a000-000000000010', 'CANARIO-RONDA-A-faturas', 919191, false, '2027-01-10'),
   ('bbbb0000-0000-4000-b000-000000000050', 'bbbb0000-0000-4000-b000-000000000010', 'fatura da organização B', 1000, true, '2027-01-10');
 
+insert into public.atividades (id, org_id, projeto_id, texto) values
+  ('aaaa0000-0000-4000-a000-000000000060', 'aaaa0000-0000-4000-a000-000000000010', 'aaaa0000-0000-4000-a000-000000000020', 'CANARIO-RONDA-A-atividades'),
+  ('bbbb0000-0000-4000-b000-000000000060', 'bbbb0000-0000-4000-b000-000000000010', 'bbbb0000-0000-4000-b000-000000000020', 'atividade da organização B');
+
+insert into public.avisos (id, org_id, texto) values
+  ('aaaa0000-0000-4000-a000-000000000070', 'aaaa0000-0000-4000-a000-000000000010', 'CANARIO-RONDA-A-avisos'),
+  ('bbbb0000-0000-4000-b000-000000000070', 'bbbb0000-0000-4000-b000-000000000010', 'aviso da organização B');
+
 insert into public.convites_org (id, org_id, email, criado_por) values
-  ('aaaa0000-0000-4000-a000-000000000060', 'aaaa0000-0000-4000-a000-000000000010', 'CANARIO-RONDA-A-convites@exemplo.test', 'aaaa0000-0000-4000-a000-000000000001'),
-  ('bbbb0000-0000-4000-b000-000000000060', 'bbbb0000-0000-4000-b000-000000000010', 'convite-da-org-b@exemplo.test', 'bbbb0000-0000-4000-b000-000000000001');
+  ('aaaa0000-0000-4000-a000-000000000080', 'aaaa0000-0000-4000-a000-000000000010', 'CANARIO-RONDA-A-convites@exemplo.test', 'aaaa0000-0000-4000-a000-000000000001'),
+  ('bbbb0000-0000-4000-b000-000000000080', 'bbbb0000-0000-4000-b000-000000000010', 'convite-da-org-b@exemplo.test', 'bbbb0000-0000-4000-b000-000000000001');

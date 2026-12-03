@@ -54,8 +54,9 @@ todas, sempre; no relatório, cite o número da regra quando o veredito depender
    desfaça e confira que voltou.
 10. **Quatro vereditos:** `vazou`, `protegido`, `inconclusivo`, `nao-testado`. Os dois últimos sempre com
     o motivo (tabela abaixo).
-11. **Toda requisição de prova passa pelo `req`.** A tela, o banco e o que mais servir ajudam a explorar;
-    o que vale como prova (controle, ataque, desfazer) passa pelo `req`, que grava a evidência. Sem ela, o
+11. **Toda requisição de prova passa pelo `req`** (no Realtime, pelo `canal`). A tela, o banco e o que mais
+    servir ajudam a explorar; o que vale como prova (controle, ataque, desfazer) passa por eles, que gravam
+    a evidência. Sem ela, o
     resultado não entra no relatório.
 12. **Só conta o que tem as duas evidências,** controle e ataque. O que o código sugere e a requisição não
     provou é hipótese: vai para "Dúvidas para conferir", nunca para os achados.
@@ -85,6 +86,11 @@ Cada resultado diz a prova (`proof`); o `fechar` confere se ela tem as evidênci
   depois de a empresa perder o plano, de o cupom ser usado, de o usuário ser removido), as duas
   requisições podem ser iguais. O resultado leva a nota `"state": {"before": "...", "after": "..."}`, com
   os dois estados diferentes, e o relatório diz como o estado mudou.
+- **Realtime, pelo `canal`:** a leitura é a dona e o atacante ouvindo o MESMO canal, na MESMA janela (um
+  comando só, as duas contas em `--como`), com a provocação da dona no meio; o controle é a dona recebendo o
+  próprio evento, e sem ele o veredito é `inconclusivo` (regra 1). A escrita é o atacante falando no canal
+  da dona (a provocação do `canal` com `--provocar-como <atacante>`): o ataque é a evidência da provocação,
+  o controle é a dona recebendo; o recado e a presença não ficam guardados, então não há desfazer.
 - **Escrita numa tabela que nenhum papel da API lê:** a leitura depois pela API não existe. Aí, e só aí,
   o controle é o efeito visível por outro caminho da API (a tela pública, a função que devolve o dado);
   sem nenhum, a leitura vai pelo banco local numa transação só de leitura, com a consulta e o resultado

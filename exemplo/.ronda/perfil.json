@@ -14,7 +14,8 @@
   "areas": [
     { "nome": "organizacao", "descricao": "a organização, quem é membro dela e os convites", "tabelas": ["organizacoes", "membros", "convites_org"], "funcoes": ["eh_membro", "org_atual"], "edges": ["convidar-membro"] },
     { "nome": "tarefas", "descricao": "projetos, tarefas e comentários", "tabelas": ["projetos", "tarefas", "comentarios"] },
-    { "nome": "cobranca", "descricao": "as faturas da organização", "tabelas": ["faturas"], "funcoes": ["fatura_detalhe", "resumo_faturas"] }
+    { "nome": "cobranca", "descricao": "as faturas da organização", "tabelas": ["faturas"], "funcoes": ["fatura_detalhe", "resumo_faturas"] },
+    { "nome": "tempo-real", "descricao": "o mural de atividades, os avisos e as salas da equipe, pelo Realtime", "tabelas": ["atividades", "avisos"], "app": ["app/tempo-real.ts"] }
   ],
   "no_ar": { "fonte": "branch", "ref": "main" },
   "automacao": 2,
