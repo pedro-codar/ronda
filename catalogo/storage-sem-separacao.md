@@ -45,9 +45,12 @@ sem dado pessoal nem documento.
 - **Vazou quando:** o arquivo canário da A chega à empresa B (ou sem login), e a A recebe pelo mesmo
   caminho; ou a B grava, troca ou apaga na pasta da A, e a A lê a mudança.
 
-O cenário não tem arquivo na pasta da A: o `req` sobe um com `--arquivo`. Escreva o canário num arquivo de
-texto com `{{canario_a}}` dentro, com `canario` no nome e a extensão que o bucket aceita
-(`allowed_mime_types`: `.pdf`, `.png`...); o Storage confere o tipo declarado, não o conteúdo.
+O cenário não tem arquivo na pasta da A: o `req` sobe um com `--arquivo`, que manda os bytes como estão (não
+troca marca dentro do arquivo). Escreva num arquivo de texto o canário da A (o valor da marca `canario_a` do
+`cenario.json`), com `canario` no nome e a extensão que o bucket aceita (`allowed_mime_types`: `.pdf`,
+`.png`...); o tipo vai pela extensão, e o Storage confere o tipo declarado, não o conteúdo. Arquivo de
+texto curto vai inteiro na evidência; o resto, só o nome, o tamanho, o tipo e o sha256. O que subiu, o
+`cenario apagar` tira no fim.
 
 ```sh
 req --area <área> --como empresa-a POST '/storage/v1/object/exames/{{empresa_a}}/canario-a.pdf' \

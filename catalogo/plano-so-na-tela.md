@@ -43,7 +43,7 @@ a mesma pergunta. Nas Edges: `grep -rnE "plan|plano|subscription|assinatura" sup
   pela própria conta. Ou `diferencial` do mesmo pedido em dois estados (com o plano e sem), com a nota
   `"state"` (o juiz, "As provas"). Escreve: sim.
 - **Atacante:** a empresa sem o recurso: a empresa A com o plano tirado no banco local (e devolvido no
-  fim), ou uma conta do cadastro público, que nasce sem plano pago (`{{email_novo}}`).
+  fim), ou uma conta do cadastro público, que nasce sem plano pago (`--como nova`).
 - **Vazou quando:** a empresa sem o recurso (ou com a assinatura vencida) grava pela API e lê de volta o
   que gravou, ou dispara a ação que o plano não tem.
 

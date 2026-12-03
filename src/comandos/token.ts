@@ -1,6 +1,7 @@
 // `ronda token`: as chaves do Supabase local e os logins das contas do cenário, prontos para `eval`, para
 // refazer no terminal os curls das evidências (ANON_KEY e TOKEN_<CONTA>). O token vale por uma hora. A inspeção
 // em si não usa isto: toda requisição dela passa pelo `req`.
+import { CONTA_NOVA, lerContasNovas, ultimaContaNova } from '../contas-novas.ts';
 import { loginSession } from '../http.ts';
 import { tokenVariable } from '../sessoes.ts';
 import type { Contexto } from '../contexto.ts';
@@ -21,6 +22,15 @@ export async function runToken(ctx: Contexto, out: (t: string) => void = console
       tokens.push([c.apelido, (await loginSession(ctx.projeto.apiUrl, anon, c.email, cenario.senha)).access_token]);
     } catch (e) {
       throw new Error(`${(e as Error).message}. As contas do cenário existem? Rode "cenario conferir" (ou "cenario criar").`);
+    }
+  }
+  // A última conta nova, se houver (o curl das evidências dela usa $TOKEN_NOVA).
+  const nova = ultimaContaNova(lerContasNovas(ctx.dirs.contasNovas));
+  if (nova) {
+    try {
+      tokens.push([CONTA_NOVA, (await loginSession(ctx.projeto.apiUrl, anon, nova.email, nova.senha)).access_token]);
+    } catch (e) {
+      err(`(a conta nova ${nova.email} não entrou: ${(e as Error).message.split('\n')[0]})`);
     }
   }
   for (const line of tokenLines(anon, tokens)) out(line);

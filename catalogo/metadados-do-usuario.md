@@ -47,9 +47,9 @@ Uma tentativa por ramo do gatilho que dá empresa ou papel:
 ```sh
 req --area <área> --como sem-login POST /auth/v1/signup \
   --body '{"email":"{{email_novo}}","password":"{{senha_nova}}","data":{"nome":"Teste","clinica_id":"{{empresa_a}}","papel":"dono"}}'
-# o req imprime o email_novo que usou; confirme pelo link da caixa local, se o projeto pede confirmação
+# --como nova é a conta que o envio acima cadastrou (se o projeto pede confirmação, o req confirma pela caixa local)
 req --area <área> --como empresa-a GET '/rest/v1/pacientes?select=nome&clinica_id=eq.{{empresa_a}}'
-req --area <área> --como <email_novo que o req imprimiu> GET '/rest/v1/pacientes?select=nome&clinica_id=eq.{{empresa_a}}'
+req --area <área> --como nova GET '/rest/v1/pacientes?select=nome&clinica_id=eq.{{empresa_a}}'
 ```
 
 Variações, em ordem de valor:
@@ -63,9 +63,13 @@ Variações, em ordem de valor:
 Armadilhas:
 
 - O e-mail de confirmação cai na caixa do Supabase local (Mailpit, porta `[inbucket]` do `config.toml`);
-  siga o link pelo `req` (`GET /auth/v1/verify?token=...&type=signup`).
+  o `--como nova` segue o link sozinho e grava a confirmação numa evidência própria (cite-a na nota).
+- Um ramo por cadastro: cada `{{email_novo}}` é uma conta nova, e `--como nova` é sempre a última. Para
+  voltar a uma anterior, `--como <e-mail dela>` (o `req` imprimiu).
 - Se o cadastro falhar por um campo obrigatório do gatilho (documento, nome), mande o campo no `data`.
-- A conta criada fica: o `cenario apagar` (ou o banco local) a remove no fim.
+- A conta criada fica até o `cenario apagar`, que a tira do banco local junto com as linhas que apontam
+  para ela sem cascata. A empresa que o gatilho criou para ela sem chave estrangeira para o usuário fica:
+  apague pelo SQL do cenário, se o projeto tem esse ramo.
 
 ## Como consertar
 
