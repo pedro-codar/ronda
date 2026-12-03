@@ -4,7 +4,8 @@
 //             esquece os logins guardados (as contas foram refeitas)
 //   conferir  o controle positivo, pela API: cada conta entra, e a dona de cada canário o lê; com o perfil
 //             (.ronda/perfil.json), confere também o perfil e a coerência dele com o cenário
-//   apagar    roda o SQL de apagar
+//   apagar    tira os arquivos que o req subiu ao Storage (pela API, como quem subiu), as contas novas que o req
+//             cadastrou (e as linhas que apontam para elas sem cascata) e roda o SQL de apagar
 //
 // Só aqui o Ronda escreve no banco. A inspeção (o `req`) só lê o banco, e escreve só pela API, como o app.
 import { readFileSync } from 'node:fs';
@@ -14,7 +15,9 @@ import { apiRequest, loginSession } from '../http.ts';
 import { preencher, valoresDasMarcas, type Cenario } from '../perfil.ts';
 import { PERFIL_JSON, temPerfil } from '../perfil-projeto.ts';
 import { conferirPerfil, linhasDaConferencia } from './perfil.ts';
-import { forgetAllSessions } from '../sessoes.ts';
+import { ehEmailDeContaNova, esquecerContasNovas, lerContasNovas, sqlApagarReferencia, SQL_REFERENCIAS_A_USUARIOS } from '../contas-novas.ts';
+import { esquecerEnviados, lerEnviados } from '../enviados.ts';
+import { credentialsFor, forgetAllSessions, parseSender } from '../sessoes.ts';
 import type { Contexto } from '../contexto.ts';
 
 function sql(ctx: Contexto, rel: string): string {
@@ -33,13 +36,59 @@ export async function runCenarioCriar(ctx: Contexto, out: (t: string) => void = 
   return 0;
 }
 
+/** Tira do Storage local os arquivos que o req subiu, como quem subiu. Devolve os que ficaram. */
+async function apagarEnviados(ctx: Contexto, out: (t: string) => void): Promise<string[]> {
+  const enviados = lerEnviados(ctx.dirs.enviados);
+  if (!enviados.length) return [];
+  const cenario = ctx.cenario();
+  const novas = lerContasNovas(ctx.dirs.contasNovas);
+  const sessions = { file: ctx.dirs.sessoes, locksDir: ctx.dirs.travas };
+  const anon = ctx.anon();
+  const tirados: string[] = [];
+  const ficaram: string[] = [];
+  for (const a of enviados) {
+    try {
+      const { token } = await credentialsFor(ctx.projeto.apiUrl, anon, parseSender(a.como, cenario, novas), cenario.senha, sessions);
+      const res = await apiRequest(ctx.projeto.apiUrl, { method: 'DELETE', path: a.caminho, apiKey: anon, token });
+      if (res.status >= 200 && res.status < 300) tirados.push(a.caminho);
+      else ficaram.push(`${a.caminho} (HTTP ${res.status} como ${a.como})`);
+    } catch (err) {
+      ficaram.push(`${a.caminho} (${(err as Error).message.split('\n')[0]})`);
+    }
+  }
+  esquecerEnviados(tirados, { file: ctx.dirs.enviados, locksDir: ctx.dirs.travas });
+  out(`Arquivos que o req subiu ao Storage: ${tirados.length} tirado(s)${ficaram.length ? `, ${ficaram.length} ficaram` : ''}.`);
+  return ficaram;
+}
+
 export async function runCenarioApagar(ctx: Contexto, out: (t: string) => void = console.log): Promise<number> {
   const cenario = ctx.cenario();
-  await withWrite(ctx.projeto.dbUrl, async (c) => {
+  const ficaram = await apagarEnviados(ctx, out);
+  const novas = lerContasNovas(ctx.dirs.contasNovas).map((c) => c.email).filter(ehEmailDeContaNova);
+  const r = await withWrite(ctx.projeto.dbUrl, async (c) => {
+    let contas = 0;
+    let linhas = 0;
+    if (novas.length) {
+      const ids = (await c.query<{ id: string }>('select id from auth.users where email = any($1::text[])', [novas])).rows.map((x) => x.id);
+      if (ids.length) {
+        const refs = (await c.query<{ schema: string; tabela: string; coluna: string }>(SQL_REFERENCIAS_A_USUARIOS)).rows;
+        for (const ref of refs) linhas += (await c.query(sqlApagarReferencia(ref), [ids])).rowCount ?? 0;
+        contas = (await c.query('delete from auth.users where id = any($1::uuid[])', [ids])).rowCount ?? 0;
+      }
+    }
     await c.query(sql(ctx, cenario.sql.apagar));
+    return { contas, linhas };
   });
+  esquecerContasNovas(novas, { file: ctx.dirs.contasNovas, locksDir: ctx.dirs.travas });
   forgetAllSessions({ file: ctx.dirs.sessoes, locksDir: ctx.dirs.travas });
+  if (novas.length) {
+    out(`Contas novas que o req cadastrou: ${r.contas} apagada(s) do Auth local${r.linhas ? `, com ${r.linhas} linha(s) que apontavam para elas sem cascata` : ''}.`);
+  }
   out(`Cenário apagado do banco local (${ctx.projeto.dbUrl.host}).`);
+  if (ficaram.length) {
+    out(`Ficaram no Storage (apague pelo req, com DELETE, como quem pode): ${ficaram.join('; ')}`);
+    return 1;
+  }
   return 0;
 }
 

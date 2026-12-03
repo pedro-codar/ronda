@@ -9,6 +9,8 @@ export interface ApiRequest {
   /** JWT do Authorization. Sem ele, vai a própria apiKey (como o app chama sem login). */
   token?: string;
   body?: unknown;
+  /** Corpo binário (o --arquivo), mandado como está, com o content-type dos headers. */
+  rawBody?: Uint8Array;
   /** Headers extras, ex.: Prefer: count=exact. */
   headers?: Record<string, string>;
 }
@@ -33,8 +35,11 @@ export async function apiRequest(apiUrl: URL, req: ApiRequest): Promise<ApiRespo
     apikey: req.apiKey,
     authorization: `Bearer ${req.token ?? req.apiKey}`,
   };
-  let body: string | undefined;
-  if (req.body !== undefined) {
+  let body: string | Uint8Array<ArrayBuffer> | undefined;
+  if (req.rawBody !== undefined) {
+    headers['content-type'] ??= 'application/octet-stream';
+    body = new Uint8Array(req.rawBody);
+  } else if (req.body !== undefined) {
     headers['content-type'] ??= 'application/json';
     body = JSON.stringify(req.body);
   }
@@ -47,6 +52,11 @@ export async function apiRequest(apiUrl: URL, req: ApiRequest): Promise<ApiRespo
     signal: AbortSignal.timeout(15_000),
   });
   return { status: res.status, text: await res.text(), headers: res.headers };
+}
+
+/** O Auth recusou o login (a mensagem traz o HTTP e o começo da resposta). */
+export class LoginError extends Error {
+  override name = 'LoginError';
 }
 
 /** Faz login com e-mail e senha (password grant do Auth) e devolve a sessão. */
@@ -62,7 +72,7 @@ export async function loginSession(
     apiKey,
     body: { email, password },
   });
-  if (res.status !== 200) throw new Error(`login de ${email} falhou: HTTP ${res.status} ${res.text.slice(0, 200)}`);
+  if (res.status !== 200) throw new LoginError(`login de ${email} falhou: HTTP ${res.status} ${res.text.slice(0, 200)}`);
   const session = JSON.parse(res.text) as { access_token?: string; expires_at?: number };
   if (!session.access_token) throw new Error(`login de ${email} não devolveu access_token`);
   return session as { access_token: string; expires_at?: number };

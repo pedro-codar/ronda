@@ -39,7 +39,8 @@ fora do git do projeto.
   `iniciar`; não escreva cenário fora dele.
 - Prova: `req --area <área> --como <conta|sem-login> <MÉTODO> <caminho>` manda à API local e grava a evidência
   (pedido, resposta, curl, as linhas de antes de cada PATCH/PUT/DELETE; nenhum token). O caminho aceita as
-  marcas do cenário (`{{empresa_a}}`). Toda requisição de prova passa por aqui; nunca curl à mão.
+  marcas do cenário (`{{empresa_a}}`). Toda requisição de prova passa por aqui; nunca curl à mão. A conta
+  recém-cadastrada é `--como nova` e o upload ao Storage é `--arquivo` (o `_COMO-USAR.md` do catálogo diz como).
 - Achados: `achado novo --area --alvo --atacante --perigo --nota`, `achado muda F-NNN --nota [...]`,
   `achado ver [F-NNN]`. Nunca edite o `achados.json` à mão.
 - Fechar: `fechar --area <área> [--dia AAAA-MM-DD]` confere a forma da rodada (`_rodada.json` na pasta das

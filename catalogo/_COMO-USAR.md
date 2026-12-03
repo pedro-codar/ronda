@@ -64,7 +64,7 @@ toda escrita, as linhas de antes.
 
 ```sh
 req --area <área> --como <quem> [--rotulo "<nome>"] [--repetir N [--paralelo]] [--header '<cabeçalho>'] \
-  <MÉTODO> '<caminho>' [--body '<json>']
+  <MÉTODO> '<caminho>' [--body '<json>' | --arquivo <arquivo>]
 ```
 
 - **`--como`:** `empresa-a` (o dono da empresa A, o controle de quase tudo), `empresa-b` (o dono da B),
@@ -72,17 +72,30 @@ req --area <área> --como <quem> [--rotulo "<nome>"] [--repetir N [--paralelo]] 
   nome do papel: `<papel>-a` (nas páginas, `recepcao-a` é um papel restrito da equipe e `paciente-a` um
   usuário do portal, os exemplos da clínica). O reteste só fecha um achado com o MESMO atacante, por isso
   o perfil de dentro da empresa é sempre o fixo.
+- **`--como nova`:** qualquer um que se cadastra pelo cadastro público. É a última conta que o `req`
+  cadastrou com `{{email_novo}}` (abaixo); se ainda não há nenhuma, o `req` cadastra uma antes, pelo
+  `POST /auth/v1/signup` local, numa evidência própria. Se o Auth local pede a confirmação do e-mail, o
+  `req` segue o link que chegou à caixa local (o atacante é dono do e-mail com que se cadastra) e grava a
+  confirmação noutra evidência; sem o e-mail na caixa, ele recusa dizendo que a conta ficou sem confirmar.
+  Na rodada e no achado, o atacante é `nova`, qualquer que seja o e-mail: o reteste fecha o achado com
+  outra conta nova. Uma conta nova certa: `--como <e-mail dela>`. O `cenario apagar` tira todas do banco
+  local (e as linhas que apontam para elas sem cascata).
 - **Caminho, nunca URL:** `/rest/v1/...`, `/rest/v1/rpc/...`, `/functions/v1/...`, `/storage/v1/...`,
   `/auth/v1/...`, entre aspas simples. A base é sempre a API local.
 - **Marcadores**, no caminho e no corpo: `{{empresa_a}}`, `{{empresa_b}}`, `{{usuario_a}}` e
   `{{usuario_b}}` (os donos), `{{email_a}}`, `{{senha_a}}`, `{{email_b}}`, `{{email_inexistente}}`,
   `{{canario_a}}` (o texto do canário) e `{{<objeto>_a}}` para cada objeto marcado do perfil (nas páginas,
-  `{{paciente_a}}`). Novos a cada envio: `{{email_novo}}` e `{{senha_nova}}` (o `req` imprime o e-mail
-  que usou; reuse-o no `--como`).
+  `{{paciente_a}}`). A conta nova: `{{email_novo}}` gera, a cada `req`, um e-mail e uma senha que
+  ninguém usou (`{{senha_nova}}` no mesmo envio é a senha dele); o `req` imprime o e-mail e guarda o par em
+  `.ronda/dados/contas-novas.json`. Depois, `{{email_nova}}` e `{{senha_nova}}` são os da última conta nova
+  (ou da que manda, com `--como nova`). A senha nunca vai para a evidência.
 - **Id de ninguém**, para o diferencial: `00000000-0000-4000-8000-000000000000`.
 - **`--repetir N` e `--paralelo`:** limite de tentativas, repetição e corrida, numa evidência só.
-- **`--arquivo <caminho>`:** sobe o arquivo como está, para o Storage; o tipo vem da extensão (ou de um
-  `--header 'Content-Type: ...'`). O conteúdo vai inteiro na evidência.
+- **`--arquivo <caminho>`:** com `POST`, `PUT` ou `PATCH`, manda os bytes do arquivo como estão, como corpo
+  (o Storage aceita assim, sem multipart; o `req` não troca marca dentro do arquivo); o tipo vem da extensão
+  (ou de um `--header 'Content-Type: ...'`). A evidência guarda o nome, o tamanho, o tipo e o sha256, e o
+  conteúdo só quando é texto de até 2 000 bytes. O que subiu ao Storage, o `cenario apagar` tira no fim
+  (pela API, como quem subiu).
 - **Serviço de fora:** Edge Function que fala com e-mail, mensagem, IA ou cobrança sai da máquina. Uma
   requisição pontual pode, e o `req` avisa; em lote, só com a aprovação da pessoa (o juiz, "Depois do
   veredito").

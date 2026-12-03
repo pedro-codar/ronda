@@ -46,15 +46,18 @@ sessão, a confirmação está desligada).
 
 ```sh
 req --area <área> --como sem-login POST /auth/v1/signup --body '{"email":"{{email_novo}}","password":"{{senha_nova}}"}'
-# o req imprime o email_novo que usou; ponha no lugar de <email_novo> abaixo
-req --area <área> --como sem-login POST '/auth/v1/token?grant_type=password' --body '{"email":"<email_novo>","password":"{{senha_nova}}"}'
+# {{email_nova}} e {{senha_nova}} são os da conta que o envio acima cadastrou
+req --area <área> --como sem-login POST '/auth/v1/token?grant_type=password' --body '{"email":"{{email_nova}}","password":"{{senha_nova}}"}'
 req --area <área> --como sem-login POST '/auth/v1/token?grant_type=password' --body '{"email":"{{email_a}}","password":"{{senha_a}}"}'
 ```
 
 Variações, em ordem de valor:
 
-1. O convite: a empresa A convida um e-mail que ainda não tem conta (pela tela, como `empresa-a`); o
-   atacante se cadastra com esse e-mail, sem confirmar, e lê os pacientes da A como a conta nova.
+1. O convite: a empresa A convida um e-mail que ainda não tem conta (pelo caminho da tela, como
+   `empresa-a`, com `{{email_novo}}` no lugar do e-mail); o atacante se cadastra com ele
+   (`--como sem-login POST /auth/v1/signup` com `{{email_nova}}` e `{{senha_nova}}`), sem confirmar, e lê
+   os pacientes da A `--como nova`. Esse e-mail não é do atacante, e o `req` nunca o confirma: com a
+   confirmação ligada, a conta não entra, e o `req` diz isso.
 2. O cadastro que o sistema já tem: o paciente que a clínica cadastrou com e-mail; a conta nova com o
    mesmo e-mail lê o histórico dele.
 3. A troca de e-mail: `PUT /auth/v1/user` com o e-mail de outra pessoa; com `double_confirm_changes`
@@ -65,8 +68,10 @@ Armadilhas:
 - A confirmação é configuração do Auth: o resultado vale para o local. Sai com o veredito e uma dúvida,
   "conferir `Confirm email` no painel da produção".
 - O e-mail cai na caixa do Supabase local (Mailpit, porta `[inbucket]` do `config.toml`): não siga o link
-  no ataque, é justamente o que o atacante não tem.
-- As contas criadas ficam: apague no fim (`cenario apagar` ou o banco local).
+  no ataque, é justamente o que o atacante não tem. Por isso a prova é o login `--como sem-login`, nunca
+  `--como nova` com a conta do cadastro público: o `--como nova` confirma pela caixa local o e-mail que o
+  próprio atacante gerou (é dele), e a conta passaria a entrar por isso.
+- As contas criadas ficam até o `cenario apagar`, que tira toda conta nova do banco local.
 
 ## Como consertar
 
