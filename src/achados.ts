@@ -388,6 +388,8 @@ export interface Inspection {
   commit?: string;
   /** A rodada foi contra o laboratório do ar (fechar --lab): as evidências estão na pasta do laboratório. */
   live?: boolean;
+  /** A pista em que a rodada correu (src/pista.ts), quando não é a 1. */
+  pista?: number;
   /** Na rodada do ar: os achados que vazaram no ar e os que o ar recusou. */
   liveLeaking?: string[];
   liveRefused?: string[];
@@ -463,6 +465,8 @@ export interface RecordInput {
   live?: { commit: string };
   /** O código testado está na base? false: o aberto recusado espera (não fecha). */
   headInBase?: boolean;
+  /** A pista em que a rodada correu, quando não é a 1. */
+  pista?: number;
 }
 
 export interface RecordedInspection {
@@ -502,6 +506,7 @@ export function recordInspection(input: RecordInput): RecordedInspection {
     who: whoIsRunning(input.repo),
     ...(commit ? { commit } : {}),
     ...(live ? { live: true, liveLeaking: live.leaking, liveRefused: live.refused } : {}),
+    ...(input.pista && input.pista !== 1 ? { pista: input.pista } : {}),
     counts: input.counts,
     leaked,
     closed: retest.closed,

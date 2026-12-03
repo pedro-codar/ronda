@@ -24,7 +24,8 @@ import {
   retratoAgora,
 } from '../agenda.ts';
 import type { Contexto } from '../contexto.ts';
-import { descreverExclusivo, exclusivoAtual, ExclusivoOcupado, pegarExclusivo, soltarExclusivo } from '../exclusivo.ts';
+import { descreverExclusivo, exclusivoAtual, soltarExclusivo } from '../exclusivo.ts';
+import { descreverReserva, reservas } from '../pista.ts';
 import { lerPendencias, novaPendencia } from '../pendencias.ts';
 import { carregarPerfil, DESCRICAO_DA_VIA, INTERVALO_PADRAO, intervaloEmTexto, VIAS_DA_AGENDA, type Perfil, type ViaDaAgenda } from '../perfil-projeto.ts';
 import { ConfigError } from '../projeto.ts';
@@ -72,12 +73,22 @@ export async function runAgendaGatilho(ctx: Pick<Contexto, 'projeto' | 'dirs'>, 
   const perfil = perfilDoNivel4(ctx);
   const saida = (o: Record<string, unknown>, linhas: string[]) => (opcoes.json ? escrever(JSON.stringify(o, null, 2)) : linhas.forEach((l) => escrever(l)));
 
+  // Ocupado: outra rodada automática em curso, alguém com o exclusivo (o que é do projeto inteiro) ou uma
+  // inspeção correndo em pistas. A rodada não começa no meio delas: o conserto dela muda o banco de todas.
+  const emCurso = lerEmCurso(dados);
+  const rodadaViva = emCurso && agora.getTime() - Date.parse(emCurso.inicio) < MINUTOS_DA_RODADA * 60_000 ? emCurso : undefined;
   const ex = exclusivoAtual(dados, agora.getTime());
-  if (ex) {
-    if (!opcoes.soOlhar) anotarRodada(dados, { inicio: agora.toISOString(), resultado: 'ocupado', motivo: `exclusivo com "${ex.para}"` });
-    saida({ trabalho: false, motivo: 'ocupado', exclusivo: ex }, [
-      `Ocupado: ${descreverExclusivo(ex)}. A rodada termina aqui; a próxima da agenda tenta de novo.`,
-      ...(ex.para === PARA_DA_RODADA ? ['(Se aquela rodada morreu no meio: agenda fim --parou "<motivo>" e exclusivo soltar.)'] : []),
+  const abertas = reservas(dados, agora.getTime());
+  if (rodadaViva || ex || abertas.length) {
+    const motivo = rodadaViva
+      ? `outra rodada automática em curso desde ${new Date(rodadaViva.inicio).toLocaleTimeString('pt-BR')}`
+      : ex
+        ? `exclusivo com "${ex.para}"`
+        : `inspeção em pistas (${abertas.map((r) => r.pista).join(', ')})`;
+    if (!opcoes.soOlhar) anotarRodada(dados, { inicio: agora.toISOString(), resultado: 'ocupado', motivo });
+    saida({ trabalho: false, motivo: 'ocupado', ...(ex ? { exclusivo: ex } : {}), ...(abertas.length ? { pistas: abertas } : {}) }, [
+      `Ocupado: ${rodadaViva ? motivo : ex ? descreverExclusivo(ex) : `uma inspeção corre agora em pistas: ${abertas.map(descreverReserva).join('; ')}`}. A rodada termina aqui; a próxima da agenda tenta de novo.`,
+      ...(rodadaViva ? ['(Se aquela rodada morreu no meio: agenda fim --parou "<motivo>".)'] : []),
     ]);
     return 7;
   }
@@ -115,18 +126,7 @@ export async function runAgendaGatilho(ctx: Pick<Contexto, 'projeto' | 'dirs'>, 
     return SAIDA_SEM_TRABALHO;
   }
 
-  if (!opcoes.soOlhar) {
-    try {
-      pegarExclusivo(dados, ctx.dirs.travas, PARA_DA_RODADA, { minutos: MINUTOS_DA_RODADA, agora });
-    } catch (err) {
-      if (err instanceof ExclusivoOcupado) {
-        escrever(`Ocupado: ${err.message}`);
-        return 7;
-      }
-      throw err;
-    }
-    gravarEmCurso(dados, retrato, m);
-  }
+  if (!opcoes.soOlhar) gravarEmCurso(dados, retrato, m);
   const raiz = ctx.projeto.raiz;
   const sujos = isRepo(raiz) ? uncommittedOutside(raiz, '.ronda') : [];
   const git = isRepo(raiz)
@@ -136,13 +136,13 @@ export async function runAgendaGatilho(ctx: Pick<Contexto, 'projeto' | 'dirs'>, 
         ? `A árvore tem ${sujos.length} arquivo(s) mexido(s) e não commitado(s) fora do .ronda/ (${sujos.slice(0, 3).map((x) => x.path).join(', ')}): a rodada inspeciona, mas não conserta (deixe um aviso na caixa).`
         : `A árvore está limpa, na branch ${retrato.branch ?? '(HEAD solto)'}: o conserto pode sair da base ${perfil.conserto.base}.`
     : 'O projeto não é um repositório git: a rodada inspeciona, mas não conserta (deixe um aviso na caixa).';
-  saida({ trabalho: true, mudancas: m, exclusivo: opcoes.soOlhar ? undefined : PARA_DA_RODADA, nivel: perfil.automacao, branch: retrato.branch, arvoreLimpa: isRepo(raiz) && !sujos.length && !retrato.naBranchDoRonda }, [
+  saida({ trabalho: true, mudancas: m, emCurso: !opcoes.soOlhar, nivel: perfil.automacao, branch: retrato.branch, arvoreLimpa: isRepo(raiz) && !sujos.length && !retrato.naBranchDoRonda }, [
     ...mudancasEmTexto(m),
     git,
     ...(opcoes.soOlhar
       ? ['Há trabalho (só olhei: nada foi reservado).']
       : [
-          `A rodada começou: o exclusivo é seu (--para "${PARA_DA_RODADA}", ${MINUTOS_DA_RODADA} min; renove com exclusivo pegar --para "${PARA_DA_RODADA}").`,
+          `A rodada começou (em curso por até ${MINUTOS_DA_RODADA} min: outra rodada não começa enquanto isso). As áreas correm em pistas, ao mesmo tempo; o exclusivo (--para "${PARA_DA_RODADA}") só no que é do projeto inteiro: o conserto aplicado no banco e a volta do banco no fim.`,
           'No fim: agenda fim --resumo "<uma linha>" (ou --parou "<motivo>" se não deu para terminar).',
         ]),
   ]);

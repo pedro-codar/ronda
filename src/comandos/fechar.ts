@@ -46,6 +46,8 @@ export interface CloseInput {
    * achado aberto que o reteste recusa não fecha (o conserto ainda não entrou). undefined: não dá para saber.
    */
   headInBase?: boolean;
+  /** A pista em que a rodada correu (vai para o registro). */
+  pista?: number;
   /** O catálogo do projeto: as classes (com quando foram aprovadas) e o que cada rodada (dia e área) ensinou. */
   projectCatalog?: {
     classes: ReadonlyArray<{ id: string; approved?: string }>;
@@ -140,6 +142,7 @@ export function closeRound(input: CloseInput): CloseResult {
     ...(input.merged ? { merged: input.merged } : {}),
     ...(input.live ? { live: input.live } : {}),
     ...(input.headInBase !== undefined ? { headInBase: input.headInBase } : {}),
+    ...(input.pista ? { pista: input.pista } : {}),
   });
   return { ok: true, round, record };
 }
