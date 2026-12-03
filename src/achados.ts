@@ -502,13 +502,22 @@ export function recordInspection(input: RecordInput): RecordedInspection {
   return { inspection, file, ...(replaced.length ? { replaced } : {}), ...(retest.waiting.length ? { waiting: retest.waiting } : {}) };
 }
 
+/** As evidências que os resultados citam (controle, ataque, desfazer). */
+const evidenceIds = (results: readonly InspectionResult[] | undefined): Set<string> =>
+  new Set((results ?? []).flatMap((r) => [r.control, r.attack, r.undo]).filter((x): x is string => Boolean(x)));
+
 /**
  * Fechar de novo a MESMA rodada (o mesmo _rodada.json, depois de ajustar o relatório) substitui o registro
  * anterior em vez de somar outro. O que o anterior fechou ou reabriu passa para o novo, porque o reteste não
  * repete o que já mudou.
+ *
+ * O _rodada.json fica na pasta do dia da área, e a rodada automática pode olhar a mesma área duas vezes no mesmo
+ * dia: a segunda grava o _rodada.json no mesmo lugar, mas com evidências novas. Só é a mesma rodada quando os
+ * dois registros têm alguma evidência em comum; sem evidência em comum, é outra rodada, e as duas ficam.
  */
 function replaceSameRound(dir: string, inspection: Inspection): string[] {
   if (!inspection.rodada) return [];
+  const mine = evidenceIds(inspection.results);
   const replaced: string[] = [];
   for (const f of readdirSync(dir).filter((x) => x.endsWith('.json'))) {
     let old: Partial<Inspection>;
@@ -518,6 +527,8 @@ function replaceSameRound(dir: string, inspection: Inspection): string[] {
       continue;
     }
     if (old.area !== inspection.area || old.rodada !== inspection.rodada || Boolean(old.live) !== Boolean(inspection.live)) continue;
+    const theirs = evidenceIds(old.results);
+    if (mine.size && theirs.size && ![...mine].some((id) => theirs.has(id))) continue;
     const closed = new Set([...(old.closed ?? []), ...inspection.closed]);
     const reopened = new Set([...(old.reopened ?? []), ...inspection.reopened]);
     for (const id of inspection.closed) reopened.delete(id);

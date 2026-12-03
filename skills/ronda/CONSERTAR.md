@@ -18,9 +18,11 @@ provas e confere. **Quem decide o conserto é você; o código só confere.** Si
    | 1 | escreve a proposta (seção 2) | não cria branch, não muda o projeto, não aplica no banco |
    | 2 (padrão) | cria a branch local, aplica o conserto no Supabase local, commita e prova (seções 3 e 4) | não sobe nada |
    | 3 | como o 2, e sobe a branch e abre a PR em rascunho (seção 5) | não mescla |
-   | 4 | como o 3, pela agenda | não mescla |
+   | 4 | como o 3, pela agenda (o roteiro é o `AUTOMATICO.md`, que chama este) | não mescla |
 
-   **Nenhum nível mescla**, nem a pedido. Se a pessoa pedir na conversa mais do que o nível do perfil (aplicar
+   **Nenhum nível mescla**, nem a pedido. Na rodada automática ninguém responde: onde este roteiro manda parar
+   e perguntar, deixe a pendência na caixa (`AUTOMATICO.md`, B.4) e siga.
+   Se a pessoa pedir na conversa mais do que o nível do perfil (aplicar
    no nível 1, subir no nível 2), pergunte se é para mudar o `automacao` do perfil e só siga com o sim.
 2. **Os achados.** `ronda achado ver`. Conserte os `aberto` (ou só os F-NNN que a pessoa disse). Aceito não se
    conserta; corrigido já tem conserto provado (só refaça se a pessoa pedir). A nota de cada achado traz o

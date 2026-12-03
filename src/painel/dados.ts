@@ -4,8 +4,10 @@
 import { existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { baseName, DANGERS, loadFindingStates, loadInspections, type Danger, type FindingState, type Inspection, type InspectionResult } from '../achados.ts';
+import { lerHistorico, type Rodada } from '../agenda.ts';
 import { evidenceFile } from '../evidencia.ts';
 import { lerEstadoDoLab, type EstadoDoLab } from '../laboratorio.ts';
+import { lerPendencias, naCaixa, type Pendencia } from '../pendencias.ts';
 import { carregarPerfil, PerfilInvalido, temPerfil, type Area } from '../perfil-projeto.ts';
 import type { Projeto } from '../projeto.ts';
 import { ConfigError } from '../projeto.ts';
@@ -13,7 +15,7 @@ import { OUTSIDE_CATALOG } from '../rodada.ts';
 import type { FichaDaClasse } from './catalogo.ts';
 
 export type EstadoDoPerfil =
-  | { estado: 'ok'; empresa: string; areas: Area[] }
+  | { estado: 'ok'; empresa: string; areas: Area[]; automacao: number; agenda?: { via: string; intervalo: number } }
   | { estado: 'falta' }
   | { estado: 'invalido'; problemas: string[] };
 
@@ -94,6 +96,10 @@ export interface Situacao {
   areas: AreaNoPainel[];
   achados: AchadoNoPainel[];
   rodadas: number;
+  /** A caixa de pendências: as abertas e as respondidas que a rodada ainda não leu. */
+  pendencias: Pendencia[];
+  /** A última rodada automática (do histórico da agenda), se houve. */
+  ultimaAutomatica?: Rodada;
 }
 
 const ABERTO = (s: FindingState['status']) => s === 'aberto' || s === 'corrigido';
@@ -251,7 +257,7 @@ function lerEstadoDoPerfil(p: Pick<Projeto, 'rondaDir'>): EstadoDoPerfil & { usa
   if (!temPerfil(p)) return { estado: 'falta' };
   try {
     const perfil = carregarPerfil(p);
-    return { estado: 'ok', empresa: perfil.empresa.nome, areas: perfil.areas, usaLab: perfil.laboratorio.usar };
+    return { estado: 'ok', empresa: perfil.empresa.nome, areas: perfil.areas, usaLab: perfil.laboratorio.usar, automacao: perfil.automacao, ...(perfil.agenda ? { agenda: perfil.agenda } : {}) };
   } catch (err) {
     if (err instanceof PerfilInvalido) return { estado: 'invalido', problemas: err.problemas };
     if (err instanceof ConfigError) return { estado: 'invalido', problemas: [err.message] };
@@ -312,6 +318,15 @@ export function lerSituacao(
     };
   });
 
+  // A caixa estragada não derruba a página: o painel mostra o resto, e o `pendencia lista` diz o erro.
+  let pendencias: Pendencia[] = [];
+  try {
+    pendencias = naCaixa(lerPendencias(dados));
+  } catch {
+    pendencias = [];
+  }
+  const ultimaAutomatica = lerHistorico(dados).at(-1);
+
   return {
     geradoEm,
     ...(usa || lab ? { laboratorio: { usar: Boolean(usaLab), ...(lab ? { commit: lab.curto, origem: lab.origem } : {}) } } : {}),
@@ -320,6 +335,8 @@ export function lerSituacao(
     areas,
     achados,
     rodadas: inspecoes.length,
+    pendencias,
+    ...(ultimaAutomatica ? { ultimaAutomatica } : {}),
   };
 }
 

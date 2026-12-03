@@ -292,3 +292,33 @@ test('a nota se separa em "o que é" e o conserto', () => {
   assert.deepEqual(separarNota('Registrado na inspeção. Lê a outra empresa. Conserto: policy por empresa.'), { oQueE: 'Lê a outra empresa.', conserto: 'policy por empresa.' });
   assert.deepEqual(separarNota('Registrado na inspeção. Só o que é.'), { oQueE: 'Só o que é.' });
 });
+
+test('a caixa de pendências aparece no topo, antes da resposta; vazia, a seção fica sem nada e some', () => {
+  const vazio = projeto({ perfil: true });
+  const semCaixa = paginaDaSituacao(lerSituacao({ raiz: vazio, rondaDir: join(vazio, '.ronda'), dadosDir: join(vazio, '.ronda', 'dados') }, fichasDoCatalogo(CATALOGO)));
+  assert.match(semCaixa, /<section id="pendencias" class="pendencias" aria-label="Pendências"><\/section>/);
+  assert.doesNotMatch(semCaixa, /Rodada automática/, 'fora do nível 4 e sem rodada, nada de agenda');
+
+  const perfil4 = JSON.stringify({ ...JSON.parse(readFileSync(join(RONDA_DIR, 'exemplo', '.ronda', 'perfil.json'), 'utf8')), automacao: 4, agenda: { via: 'app', intervalo: 120 } });
+  const dir = projeto({
+    perfil: perfil4,
+    dados: (dados) => {
+      escreve(join(dados, 'pendencias.json'), {
+        pendencias: [
+          { id: 'P-001', tipo: 'decisao', titulo: 'Fechar a leitura das faturas para o <membro>?', opcoes: ['só o dono', 'todos'], padrao: 'fica aberto', area: 'cobranca', achados: ['F-003'], criada: '2026-12-03T10:00:00Z', estado: 'aberta' },
+          { id: 'P-002', tipo: 'revisar', titulo: 'Revise a branch do conserto', onde: 'ronda/conserto-2026-12-03', criada: '2026-12-03T10:00:00Z', estado: 'respondida', resposta: { texto: 'pode abrir a PR', quando: '2026-12-03T11:00:00Z' } },
+          { id: 'P-003', tipo: 'aviso', titulo: 'Já resolvida', criada: '2026-12-03T10:00:00Z', estado: 'resolvida', resolucao: { texto: 'x', quando: '2026-12-03T11:00:00Z' } },
+        ],
+      });
+      escreve(join(dados, 'agenda', 'historico.json'), { rodadas: [{ inicio: '2026-12-03T12:00:00Z', resultado: 'sem-mudanca' }] });
+    },
+  });
+  const html = paginaDaSituacao(lerSituacao({ raiz: dir, rondaDir: join(dir, '.ronda'), dadosDir: join(dir, '.ronda', 'dados') }, fichasDoCatalogo(CATALOGO)));
+  assert.ok(html.indexOf('id="pendencias"') < html.indexOf('class="resposta'), 'a caixa vem antes do "estou seguro?"');
+  assert.match(html, /Esperando você \(1\)/);
+  assert.match(html, /<b class="id">P-001<\/b>[^]*Fechar a leitura das faturas para o &lt;membro&gt;\?[^]*<li>só o dono<\/li><li>todos<\/li>[^]*Enquanto ninguém responde: fica aberto[^]*pendencia responder P-001/);
+  assert.match(html, /Respondidas, a próxima rodada lê \(1\)[^]*P-002[^]*Sua resposta[^]*pode abrir a PR/);
+  assert.doesNotMatch(html, /P-003/, 'a resolvida sai da caixa');
+  assert.match(html, /Rodada automática pela agenda \(tarefa agendada do app Claude, a cada 2 h\) · última rodada em [^:]+:\d\d: nada mudou/);
+  assert.doesNotMatch(html, /<script|https?:\/\//i);
+});

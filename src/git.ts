@@ -69,3 +69,22 @@ export function uncommitted(repo: string, dir: string): PathChange[] {
     .filter(Boolean)
     .map((l) => ({ status: l.slice(0, 2).trim() || '?', path: l.slice(3).replace(/\\/g, '/') }));
 }
+
+/** O commit inteiro de uma referência (branch, tag, HEAD), ou undefined. */
+export const revParse = (repo: string, ref: string): string | undefined => git(repo, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]) || undefined;
+
+/** Os arquivos que mudaram entre dois commits (com / nos caminhos), ou undefined quando não dá para saber. */
+export function changedBetween(repo: string, from: string, to: string): string[] | undefined {
+  const out = git(repo, ['diff', '--name-only', '--no-renames', from, to]);
+  if (out === undefined) return undefined;
+  return out.split(/\r?\n/).filter(Boolean).map((l) => l.replace(/\\/g, '/'));
+}
+
+/** O que está mexido e não commitado fora de uma pasta (o .ronda/, por exemplo), com / nos caminhos. */
+export function uncommittedOutside(repo: string, dir: string): PathChange[] {
+  const out = git(repo, ['status', '--porcelain', '--untracked-files=all', '--', '.', `:(exclude)${dir}`]) ?? '';
+  return out
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((l) => ({ status: l.slice(0, 2).trim() || '?', path: l.slice(3).replace(/\\/g, '/') }));
+}
