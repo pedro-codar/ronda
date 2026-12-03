@@ -20,6 +20,7 @@ import type { Contexto } from '../contexto.ts';
 import { localDate, readEvidence, type Evidence } from '../evidencia.ts';
 import { writeFileAtomic } from '../lock.ts';
 import { OUTSIDE_CATALOG } from '../rodada.ts';
+import { pedidoNaPista } from '../pista.ts';
 import { sendReq, type ReqInput } from './req.ts';
 import { UsageError } from './uso.ts';
 
@@ -93,13 +94,15 @@ export async function runReteste(ctx: Ctx, ids: readonly string[], opts: { class
       return { antes };
     }
     try {
+      // A prova de outra pista é refeita na pista 1, como no conserto: os ids, os e-mails e os canários viram os da 1.
+      const pedido = pedidoNaPista(ctx.projeto, antes.pista, 1, antes.request);
       const { id: novo, ev } = await enviar({
         area,
         como: antes.como,
         method: antes.request.method,
-        path: antes.request.path,
-        ...(antes.request.body !== undefined ? { body: antes.request.body } : {}),
-        ...(antes.request.headers ? { headers: headersOf(antes) } : {}),
+        path: pedido.path,
+        ...(pedido.body !== undefined ? { body: pedido.body } : {}),
+        ...(pedido.headers ? { headers: headersOf({ ...antes, request: pedido }) } : {}),
         ...(antes.repeat ? { repetir: antes.repeat.times, ...(antes.repeat.parallel ? { paralelo: true } : {}) } : {}),
         rotulo,
       });

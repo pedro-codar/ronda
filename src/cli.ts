@@ -542,6 +542,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
     case 'reteste': {
       const { values, positionals } = opcoes(resto, { 'sem-regressao': { type: 'boolean' } });
       semLab(values, 'reteste', 'contra o ar, o reteste é o "lab reteste".');
+      semPista(values, 'reteste', 'o conserto muda o banco de todas as pistas e o reteste refaz na pista 1, o cenário de sempre (a prova de outra pista é refeita com os valores da 1).');
       const ctx = abrirContexto(values.projeto);
       return runReteste(ctx, positionals, { classIds: idsDoCatalogo(catalogoDe(ctx)), semRegressao: values['sem-regressao'] === true }, escrever);
     }

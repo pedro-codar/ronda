@@ -423,3 +423,18 @@ test('a decisão que é da pessoa: a pendência aberta do achado vai no brief, e
   assert.match(t, /\*\*A pessoa respondeu\*\* \(\d{4}-\d{2}-\d{2}\): não, só a própria loja\. Siga a resposta\./);
   assert.ok(!t.includes(outra.titulo));
 });
+
+test('o achado provado numa pista: o brief diz a pista e que o reteste refaz na pista 1', () => {
+  const { ctx, dirs } = projeto();
+  inspecaoDeAntes(dirs);
+  const arq = join(dirs.inspecoes, '2026-12-02-12-00-00-vendas.json');
+  writeFileSync(arq, JSON.stringify({ ...JSON.parse(readFileSync(arq, 'utf8')), pista: 2 }));
+  assert.equal(runConsertoBrief(ctx, ['F-001'], { catalogo: CATALOGO, cli: CLI }, () => {}), 0);
+  const t = readFileSync(join(dirs.evidencias, '..', 'briefs', 'F-001.md'), 'utf8');
+  assert.match(t, /### F-001 \(2026-12-02, área `vendas`, pista 2, prova de leitura\)/);
+  assert.match(t, /Provado na pista 2: .*o `reteste` refaz a prova na pista 1/);
+  // Sem pista (a 1), nada muda.
+  writeFileSync(arq, JSON.stringify({ ...JSON.parse(readFileSync(arq, 'utf8')), pista: undefined }));
+  assert.equal(runConsertoBrief(ctx, ['F-001'], { catalogo: CATALOGO, cli: CLI }, () => {}), 0);
+  assert.doesNotMatch(readFileSync(join(dirs.evidencias, '..', 'briefs', 'F-001.md'), 'utf8'), /pista/);
+});

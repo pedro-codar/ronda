@@ -380,10 +380,20 @@ export function textoDoBrief(g: Grupo, entrada: EntradaDoBrief): string {
     }
     const { r, i } = p;
     const owner = (r as InspectionResult & { owner?: string }).owner ?? entrada.cenario?.vitima;
-    prova.push(`### ${f.id} (${i.date.slice(0, 10)}, área \`${f.area}\`, prova de ${r.proof ?? '?'})`, '');
-    prova.push(`- Quem ataca: ${quemE(f.attacker, entrada)}.`);
     const ler = (id: string | undefined) => (id ? entrada.evidencia(f.area, id) : undefined);
     const at = ler(r.attack);
+    // A inspeção que correu numa pista (src/pista.ts) usou o cenário montado de novo: as contas e os dados são os dela.
+    const pista = i.pista ?? at?.ev.pista;
+    const naPista = pista && pista !== 1 ? `, pista ${pista}` : '';
+    prova.push(`### ${f.id} (${i.date.slice(0, 10)}, área \`${f.area}\`${naPista}, prova de ${r.proof ?? '?'})`, '');
+    if (naPista) {
+      prova.push(
+        `- Provado na pista ${pista}: a inspeção correu ao mesmo tempo que outras, cada uma com o cenário de teste montado de novo. ` +
+          `As empresas, as contas e os canários abaixo são os da pista ${pista} (o número ${pista} no lugar do marcador \`{{pista}}\` dos e-mails, ids e textos de teste). ` +
+          'O conserto é o mesmo para todas as pistas; o `reteste` refaz a prova na pista 1, o cenário de sempre, com os valores trocados.',
+      );
+    }
+    prova.push(`- Quem ataca: ${quemE(f.attacker, entrada)}.`);
     const ct = ler(r.control);
     const un = ler(r.undo);
     const passos = passosDeAntes(f, r, (area, id) => entrada.evidencia(area, id)?.ev);
