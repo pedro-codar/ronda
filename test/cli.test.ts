@@ -8,9 +8,9 @@ test('versao diz o nome e a versão do package.json', () => {
   assert.match(versao(), /^ronda \d+\.\d+\.\d+$/);
 });
 
-test('comando desconhecido é erro de uso, com a ajuda junto', () => {
+test('comando desconhecido é erro de uso, com a ajuda junto', async () => {
   const saida: string[] = [];
-  assert.equal(rodar(['nao-existe'], (t) => saida.push(t)), SAIDA.uso);
+  assert.equal(await rodar(['nao-existe'], (t) => saida.push(t)), SAIDA.uso);
   assert.match(saida.join('\n'), /Comandos:/);
 });
 
