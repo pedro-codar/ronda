@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { baseName, DANGERS, loadFindingStates, loadInspections, type Danger, type FindingState, type Inspection, type InspectionResult } from '../achados.ts';
 import { lerHistorico, type Rodada } from '../agenda.ts';
+import { briefDoAchado } from '../brief.ts';
 import { evidenceFile } from '../evidencia.ts';
 import { lerEstadoDoLab, type EstadoDoLab } from '../laboratorio.ts';
 import { lerPendencias, naCaixa, type Pendencia } from '../pendencias.ts';
@@ -55,6 +56,8 @@ export interface AchadoNoPainel {
   onde?: string;
   /** Ainda expõe alguém: aberto ou corrigido no código, ou fechado no código mas ainda no ar. */
   exposto: boolean;
+  /** O brief de conserto (relativo a .ronda/dados/, com /), no achado aberto ou corrigido que tem um. */
+  brief?: string;
 }
 
 export interface ProvaNoPainel {
@@ -100,6 +103,8 @@ export interface Situacao {
   pendencias: Pendencia[];
   /** A última rodada automática (do histórico da agenda), se houve. */
   ultimaAutomatica?: Rodada;
+  /** O brief de cada achado que tem um (relativo a .ronda/dados/, com /), para a caixa apontar. */
+  briefs: Record<string, string>;
 }
 
 const ABERTO = (s: FindingState['status']) => s === 'aberto' || s === 'corrigido';
@@ -231,6 +236,7 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
 
   const onde = ondeEsta(f, f.status !== 'aberto' || doCodigo.length > 0, usaLab);
   const pastaDaArea = join(evidencias, f.area);
+  const brief = ABERTO(f.status) ? briefDoAchado(dados, f.id) : undefined;
   const desde = [...f.history].reverse().find((e) => e.status === f.status)?.date ?? f.history[0]?.date ?? '';
   return {
     id: f.id,
@@ -250,6 +256,7 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
     ...(f.live ? { noAr: { estado: f.live.verdict, commit: f.live.commit, ...(f.live.since ? { desde: f.live.since } : {}), data: f.live.date } } : {}),
     ...(onde ? { onde } : {}),
     exposto: EXPOSTO(f.status, f.live),
+    ...(brief ? { brief: rel(dados, brief) } : {}),
   };
 }
 
@@ -326,6 +333,11 @@ export function lerSituacao(
     pendencias = [];
   }
   const ultimaAutomatica = lerHistorico(dados).at(-1);
+  const briefs: Record<string, string> = {};
+  for (const id of new Set([...pendencias.flatMap((x) => x.achados ?? []), ...achados.map((a) => a.id)])) {
+    const b = briefDoAchado(dados, id);
+    if (b) briefs[id] = rel(dados, b);
+  }
 
   return {
     geradoEm,
@@ -337,6 +349,7 @@ export function lerSituacao(
     rodadas: inspecoes.length,
     pendencias,
     ...(ultimaAutomatica ? { ultimaAutomatica } : {}),
+    briefs,
   };
 }
 

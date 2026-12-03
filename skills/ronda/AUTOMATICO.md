@@ -115,7 +115,10 @@ Siga o `CONSERTAR.md`, seções 0 a 5, como no nível 3, com estas diferenças:
   local. Em qualquer caso, deixe:
   `ronda pendencia nova --tipo revisar --titulo "Revise o conserto de F-NNN, F-NNN" --onde "<a PR, ou a branch local>" --achado F-NNN --achado F-NNN --detalhe "<o que cada um era e a prova, numa linha>" --padrao "nada é mesclado; o achado fecha no reteste depois que a branch entrar na base"`.
 - Achado que nenhum conserto desta rodada cobriu (decisão pendente, conserto que não fechou): ele já está na
-  caixa pela pendência acima. Não abra outra para o mesmo achado.
+  caixa pela pendência acima. Não abra outra para o mesmo achado. O brief dele sai no B.6, e a pendência aponta
+  para ele: no `--detalhe`, "o brief para consertar em outra sessão: .ronda/dados/briefs/<arquivo>".
+- A resposta da caixa diz que o conserto foi feito fora ("consertei no card", "a PR entrou"): siga a seção 7.2 do
+  `CONSERTAR.md` (o `reteste`, o julgamento e o `fechar --reteste`) nesta rodada.
 - **Nunca mescle, nunca publique, nunca `--admin`, nunca auto-merge.** A rodada nunca roda `supabase db push`,
   `supabase link` nem nada que fale com a produção.
 
@@ -131,11 +134,18 @@ Se a rodada não consertou, não há o que voltar.
 
 ### B.6 Fechar a rodada
 
-1. `ronda agenda fim --resumo "<uma linha: áreas olhadas, achados novos, consertos, pendências deixadas>"`. Se a
+1. **Os briefs.** Se sobrou achado aberto (novo, ou que esta rodada não consertou): `ronda conserto brief
+   --causa`. Cada achado aberto fica com o brief pronto em `.ronda/dados/briefs/`, para a pessoa levar a outra
+   sessão, e o painel e a caixa apontam para ele. Uma pendência por causa que espera a pessoa, se ainda não há
+   uma para os mesmos achados: `ronda pendencia nova --tipo revisar --titulo "Consertar <F-NNN, F-NNN>: o brief
+   está pronto" --achado F-NNN --onde ".ronda/dados/briefs/<arquivo>" --padrao "o furo fica aberto; o reteste
+   fecha quando o conserto entrar na base"`. No nível 4, o achado que esta rodada consertou já tem a pendência
+   da PR (B.4): não abra outra.
+2. `ronda agenda fim --resumo "<uma linha: áreas olhadas, achados novos, consertos, pendências deixadas>"`. Se a
    rodada não pôde terminar o que o gatilho pediu, `--parou "<motivo>"`: a próxima refaz.
-2. `ronda situacao`, depois do `fim`: grava o painel com a caixa no topo e esta rodada como a última.
-3. A última mensagem, curta: o que mudou, o que a rodada fez, os achados novos (o F-NNN e uma frase), a branch ou
-   a PR, e quantas pendências esperam a pessoa (com os P-NNN). Sem pergunta: a pergunta está na caixa.
+3. `ronda situacao`, depois do `fim`: grava o painel com a caixa no topo e esta rodada como a última.
+4. A última mensagem, curta: o que mudou, o que a rodada fez, os achados novos (o F-NNN, uma frase e o brief), a
+   branch ou a PR, e quantas pendências esperam a pessoa (com os P-NNN). Sem pergunta: a pergunta está na caixa.
 
 ## C. A pessoa responde uma pendência
 

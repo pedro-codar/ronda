@@ -1,6 +1,6 @@
 ---
 name: ronda
-description: O Ronda inspeciona a segurança de um projeto Supabase no ambiente local, prova cada furo, propõe o conserto no código do projeto e prova de novo que fechou; com o laboratório do ar, prova também o que está publicado, sem tocar na produção. Use quando pedirem "/ronda", "/ronda iniciar", "/ronda lab", "configura o laboratório", "confere o que está no ar", "o furo ainda está no ar?", "reteste contra o ar", "inicia o Ronda neste projeto", "monta o perfil do Ronda", "/ronda inspecionar", "inspeciona a segurança", "inspeciona a área X", "inspeciona o projeto inteiro", "o Ronda acha furo nisto?", "/ronda consertar", "conserta os achados", "aplica o conserto", "Ronda: rode a rodada automática", "rodada automática", "liga a agenda do Ronda", "nível 4", "roda sozinho", "pendências do Ronda", "responde a pendência P-NNN", "versão do Ronda", "o que o Ronda faz".
+description: O Ronda inspeciona a segurança de um projeto Supabase no ambiente local, prova cada furo, propõe o conserto no código do projeto e prova de novo que fechou; com o laboratório do ar, prova também o que está publicado, sem tocar na produção. Use quando pedirem "/ronda", "/ronda iniciar", "/ronda lab", "configura o laboratório", "confere o que está no ar", "o furo ainda está no ar?", "reteste contra o ar", "inicia o Ronda neste projeto", "monta o perfil do Ronda", "/ronda inspecionar", "inspeciona a segurança", "inspeciona a área X", "inspeciona o projeto inteiro", "o Ronda acha furo nisto?", "/ronda consertar", "conserta os achados", "aplica o conserto", "gera o brief do conserto", "brief do F-NNN", "vou consertar em outra sessão", "/ronda fechar F-NNN", "consertaram o F-NNN", "a PR do conserto entrou", "Ronda: rode a rodada automática", "rodada automática", "liga a agenda do Ronda", "nível 4", "roda sozinho", "pendências do Ronda", "responde a pendência P-NNN", "versão do Ronda", "o que o Ronda faz".
 ---
 
 # Ronda
@@ -21,6 +21,10 @@ do começo ao fim, sem pular passo. Nada de prova antes de o perfil e o cenário
 
 **Pedido de conserto ("conserta os achados", "aplica o conserto do F-NNN"):** siga
 `${CLAUDE_PLUGIN_ROOT}/skills/ronda/CONSERTAR.md` do começo ao fim, sem pular passo. Nenhum nível mescla.
+
+**O conserto em outra sessão** ("gera o brief", "vou consertar num card") **e a volta** ("/ronda fechar F-NNN",
+"consertaram o F-002", "a PR do conserto entrou"): a seção 7 do `CONSERTAR.md`. O brief é o texto que qualquer
+sessão do Claude Code executa sozinha; na volta, o `reteste` refaz a prova e o `fechar --reteste` fecha.
 
 **Pedido sobre o que está no ar ("confere o que está no ar", "sobe o laboratório", "o furo ainda está no
 ar?", "configura o laboratório"):** siga `${CLAUDE_PLUGIN_ROOT}/skills/ronda/LABORATORIO.md` do começo ao fim,
@@ -78,7 +82,14 @@ fora do git do projeto.
   o rascunho da rodada do ar). Com `--lab`, `mapa`, `descobrir`, `varredura`, `req`, `cenario`, `token`,
   `exclusivo`, `achado` e `fechar` falam com o laboratório; o `fechar --lab` grava o "no ar" de cada achado
   (vazou ou recusado, com o commit) sem mudar o estado do código.
-- Situação: `situacao [--abrir]` grava e abre `.ronda/dados/situacao.html`, a página para quem não é especialista (a caixa de pendências no topo, estou seguro?, placar por área, achados abertos com o conserto, fechados, evidências); o conserto de cada achado é o que vem depois de "Conserto:" na nota do `achado novo`.
+- Brief de conserto: `conserto brief [F-NNN ...] [--causa]` grava em `.ronda/dados/briefs/` (`F-NNN.md`, ou
+  `causa-<nome>.md` com `--causa`) e imprime o texto para colar numa sessão que não conhece o Ronda: o furo, onde
+  está, a prova, quem precisa continuar conseguindo, o conserto do catálogo, as regras da casa e o comando que
+  confere. O brief de cada achado aberto: `.ronda/dados/briefs/_indice.json` diz o arquivo, e o painel mostra.
+- Reteste: `reteste [F-NNN ...]` refaz a prova dos achados (e as provas protegido de hoje) depois de um conserto
+  feito fora e escreve o rascunho `_reteste.json` para você julgar; `fechar --area <área> --reteste` fecha. O
+  achado aberto só fecha quando o código testado está na `base` do perfil.
+- Situação: `situacao [--abrir]` grava e abre `.ronda/dados/situacao.html`, a página para quem não é especialista (a caixa de pendências no topo, estou seguro?, placar por área, achados abertos com o conserto e o link do brief, fechados, evidências); o conserto de cada achado é o que vem depois de "Conserto:" na nota do `achado novo`.
 - Rodada automática: o roteiro está em `AUTOMATICO.md`. Usa `agenda gatilho` (só abre a rodada se algo mudou:
   o commit, as migrations, o config.toml, um conserto que entrou na base, uma resposta na caixa; diz as áreas
   para olhar; sem mudança sai 9 em segundos), `agenda fim --resumo` (guarda o que a rodada viu) e `agenda ver`

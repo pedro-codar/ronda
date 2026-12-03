@@ -88,3 +88,19 @@ export function uncommittedOutside(repo: string, dir: string): PathChange[] {
     .filter(Boolean)
     .map((l) => ({ status: l.slice(0, 2).trim() || '?', path: l.slice(3).replace(/\\/g, '/') }));
 }
+
+/**
+ * O código que está na máquina é o da base? O HEAD já entrou em `base` e nada em supabase/ ficou sem commit (o
+ * arquivo do git mexido, ou o arquivo novo numa das pastas dadas: as migrations, as Edges). undefined quando não
+ * dá para saber (sem git, sem a base). É o que o reteste pergunta antes de fechar um achado aberto.
+ */
+export function codigoNaBase(repo: string, base: string, pastas: readonly string[]): boolean | undefined {
+  if (!isRepo(repo)) return undefined;
+  const dentro = isMergedInto(repo, 'HEAD', base);
+  if (dentro !== true) return dentro;
+  const limpas = pastas.map((p) => p.replace(/\\/g, '/').replace(/\/+$/, ''));
+  const solto = uncommitted(repo, '.').filter(
+    (c) => !c.path.startsWith('.ronda/') && ((c.status !== '??' && c.path.startsWith('supabase/')) || (c.status === '??' && limpas.some((p) => c.path.startsWith(`${p}/`)))),
+  );
+  return solto.length === 0;
+}
