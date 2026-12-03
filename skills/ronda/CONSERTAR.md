@@ -219,6 +219,10 @@ fora deste roteiro (sem o `conserto refazer` antes):
    áreas), e escreve o rascunho `.ronda/dados/evidencias/<área>/<dia>/_reteste.json` de cada área, com o que
    mudou em cada par. O rascunho fica fora do `_rodada.json` da inspeção: o reteste no dia da inspeção não se
    mistura com o vazou de antes.
+   - **À MÃO, o ataque em cadeia** (o resultado tem `passos`): o atacante preparou o caminho antes (trocou o
+     próprio metadado, cadastrou a conta), e o ataque refeito sozinho volta recusado mesmo sem conserto. Refaça
+     os passos pelo `req`, com a mesma conta e o mesmo pedido, refaça o ataque, ponha o id novo em `attack` e
+     desfaça os passos. Sem isso, o resultado não é `protegido`.
 4. **Julgue pelo juiz**, no rascunho: cada resultado em branco ganha `verdict` (`protegido` quando o ataque é
    recusado **e** o controle passa; `vazou` quando o ataque ainda passa) e `why`. Os da regressão que voltaram
    idênticos já vêm `protegido`. Controle quebrado com o ataque recusado é `inconclusivo`, com o motivo, e é

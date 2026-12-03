@@ -167,6 +167,30 @@ export function protegidosDaArea(area: string, inspecoes: readonly Inspection[])
   return [...ultimo.values()].filter((r) => r.verdict === 'protegido' && r.attack);
 }
 
+const ID_DE_EVIDENCIA = /\b\d{4}-\d{2}-\d{2}\/\d{3,}\b/g;
+
+/**
+ * Os passos de antes do ataque: as escritas do próprio atacante (ou o cadastro da conta nova) que a nota do achado
+ * ou o porquê da rodada citam, feitas antes do ataque e fora do controle, do ataque e do desfazer. Um ataque em
+ * cadeia (troca o próprio metadado, depois lê) refeito sem esses passos volta recusado mesmo sem conserto: quem
+ * refaz a prova precisa refazê-los antes.
+ */
+export function passosDeAntes(
+  f: Pick<FindingState, 'area' | 'attacker' | 'history'>,
+  r: Pick<InspectionResult, 'control' | 'attack' | 'undo' | 'why'>,
+  evidencia: (area: string, id: string) => Evidence | undefined,
+): Evidence[] {
+  const usados = new Set([r.control, r.attack, r.undo].filter(Boolean));
+  const ataque = r.attack ? evidencia(f.area, r.attack) : undefined;
+  if (!ataque) return [];
+  const citados = [...new Set([...f.history.map((e) => e.note), r.why ?? ''].join(' ').match(ID_DE_EVIDENCIA) ?? [])];
+  return citados
+    .filter((id) => !usados.has(id))
+    .map((id) => evidencia(f.area, id))
+    .filter((ev): ev is Evidence => Boolean(ev && ev.writes && ev.date < ataque.date && (ev.como === f.attacker || (f.attacker === CONTA_NOVA && ev.contaNova))))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
 /** Onde o pedido bate, em palavras, pelo caminho da API (o mesmo em todo projeto Supabase). */
 export function ondeBate(path: string): string {
   const p = path.split('?')[0] ?? path;
@@ -288,6 +312,8 @@ const md = (blocos: Bloco[]) => blocos.filter((b) => b.linhas.length).map((b) =>
 export function textoDoBrief(g: Grupo, entrada: EntradaDoBrief): string {
   const ids = g.achados.map((f) => f.id);
   const listaIds = ids.join(', ');
+  /** Nos comandos, os ids separados por espaço (é como o CLI os lê). */
+  const argIds = ids.join(' ');
   const raiz = caminho(entrada.raiz);
   const empresa = entrada.perfil?.empresa.nome ?? 'empresa';
   const base = entrada.perfil?.conserto.base ?? 'main';
@@ -300,12 +326,13 @@ export function textoDoBrief(g: Grupo, entrada: EntradaDoBrief): string {
 
   // O furo.
   const furo: string[] = [];
-  for (const { f, prova } of provas) {
-    const classe = prova?.r.class && prova.r.class !== OUTSIDE_CATALOG ? entrada.paginas.get(prova.r.class) : undefined;
-    furo.push(`- **${f.id}**${f.danger ? ` (perigo ${DANGER_LABELS[f.danger]})` : ''}: ${oQueE(f)}`);
-    if (classe) furo.push(`  O tipo de furo: ${classe.titulo}. ${classe.oQueE ? corte(classe.oQueE, 600) : ''}`.trimEnd());
-    else if (prova?.r.class === OUTSIDE_CATALOG) furo.push(`  O tipo de furo (fora do catálogo): ${prova.r.kind ?? '-'}.`);
+  for (const { f } of provas) furo.push(`- **${f.id}**${f.danger ? ` (perigo ${DANGER_LABELS[f.danger]})` : ''}: ${oQueE(f)}`);
+  // O tipo de furo, uma vez por classe (os achados de uma causa quase sempre são da mesma).
+  for (const id of classes) {
+    const classe = id !== OUTSIDE_CATALOG ? entrada.paginas.get(id) : undefined;
+    if (classe) furo.push('', `O tipo de furo: **${classe.titulo}**. ${classe.oQueE ? corte(classe.oQueE, 900) : ''}`.trimEnd());
   }
+  for (const kind of [...new Set(provas.filter(({ prova }) => prova?.r.class === OUTSIDE_CATALOG).map(({ prova }) => prova!.r.kind ?? '-'))]) furo.push('', `O tipo de furo (fora do catálogo): ${kind}.`);
   if (g.achados.length > 1) furo.push('', `Os ${g.achados.length} achados têm a mesma causa: um conserto só deve fechar todos.`);
 
   // Onde está.
@@ -350,6 +377,8 @@ export function textoDoBrief(g: Grupo, entrada: EntradaDoBrief): string {
     const at = ler(r.attack);
     const ct = ler(r.control);
     const un = ler(r.undo);
+    const passos = passosDeAntes(f, r, (area, id) => entrada.evidencia(area, id)?.ev);
+    if (passos.length) prova.push(`- Antes do ataque, o atacante preparou o caminho: ${passos.map((e) => `${pedido(e)} → HTTP ${e.response.status} (${e.id})`).join('; ')}. O ataque só funciona depois disso: para conferir o conserto, refaça esses passos antes do ataque (e desfaça depois).`);
     if (at) prova.push(`- O ataque: ${pedido(at.ev)} → ${resposta(at.ev)}.`);
     if (ct) {
       const quem = ct.ev.como === f.attacker ? 'o próprio atacante, a requisição de comparação' : `quem tem direito (${quemE(ct.ev.como, entrada)})`;
@@ -368,12 +397,26 @@ export function textoDoBrief(g: Grupo, entrada: EntradaDoBrief): string {
 
   // Quem precisa continuar conseguindo.
   const quem: string[] = ['O conserto fecha o caminho do atacante, e só ele. Depois dele, isto continua funcionando (o Ronda refaz cada item na conferência):', ''];
+  // Cada pedido uma vez só, com os achados de que ele é controle ou desfazer.
+  const legitimos = new Map<string, { linha: (de: string) => string; de: string[] }>();
+  const legitimo = (chave: string, de: string, linha: (de: string) => string) => {
+    const atual = legitimos.get(chave);
+    if (atual) atual.de.push(de);
+    else legitimos.set(chave, { linha, de: [de] });
+  };
   for (const { f, prova: p } of provas) {
     const ct = p?.r.control ? entrada.evidencia(f.area, p.r.control) : undefined;
-    if (ct && ct.ev.como !== f.attacker) quem.push(`- ${quemE(ct.ev.como, entrada)}: ${pedido(ct.ev)} continua com HTTP ${ct.ev.response.status} e o mesmo dado (o controle de ${f.id}).`);
+    if (ct && ct.ev.como !== f.attacker) {
+      const ev = ct.ev;
+      legitimo(`c${ev.como} ${pedido(ev)}`, f.id, (de) => `- ${quemE(ev.como, entrada)}: ${pedido(ev)} continua com HTTP ${ev.response.status} e o mesmo dado (o controle de ${de}).`);
+    }
     const un = p?.r.undo ? entrada.evidencia(f.area, p.r.undo) : undefined;
-    if (un) quem.push(`- ${quemE(un.ev.como, entrada)} continua escrevendo: ${pedido(un.ev)} (o desfazer de ${f.id}). Fechar a escrita para todo mundo não é conserto.`);
+    if (un) {
+      const ev = un.ev;
+      legitimo(`u${ev.como} ${pedido(ev)}`, f.id, (de) => `- ${quemE(ev.como, entrada)} continua escrevendo: ${pedido(ev)} (o desfazer de ${de}). Fechar a escrita para todo mundo não é conserto.`);
+    }
   }
+  for (const { linha, de } of legitimos.values()) quem.push(linha(de.join(', ')));
   const doGrupo = new Set(g.achados.map((f) => `${f.target}\u0000${f.attacker}`));
   for (const area of areas) {
     const protegidos = protegidosDaArea(area, entrada.inspecoes).filter((r) => !doGrupo.has(`${baseName(r.target)}\u0000${r.attacker}`));
@@ -426,9 +469,9 @@ export function textoDoBrief(g: Grupo, entrada: EntradaDoBrief): string {
   const ronda = `node "${caminho(entrada.cli)}"`;
   const fim: string[] = [
     `1. **Aplique no Supabase local** deste projeto: \`supabase migration up --workdir "${raiz}"\` (só as migrations novas; os dados de teste ficam). Edge Function: o \`supabase functions serve\` pega o arquivo novo. Se o banco não aceitar, corrija a migration nova, nunca a antiga.`,
-    `2. **Confira você mesmo**: \`${ronda} reteste ${listaIds} --projeto "${raiz}"\` refaz o ataque, o controle e as provas que já passavam, e mostra o que mudou (o status, o canário que sumiu). O ataque tem de ser recusado e o controle tem de continuar passando.`,
+    `2. **Confira você mesmo**: \`${ronda} reteste ${argIds} --projeto "${raiz}"\` refaz o ataque, o controle e as provas que já passavam, e mostra o que mudou (o status, o canário que sumiu). O ataque tem de ser recusado e o controle tem de continuar passando.`,
     '3. **Commite** só os arquivos do conserto (nunca `git add -A`, nunca `.ronda/`), e leve para a `' + base + '` como a casa faz (PR, card, ou direto).',
-    `4. **Quem fecha o achado é o Ronda**, na volta. Se esta sessão tem o Ronda (o comando \`/ronda\` existe): \`/ronda fechar ${listaIds}\` depois que o conserto entrar na \`${base}\`; antes disso, numa branch em revisão, \`/ronda consertar ${listaIds}\` prova na branch (\`conserto refazer\` e \`conserto provar\`) e o achado fica \`corrigido\`. Sem o Ronda aqui: diga a quem pediu o conserto que rode \`/ronda fechar ${listaIds}\` na sessão que tem o Ronda.`,
+    `4. **Quem fecha o achado é o Ronda**, na volta. Se esta sessão tem o Ronda (o comando \`/ronda\` existe): \`/ronda fechar ${argIds}\` depois que o conserto entrar na \`${base}\`; antes disso, numa branch em revisão, \`/ronda consertar ${argIds}\` prova na branch (\`conserto refazer\` e \`conserto provar\`) e o achado fica \`corrigido\`. Sem o Ronda aqui: diga a quem pediu o conserto que rode \`/ronda fechar ${argIds}\` na sessão que tem o Ronda.`,
     '',
     'Não diga que fechou sem essa conferência. No fim, diga em poucas linhas: o que mudou (os arquivos), o que o reteste mostrou (o ataque antes e depois, o controle) e o que ficou de fora.',
   ];

@@ -15,6 +15,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { baseName, loadFindingStates, loadInspections, type FindingState, type InspectionResult } from '../achados.ts';
 import { notReplayable, originalProof, sameResponse, signal } from '../conserto.ts';
+import { passosDeAntes } from '../brief.ts';
 import type { Contexto } from '../contexto.ts';
 import { localDate, readEvidence, type Evidence } from '../evidencia.ts';
 import { writeFileAtomic } from '../lock.ts';
@@ -45,6 +46,8 @@ interface ResultadoDoReteste {
   undo?: string;
   why: string;
   sinais: string[];
+  /** Os passos de antes do ataque (as escritas do atacante que a prova cita): refazer antes de julgar. */
+  passos?: string[];
 }
 
 const headersOf = (ev: Evidence) => Object.entries(ev.request.headers ?? {}).map(([k, v]) => `${k}: ${v}`);
@@ -122,6 +125,16 @@ export async function runReteste(ctx: Ctx, ids: readonly string[], opts: { class
     const ordem: Array<['control' | 'attack' | 'undo', string]> =
       r.proof === 'escrita' ? [['attack', 'ataque'], ['control', 'controle'], ['undo', 'desfazer']] : [['control', 'controle'], ['attack', 'ataque'], ['undo', 'desfazer']];
     const novo: ResultadoDoReteste = { achado: f.id, ...base(r), verdict: '', why: '', sinais: [] };
+    // O ataque em cadeia: sem os passos de antes (o atacante troca o próprio metadado, cadastra a conta), o
+    // ataque refeito sozinho volta recusado mesmo sem conserto. O motor não os refaz: avisa e põe no rascunho.
+    const passos = passosDeAntes(f, r, (area, id) => readEvidence(area, id, ctx.dirs.evidencias));
+    if (passos.length) {
+      novo.passos = passos.map((e) => e.id);
+      manual.push(
+        `${f.id}: o ataque dependia de passo(s) de antes do atacante (${passos.map((e) => `${e.id} ${e.request.method} ${e.request.path}`).join('; ')}). ` +
+          'Refaça-os pelo req, refaça o ataque e ponha o id novo em "attack" (e desfaça os passos depois); o ataque refeito sem eles não prova que fechou',
+      );
+    }
     for (const [k, papel] of ordem) {
       const id = r[k];
       if (!id) continue;

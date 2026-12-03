@@ -179,7 +179,11 @@ test('--causa junta os achados do mesmo alvo; "Causa:" na nota junta alvos difer
   assert.match(t, /^# Conserto de segurança: F-001, F-002: itens/m);
   assert.match(t, /Os 2 achados têm a mesma causa/);
   assert.match(t, /`sem-login`: ninguém logado/);
-  assert.match(t, /reteste F-001, F-002|reteste F-001 F-002/);
+  assert.match(t, /reteste F-001 F-002 --projeto/);
+  assert.match(t, /\/ronda fechar F-001 F-002`/);
+  // A ficha da classe uma vez só, e o controle comum aos dois achados numa linha.
+  assert.equal(t.match(/O tipo de furo: /g)?.length, 1);
+  assert.match(t, /o controle de F-001, F-002\)/);
   assert.equal(briefDoAchado(join(dirs.evidencias, '..'), 'F-002'), join(dirs.evidencias, '..', 'briefs', 'causa-itens.md'));
   assert.equal(briefDoAchado(join(dirs.evidencias, '..'), 'F-005'), join(dirs.evidencias, '..', 'briefs', 'F-005.md'));
 });
@@ -340,4 +344,21 @@ test('o painel mostra o brief de cada achado aberto, e a caixa aponta para ele',
   assert.match(html, /href="briefs\/F-001\.md">o brief<\/a>/);
   assert.match(html, /<code>conserto brief F-002<\/code> gera o brief/);
   assert.match(html, /<code>F-001<\/code> \(<a href="briefs\/F-001\.md">brief<\/a>\)/);
+});
+
+test('o ataque em cadeia: o brief mostra o passo de antes e o reteste manda refazê-lo, em vez de fechar sozinho', async () => {
+  const { ctx, dirs } = projeto();
+  inspecaoDeAntes(dirs);
+  // A B troca o próprio metadado (o passo), depois lê; o desfazer devolve o metadado.
+  const passo = evidencia(dirs, 'dono-b', 'PUT', '/auth/v1/user', { status: 200, body: '{}' }, '2026-12-02T11:59:00.000Z', { data: { org: 'a' } });
+  const achados = loadFindingStates(dirs.achados);
+  achados[0]!.history[0]!.note += ` A B gravou o org da A no próprio metadado (${passo}).`;
+  writeFileSync(dirs.achados, JSON.stringify({ findings: achados }));
+  runConsertoBrief(ctx, ['F-001'], { catalogo: CATALOGO, cli: CLI }, () => {});
+  const t = readFileSync(join(dirs.evidencias, '..', 'briefs', 'F-001.md'), 'utf8');
+  assert.match(t, /Antes do ataque, o atacante preparou o caminho: `PUT \/auth\/v1\/user`/);
+  const out: string[] = [];
+  const enviar = enviarCom(dirs, () => ({ status: 200, body: '[]' }));
+  assert.equal(await runReteste(ctx, ['F-001'], { classIds: classesDoCatalogo(CATALOGO), enviar, semRegressao: true }, (x) => out.push(x)), 1);
+  assert.ok(out.join('\n').includes(`F-001: o ataque dependia de passo(s) de antes do atacante (${passo} PUT`), out.join('\n'));
 });
