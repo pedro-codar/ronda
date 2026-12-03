@@ -167,6 +167,10 @@ export interface PastaDoApp {
   buckets: string[];
   /** Nomes de variável de ambiente com SUPABASE ou SERVICE_ROLE (nunca os valores). */
   variaveis: string[];
+  /** Os canais do Realtime que o código abre, como o nome é montado (ex.: "org:${orgId} (privado)"). */
+  canais?: string[];
+  /** As tabelas que o código assina pelo Realtime (postgres_changes). */
+  tempo_real?: string[];
 }
 
 export interface Git {
@@ -288,7 +292,7 @@ const SQL = {
     select schemaname as schema, tablename as tabela, policyname as nome, cmd as comando, roles::text[] as papeis,
       permissive = 'PERMISSIVE' as permissiva, qual as using, with_check
     from pg_policies
-    where schemaname = any($1::text[]) or schemaname = 'storage'
+    where schemaname = any($1::text[]) or schemaname = 'storage' or (schemaname = 'realtime' and tablename = 'messages')
     order by schemaname, tablename, policyname`,
   funcoes: (comPapeis: boolean) => `
     select n.nspname as schema, p.proname as nome, pg_get_function_identity_arguments(p.oid) as argumentos,
@@ -770,6 +774,13 @@ const unicos = (xs: Iterable<string>) => [...new Set(xs)].sort();
 const todos = (texto: string, re: RegExp, grupo = 1) => [...texto.matchAll(re)].map((m) => m[grupo]!).filter(Boolean);
 
 /** O que um arquivo chama do Supabase: tabelas, RPCs, Edges, buckets e variáveis. */
+/** Os canais do Realtime de um arquivo: o nome como o código o monta, e "(privado)" quando a chamada diz private: true. */
+export function canaisDoRealtime(texto: string): { canais: string[]; tempo_real: string[] } {
+  const canais = [...texto.matchAll(/\.\s*channel\(\s*(['"`])([^'"`\n]{1,120})\1\s*(,\s*\{[^;]{0,200}?private\s*:\s*true)?/g)].map((m) => `${m[2]}${m[3] ? ' (privado)' : ''}`);
+  const tempoReal = todos(texto, /['"`]postgres_changes['"`]\s*,\s*\{[^}]{0,300}?\btable\s*:\s*['"`]([A-Za-z_][A-Za-z0-9_]*)['"`]/g);
+  return { canais: unicos(canais), tempo_real: unicos(tempoReal) };
+}
+
 export function chamadasDoSupabase(texto: string): { tabelas: string[]; rpcs: string[]; edges: string[]; buckets: string[]; variaveis: string[] } {
   const buckets = todos(texto, /storage\s*\.\s*from\(\s*['"`]([A-Za-z0-9_.-]+)['"`]/g);
   const semStorage = texto.replace(/storage\s*\.\s*from\(/g, 'storage_from(');
@@ -866,7 +877,8 @@ export function lerApp(raiz: string): { pastas: PastaDoApp[]; avisos: string[] }
     }
     if (!/supabase|createClient|\/rest\/v1\/|\/functions\/v1\//i.test(texto)) continue;
     const ch = chamadasDoSupabase(texto);
-    if (!ch.tabelas.length && !ch.rpcs.length && !ch.edges.length && !ch.buckets.length && !ch.variaveis.length) continue;
+    const rt = canaisDoRealtime(texto);
+    if (!ch.tabelas.length && !ch.rpcs.length && !ch.edges.length && !ch.buckets.length && !ch.variaveis.length && !rt.canais.length) continue;
     const rel = relative(raiz, arq).replaceAll('\\', '/');
     const nome = pastaDeAgrupamento(rel);
     const p = pastas.get(nome) ?? { pasta: nome, arquivos: 0, exemplos: [], tabelas: [], rpcs: [], edges: [], buckets: [], variaveis: [] };
@@ -877,6 +889,10 @@ export function lerApp(raiz: string): { pastas: PastaDoApp[]; avisos: string[] }
     p.edges = unicos([...p.edges, ...ch.edges]);
     p.buckets = unicos([...p.buckets, ...ch.buckets]);
     p.variaveis = unicos([...p.variaveis, ...ch.variaveis]);
+    if (rt.canais.length) {
+      p.canais = unicos([...(p.canais ?? []), ...rt.canais]);
+      p.tempo_real = unicos([...(p.tempo_real ?? []), ...rt.tempo_real]);
+    }
     pastas.set(nome, p);
   }
   return { pastas: [...pastas.values()].sort((a, b) => b.arquivos - a.arquivos || a.pasta.localeCompare(b.pasta)), avisos };

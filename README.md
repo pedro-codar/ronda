@@ -31,7 +31,8 @@ verde e mostra o perfil para você aprovar. Fica tudo em `<projeto>/.ronda/`:
 
 Com o perfil pronto, peça "/ronda inspeciona o projeto inteiro" (ou "inspeciona a área X"). O Claude segue o
 roteiro da skill (`skills/ronda/INSPECIONAR.md`): pega o exclusivo, lê o mapa de cada área, roda a varredura,
-prova cada candidato e cada classe do catálogo que vale com o `req` (controle e ataque), registra cada vazou
+prova cada candidato e cada classe do catálogo que vale com o `req` (controle e ataque; no Realtime, com o
+`canal`, a dona e o atacante ouvindo juntos o WebSocket local), registra cada vazou
 como achado F-NNN, escreve o relatório e fecha a rodada. O que nenhuma área cobre e o que é do projeto inteiro
 (o Auth, o segredo no app, o Realtime) vão numa rodada `projeto-inteiro`.
 
@@ -124,6 +125,7 @@ do git do projeto.
 | `mapa [--area <área>] [--json]` | o que cada área expõe, por risco (tabelas, policies, funções, grants, gatilhos, Edges, buckets), com os sinais e as classes do catálogo que valem olhar; sem `--area`, todas as áreas, o que nenhuma cobre e as classes do projeto inteiro. Triagem, nunca veredito |
 | `varredura --area <área> \| --sem-area \| --sem-login [--como <conta>]` | a listagem em massa, só por GET: a leitura cruzada da área (a dona da A como controle; sem login, a B e o papel externo da A como atacantes) ou o anon no projeto inteiro. Saem candidatos, que o `req` prova; a lista vai para `.ronda/dados/varredura/` |
 | `exclusivo pegar --para <o quê> \| soltar \| ver` | uma inspeção por projeto de cada vez (o cenário é um só); vence sozinho em 60 minutos |
+| `canal --area <área> --como <conta>... (--tabela <t> \| --topico <nome> [--privado]) [--provocar-como <conta> ...]` | o `req` do Realtime: abre o WebSocket local como cada conta (a dona e o atacante ouvem juntos), assina a tabela publicada (`--filtro`, `--evento`) ou o tópico (broadcast e presence), provoca no meio da janela (a escrita da dona pelo `req`, o envio de broadcast, ou `--presenca`) e grava uma evidência por conta, com o que chegou e os canários. O `fechar` confere que a dona recebeu e que as duas são da mesma janela; o `conserto refazer` e o `lab reteste` refazem o canal inteiro |
 | `req --area <área> --como <conta\|sem-login\|nova> <MÉTODO> <caminho>` | manda à API local e grava a evidência numerada do dia: pedido, resposta, curl, as linhas de antes de cada PATCH/PUT/DELETE, nenhum token. Aceita `--body`, `--body-arquivo`, `--arquivo` (sobe ao Storage; a evidência guarda nome, tamanho e tipo), `--header`, `--rotulo`, `--sessao-nova`, `--repetir N [--paralelo]` e as marcas do cenário (`{{empresa_a}}`). `{{email_novo}}` cadastra uma conta nova e `--como nova` manda como ela; o `cenario apagar` a tira |
 | `achado novo\|muda\|ver` | o registro dos achados F-NNN, com trava entre processos |
 | `fechar --area <área> [--dia]` | confere a forma da rodada e do relatório, recusa vazou sem achado, grava o registro e faz o reteste |
@@ -137,7 +139,7 @@ do git do projeto.
 | `token` | `ANON_KEY` e `TOKEN_<CONTA>` prontos para `eval`, para refazer os curls das evidências |
 | `lab subir [--commit <ref>] \| situacao \| parar` | o laboratório do ar: o código do commit publicado num 2º Supabase local (portas e project_id próprios, cópia no temporário, o cenário de teste); `situacao` diz se o ar andou; `parar` derruba só ele, confere o Docker e apaga a cópia (as evidências do ar ficam) |
 | `lab reteste [F-NNN ...]` | refaz contra o ar o controle, o ataque e o desfazer de cada achado e escreve o rascunho da rodada do ar (`.ronda/dados/laboratorio/evidencias/<área>/<dia>/_rodada.json`) para o Claude julgar |
-| `--lab` | em `descobrir`, `mapa`, `varredura`, `req`, `cenario`, `token`, `exclusivo`, `achado` e `fechar`: fala com o laboratório. O `fechar --lab` grava o "no ar" de cada achado |
+| `--lab` | em `descobrir`, `mapa`, `varredura`, `req`, `canal`, `cenario`, `token`, `exclusivo`, `achado` e `fechar`: fala com o laboratório. O `fechar --lab` grava o "no ar" de cada achado |
 | `versao`, `ajuda` | |
 
 O sistema-exemplo tem um perfil escrito à mão em `exemplo/.ronda/`, de referência; o `iniciar` chega a um

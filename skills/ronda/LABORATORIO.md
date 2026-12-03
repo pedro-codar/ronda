@@ -57,7 +57,7 @@ subiu (aí: `lab parar` e `lab subir`) e os achados no ar.
 ## 2. Provar contra o ar
 
 **Todo comando com `--lab` fala com o laboratório**; sem `--lab`, com o desenvolvimento. Vale para `mapa`,
-`descobrir`, `varredura`, `req`, `cenario`, `token`, `exclusivo`, `achado` e `fechar`. O `conserto` e a
+`descobrir`, `varredura`, `req`, `canal`, `cenario`, `token`, `exclusivo`, `achado` e `fechar`. O `conserto` e a
 `situacao` não têm `--lab`: o conserto se prova no desenvolvimento, e a página é uma só.
 
 As evidências do ar ficam em `.ronda/dados/laboratorio/evidencias/` (o número recomeça lá: cite sempre dizendo
