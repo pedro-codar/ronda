@@ -68,6 +68,10 @@ ronda agenda gatilho
 - uma dúvida respondida ("o membro pode, sim"): é a regra da casa; acrescente-a ao `.ronda/PERFIL.md` e use-a no
   julgamento desta rodada;
 - a agenda confirmada: registre como em A.2;
+- o lote para um alvo que fala com fora ("Aprovar hoje um lote do req para <alvo>...?") com o sim: grave a
+  aprovação com o que a pessoa respondeu, `ronda aprovar lote <alvo> --vezes <N do detalhe> --por "resposta da
+  P-NNN"` (ele resolve a pendência), e refaça a prova com o lote; com o não, resolva dizendo que a prova fica
+  sem o lote;
 - uma revisão ("revisei, pode abrir a PR"): siga o que ela diz, sem mesclar.
 
 E então `ronda pendencia resolver P-NNN --nota "<o que você fez>"`. Resposta que você não entende, ou que pede

@@ -55,7 +55,12 @@ fora do git do projeto.
 - Prova: `req --area <área> --como <conta|sem-login> <MÉTODO> <caminho>` manda à API local e grava a evidência
   (pedido, resposta, curl, as linhas de antes de cada PATCH/PUT/DELETE; nenhum token). O caminho aceita as
   marcas do cenário (`{{empresa_a}}`). Toda requisição de prova passa por aqui; nunca curl à mão. A conta
-  recém-cadastrada é `--como nova` e o upload ao Storage é `--arquivo` (o `_COMO-USAR.md` do catálogo diz como).
+  recém-cadastrada é `--como nova`, o upload ao Storage é `--arquivo` (ou `--campo` para formulário
+  multipart), no `--repetir` cada envio leva os valores dele com `{{n}}` e `{{email_novo}}`, e o token de
+  parceiro que o cenário declara vai com `--autorizacao <nome>` (o `_COMO-USAR.md` do catálogo diz como).
+- Lote para o que fala com fora: o `req` recusa o `--repetir` num alvo que chama serviço de fora sem a
+  aprovação do dia e deixa a pendência na caixa. Com o sim da pessoa: `aprovar lote <alvo> --vezes N --por
+  "<quem aprovou>"` (`aprovar ver` mostra as de hoje).
 - Achados: `achado novo --area --alvo --atacante --perigo --nota`, `achado muda F-NNN --nota [...]`,
   `achado ver [F-NNN]`. Nunca edite o `achados.json` à mão.
 - Fechar: `fechar --area <área> [--dia AAAA-MM-DD]` confere a forma da rodada (`_rodada.json` na pasta das

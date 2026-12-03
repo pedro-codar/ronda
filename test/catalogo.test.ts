@@ -14,7 +14,7 @@ const INDICE = '_COMO-USAR.md';
 const PROVAS = ['leitura', 'diferencial', 'enumeracao', 'limite', 'escrita'];
 
 /** Os nomes do sistema-exemplo: a inspeção dele precisa achar os furos sem dica vinda do catálogo. */
-const NOMES_DO_EXEMPLO = ['organizacoes', 'membros', 'projetos', 'tarefas', 'comentarios', 'faturas'];
+const NOMES_DO_EXEMPLO = ['organizacoes', 'membros', 'projetos', 'tarefas', 'comentarios', 'faturas', 'convites_org', 'convidar-membro'];
 
 interface Pagina {
   arquivo: string;
