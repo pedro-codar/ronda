@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, relative } from 'node:path';
 import type pg from 'pg';
-import { hostsNoCodigo } from './servicos-de-fora.ts';
+import { hostsDaEdge, hostsNoCodigo } from './servicos-de-fora.ts';
 import { parseToml, type TomlComListas, type TomlValue } from './toml.ts';
 
 // ---------------------------------------------------------------------------------------------------------
@@ -823,6 +823,8 @@ export function lerEdges(raiz: string, verifyJwt: Record<string, boolean>): Edge
       if (/SERVICE_ROLE/.test(texto)) servico = true;
       if (/auth\s*\.\s*getUser\(|auth\s*\.\s*getClaims\(/.test(texto)) quem = true;
     }
+    // O que ela alcança pelo código compartilhado (../_shared/) e pelas Edges que chama: o mesmo leitor do req.
+    for (const h of hostsDaEdge(raiz, nome)) hosts.add(h);
     out.push({
       nome,
       compartilhada: nome.startsWith('_'),
