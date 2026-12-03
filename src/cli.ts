@@ -2,8 +2,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
-import { FindingError } from './achados.ts';
-import { classesDoCatalogo } from './catalogo.ts';
+import { FindingError, loadInspections } from './achados.ts';
+import { idsDoCatalogo, lerCatalogo, type Catalogo } from './catalogo.ts';
+import { aprendizadosDaRodada, CatalogoError } from './catalogo-do-projeto.ts';
+import { avisosDoCatalogo, responderComCatalogo, runCatalogoAprender, runCatalogoLista, runCatalogoPropor, runCatalogoVer } from './comandos/catalogo.ts';
 import { runAchadoMuda, runAchadoNovo, runAchadoVer } from './comandos/achado.ts';
 import { runAprovarLote, runAprovarVer } from './comandos/aprovar.ts';
 import { runAgendaFim, runAgendaGatilho, runAgendaVer } from './comandos/agenda.ts';
@@ -11,7 +13,7 @@ import { runCanal } from './comandos/canal.ts';
 import { runCenarioApagar, runCenarioConferir, runCenarioCriar } from './comandos/cenario.ts';
 import { runConsertoProvar, runConsertoRefazer } from './comandos/conserto.ts';
 import { runDescobrir } from './comandos/descobrir.ts';
-import { runPendenciaLista, runPendenciaNova, runPendenciaResolver, runPendenciaResponder } from './comandos/pendencia.ts';
+import { runPendenciaLista, runPendenciaNova, runPendenciaResolver } from './comandos/pendencia.ts';
 import { runPerfilConferir, runPerfilVer } from './comandos/perfil.ts';
 import { runFechar } from './comandos/fechar.ts';
 import { runMapa } from './comandos/mapa.ts';
@@ -112,6 +114,17 @@ Comandos:
   conserto provar [--dia AAAA-MM-DD]
              confere a prova julgada e o código do conserto (migration nova, commitada, aplicada, numa
              branch que não é a base) e marca como corrigido o que fechou, com o antes e o depois
+  catalogo lista [--json] | ver <classe>
+             o catálogo nas duas camadas: o do Ronda (fixo) e o do projeto (.ronda/catalogo/, versionado
+             com o projeto): as classes, os aprendizados, as propostas e os tipos de furo fora do catálogo
+  catalogo propor --id <classe> --arquivo <página.md> --achado F-NNN... --por-que <texto>
+                  [--kind <tipo>] [--area <área>] [--substitui P-NNN]
+             classe nova só com prova (um vazou numa rodada fechada, que nenhuma classe cobre): confere a
+             página e a deixa na caixa de pendências (aprovar, ajustar, recusar). Nada é gravado no
+             catálogo do projeto sem a pessoa aprovar
+  catalogo aprender --classe <classe> --area <área> --caso <texto> --onde <texto> --muda <texto>
+             o que a rodada ensinou sobre uma classe que já existe: uma linha datada no anexo dela em
+             .ronda/catalogo/<classe>.aprendizado.md (o relatório da rodada cita)
   situacao [--abrir]
              a página da situação (.ronda/dados/situacao.html): a caixa de pendências no topo, estou
              seguro?, o placar por área, os achados abertos com o conserto, os fechados e as evidências
@@ -142,10 +155,16 @@ Comandos:
   ajuda      esta mensagem
 
 O perfil nasce com o "iniciar" da skill do Ronda (descobrir, perguntas, cenário, conferir).
-A inspeção completa segue o roteiro da skill (skills/ronda/INSPECIONAR.md): mapa, varredura, req, achado, fechar.
+A inspeção completa segue o roteiro da skill (skills/ronda/INSPECIONAR.md): mapa, varredura, req, achado, fechar e o
+que a rodada ensinou ao catálogo do projeto (catalogo aprender, catalogo propor).
 O conserto segue skills/ronda/CONSERTAR.md: conserto refazer, o julgamento, conserto provar.
 O laboratório do ar segue skills/ronda/LABORATORIO.md: lab subir, inspeção com --lab, fechar --lab, lab parar.
 A rodada automática (nível 4) segue skills/ronda/AUTOMATICO.md: agenda gatilho, o que mudou, agenda fim.`;
+
+/** O catálogo nas duas camadas: o do Ronda e o do projeto (sempre o do desenvolvimento, também com --lab). */
+function catalogoDe(ctx: Contexto): Catalogo {
+  return lerCatalogo(join(RONDA_DIR, 'catalogo'), (ctx.lab?.dev ?? ctx.projeto).rondaDir);
+}
 
 const PROJETO = { projeto: { type: 'string' }, lab: { type: 'boolean' } } as const;
 
@@ -375,11 +394,16 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
       // O reteste só fecha o corrigido cujo conserto já entrou na base do perfil. Contra o ar, o reteste vai para
       // o "no ar" do achado e o estado do código não muda.
       const base = !ctx.lab && temPerfil(ctx.projeto) ? carregarPerfil(ctx.projeto).conserto.base : undefined;
-      return runFechar(
+      const catalogo = catalogoDe(ctx);
+      const saida = runFechar(
         {
           area: exige(values.area, 'area'),
           ...(values.dia ? { day: values.dia } : {}),
-          classIds: classesDoCatalogo(join(RONDA_DIR, 'catalogo')),
+          classIds: idsDoCatalogo(catalogo),
+          projectCatalog: {
+            classes: catalogo.classes.filter((c) => c.camada === 'projeto').map((c) => ({ id: c.id, ...(c.frente.aprovada ? { approved: c.frente.aprovada } : {}) })),
+            learned: (day, area) => aprendizadosDaRodada(catalogo, day, area, loadInspections(ctx.dirs.inspecoes)),
+          },
           contas: Object.keys(cenario.contas),
           vitima: cenario.vitima,
           evidenceRoot: ctx.dirs.evidencias,
@@ -391,6 +415,58 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
         escrever,
         escrever,
       );
+      // O mesmo tipo de furo provado em duas áreas sem proposta: a proposta automática de classe.
+      if (saida === SAIDA.ok) for (const l of avisosDoCatalogo(catalogo, ctx)) escrever(l);
+      return saida;
+    }
+    case 'catalogo': {
+      const { values, positionals } = opcoes(resto, {
+        json: { type: 'boolean' },
+        id: { type: 'string' },
+        arquivo: { type: 'string' },
+        achado: { type: 'string', multiple: true },
+        'por-que': { type: 'string' },
+        kind: { type: 'string' },
+        area: { type: 'string' },
+        origem: { type: 'string' },
+        substitui: { type: 'string' },
+        classe: { type: 'string' },
+        caso: { type: 'string' },
+        onde: { type: 'string' },
+        muda: { type: 'string' },
+      });
+      const [sub, id] = positionals;
+      const ctx = contexto(values);
+      const pluginDir = join(RONDA_DIR, 'catalogo');
+      if (sub === 'lista') return runCatalogoLista(ctx, pluginDir, { json: values.json === true }, escrever, ctx.lab?.dev);
+      if (sub === 'ver' && id) return runCatalogoVer(ctx, pluginDir, id, escrever, ctx.lab?.dev);
+      if (sub === 'propor' || sub === 'aprender') semLab(values, `catalogo ${sub}`, 'o catálogo do projeto aprende das rodadas do desenvolvimento.');
+      if (sub === 'propor') {
+        return runCatalogoPropor(
+          ctx,
+          pluginDir,
+          {
+            id: exige(values.id, 'id'),
+            arquivo: exige(values.arquivo, 'arquivo'),
+            achados: values.achado ?? [],
+            porQue: exige(values['por-que'], 'por-que'),
+            ...(values.kind ? { kind: values.kind } : {}),
+            ...(values.area ? { area: values.area } : {}),
+            ...(values.origem ? { origem: values.origem } : {}),
+            ...(values.substitui ? { substitui: values.substitui } : {}),
+          },
+          escrever,
+        );
+      }
+      if (sub === 'aprender') {
+        return runCatalogoAprender(
+          ctx,
+          pluginDir,
+          { classe: exige(values.classe, 'classe'), area: exige(values.area, 'area'), caso: exige(values.caso, 'caso'), onde: exige(values.onde, 'onde'), muda: exige(values.muda, 'muda') },
+          escrever,
+        );
+      }
+      throw new UsageError('use: catalogo lista [--json] | catalogo ver <classe> | catalogo propor --id ... --arquivo ... --achado F-NNN --por-que ... | catalogo aprender --classe ... --area ... --caso ... --onde ... --muda ...');
     }
     case 'conserto': {
       const { values, positionals } = opcoes(resto, { dia: { type: 'string' } });
@@ -409,7 +485,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
     }
     case 'mapa': {
       const { values } = opcoes(resto, { area: { type: 'string' }, json: { type: 'boolean' } });
-      return runMapa(contexto(values), versao(), { ...(values.area ? { area: values.area } : {}), json: values.json === true }, escrever);
+      return runMapa(contexto(values), versao(), { ...(values.area ? { area: values.area } : {}), json: values.json === true, catalogo: join(RONDA_DIR, 'catalogo') }, escrever);
     }
     case 'varredura': {
       const { values } = opcoes(resto, { area: { type: 'string' }, 'sem-area': { type: 'boolean' }, 'sem-login': { type: 'boolean' }, como: { type: 'string', multiple: true } });
@@ -445,7 +521,8 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
     case 'situacao': {
       const { values } = opcoes(resto, { abrir: { type: 'boolean' } });
       semLab(values, 'situacao', 'a página é uma só e já mostra o que está no ar de cada achado.');
-      return runSituacao(abrirContexto(values.projeto), { abrir: values.abrir === true, catalogo: join(RONDA_DIR, 'catalogo'), versao: versao() }, escrever);
+      const ctx = abrirContexto(values.projeto);
+      return runSituacao(ctx, { abrir: values.abrir === true, catalogo: join(RONDA_DIR, 'catalogo'), catalogoDoProjeto: ctx.projeto.rondaDir, versao: versao() }, escrever);
     }
     case 'agenda': {
       const { values, positionals } = opcoes(resto, { 'so-olhar': { type: 'boolean' }, json: { type: 'boolean' }, resumo: { type: 'string' }, parou: { type: 'string' } });
@@ -491,7 +568,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
         );
       }
       if (sub === 'lista') return runPendenciaLista(ctx, { todas: values.todas === true, json: values.json === true }, escrever);
-      if (sub === 'responder' && id) return runPendenciaResponder(ctx, id, exige(values.resposta, 'resposta'), escrever);
+      if (sub === 'responder' && id) return responderComCatalogo(ctx, join(RONDA_DIR, 'catalogo'), id, exige(values.resposta, 'resposta'), escrever);
       if (sub === 'resolver' && id) return runPendenciaResolver(ctx, id, exige(values.nota, 'nota'), escrever);
       throw new UsageError('use: pendencia nova --titulo <pergunta> [...] | pendencia lista [--todas] | pendencia responder P-NNN --resposta <texto> | pendencia resolver P-NNN --nota <texto>.');
     }
@@ -511,7 +588,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
       if (sub === 'parar') return runLabParar(values.projeto, {}, escrever);
       if (sub === 'reteste') {
         const ctx = abrirContexto(values.projeto, undefined, { lab: true });
-        return runLabReteste(ctx, ids, { classIds: classesDoCatalogo(join(RONDA_DIR, 'catalogo')) }, escrever);
+        return runLabReteste(ctx, ids, { classIds: idsDoCatalogo(catalogoDe(ctx)) }, escrever);
       }
       throw new UsageError('use: lab subir [--commit <ref>] | lab situacao | lab parar | lab reteste [F-NNN ...].');
     }
@@ -527,7 +604,7 @@ export async function rodar(args: string[], escrever: (texto: string) => void = 
     return await executar(args, escrever);
   } catch (err) {
     const msg = (err as Error).message;
-    if (err instanceof UsageError || err instanceof FindingError || err instanceof PendenciaError) {
+    if (err instanceof UsageError || err instanceof FindingError || err instanceof PendenciaError || err instanceof CatalogoError) {
       escrever(`Erro: ${msg}`);
       return SAIDA.uso;
     }

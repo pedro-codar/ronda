@@ -215,7 +215,58 @@ produção".
 
 ## O catálogo cresce
 
-O catálogo é de todo projeto Supabase: entra aqui só o que vale para qualquer um (um jeito novo de achar,
-uma armadilha de prova que leva a veredito errado, um conserto melhor). O que é de um projeto só (o nome
-da função de permissão dele, a tabela que guarda o papel, o caminho que a tela usa) vai para o perfil do
-projeto, em `.ronda/`, e a próxima inspeção daquele projeto lê de lá.
+Este catálogo, o do Ronda, é de todo projeto Supabase e é fixo: entra aqui só o que vale para qualquer um (um
+jeito novo de achar, uma armadilha de prova que leva a veredito errado, um conserto melhor), e só pelos
+mantenedores do Ronda. O que é de um projeto só (o nome da função de permissão dele, a tabela que guarda o
+papel, o caminho que a tela usa, o jeito de errar que só ele tem) vai para o perfil do projeto, em `.ronda/`,
+e a próxima inspeção daquele projeto lê de lá.
+
+## O catálogo do projeto aprende
+
+Cada projeto tem o seu catálogo, em `<projeto>/.ronda/catalogo/`, versionado no repositório dele junto com o
+resto do perfil. A inspeção o lê junto com este (`catalogo lista`, `catalogo ver <classe>`). Ele é do projeto:
+nada dele é enviado a lugar nenhum, e nada volta para o Ronda. Tem duas coisas:
+
+- **Aprendizado de uma classe que já existe** (do Ronda ou do projeto): `<classe>.aprendizado.md`, uma linha
+  datada por caso, `- (AAAA-MM-DD, <área>) <o caso>. Onde apareceu: <...>. Muda: <o que mudou no jeito de achar
+  ou de provar>.` Quem grava é a própria inspeção (`catalogo aprender`), sem perguntar, e o relatório da rodada
+  o cita. Ninguém apaga nem reescreve a linha de outra rodada; a que envelheceu ganha no fim
+  ` (superado em AAAA-MM-DD: <motivo>)`.
+- **Classe nova**: `<id>.md`, no formato do [`_MODELO.md`](_MODELO.md), que a pessoa aprovou. Ela nasce como
+  proposta (`catalogo propor`) na caixa de pendências, com o texto pronto e as opções aprovar, ajustar e
+  recusar, e só entra com a aprovação; vale a partir da rodada seguinte. O frontmatter opcional `tipos:`
+  (tabela, view, funcao, gatilho, edge, bucket) e `sinal:` (uma expressão regular procurada no nome e no código
+  do objeto) faz o `mapa` sugeri-la nos objetos certos.
+
+### As quatro condições do aprendizado
+
+Grava quando as **quatro** valem:
+
+1. **É deste projeto:** cita uma função, tabela, Edge, papel ou jeito de errar daqui. O que vale para qualquer
+   projeto (o que é IDOR, que dois pedidos em paralelo furam a conferência antes do `insert`) já está nas
+   classes ou o Claude já sabe, e não entra.
+2. **Muda a próxima inspeção:** faz achar o que a página da classe não acharia, ou evita uma prova errada ou
+   inconclusiva (a armadilha que custou tempo nesta rodada).
+3. **Foi visto nesta rodada:** provado pelo `req` ou conferido no código ou no banco. Hipótese, dúvida e "falta
+   no cenário" não entram (vão para as Dúvidas do relatório).
+4. **Não repete a classe:** leia a página e o anexo antes. O mesmo padrão em outro objeto não entra, a não ser
+   que o jeito de achá-lo seja outro.
+
+Nunca entra: o achado em si (ele está nos achados), o problema do próprio Ronda (vai para o relatório) e o que
+é de um dia só.
+
+### As quatro condições da classe nova
+
+Propõe quando as **quatro** valem (o `catalogo propor` confere a primeira e a forma; as outras são suas):
+
+1. **Vazou nesta máquina:** um `vazou` pelas regras do juiz (controle e ataque gravados pelo `req`, a marca da
+   empresa A onde não devia), numa rodada fechada, com o achado registrado. Hipótese não vira classe.
+2. **Nenhuma classe cobre bem:** nem do Ronda nem do projeto. O furo veio da busca além do catálogo
+   (`fora-do-catalogo`, ou uma classe cujo "Onde achar" não o acharia), com um `kind`. Se uma classe o acharia
+   com um ajuste, é aprendizado dela, não classe nova.
+3. **É um jeito de errar, não um objeto:** vale para outros objetos do projeto (a próxima tabela, a próxima
+   função). O furo de um objeto só é achado, não classe. O sinal mais forte é o mesmo `kind` vazando em duas
+   áreas: aí a proposta é automática (o `fechar` avisa e a inspeção propõe).
+4. **Ensina a próxima rodada sozinha:** a página diz onde achar os outros casos (a consulta ao banco, a busca no
+   código), como provar com controle e ataque, como consertar e como provar que fechou, sem depender desta
+   conversa.

@@ -29,6 +29,8 @@ export interface OpcoesDaSituacao {
   abrir?: boolean;
   /** A pasta catalogo/ do Ronda (para o nome, o conserto e o link de cada classe). */
   catalogo: string;
+  /** A pasta .ronda do projeto, para as classes do catálogo do projeto. */
+  catalogoDoProjeto?: string;
   versao?: string;
   agora?: Date;
   /** Quem abre a página (troca nos testes). */
@@ -36,7 +38,7 @@ export interface OpcoesDaSituacao {
 }
 
 export function runSituacao(ctx: Pick<Contexto, 'projeto'>, opcoes: OpcoesDaSituacao, escrever: (t: string) => void = console.log): number {
-  const situacao = lerSituacao(ctx.projeto, fichasDoCatalogo(opcoes.catalogo), opcoes.agora);
+  const situacao = lerSituacao(ctx.projeto, fichasDoCatalogo(opcoes.catalogo, opcoes.catalogoDoProjeto), opcoes.agora);
   const arquivo = join(ctx.projeto.dadosDir, PAGINA);
   writeFileSync(arquivo, paginaDaSituacao(situacao, opcoes.versao), 'utf8');
   const r = resposta(situacao);

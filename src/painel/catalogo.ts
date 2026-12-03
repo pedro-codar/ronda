@@ -1,9 +1,8 @@
 // O que o painel tira de cada página do catálogo: o nome da classe (o título `#`), o conserto numa frase (o
 // começo do parágrafo "**O conserto mínimo**" de "## Como consertar") e o arquivo, para o link. O resto da
 // página fica lá: quem quer o passo a passo abre o link.
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
-import { idDaClasse, KEBAB } from '../catalogo.ts';
+import { readFileSync } from 'node:fs';
+import { lerCatalogo, type Camada } from '../catalogo.ts';
 
 export interface FichaDaClasse {
   id: string;
@@ -12,6 +11,8 @@ export interface FichaDaClasse {
   conserto: string;
   /** O caminho absoluto da página .md. */
   arquivo: string;
+  /** De qual catálogo: o do Ronda ou o do projeto. */
+  camada: Camada;
 }
 
 /** O começo do parágrafo do conserto mínimo, até o fim da primeira frase (ou os dois-pontos que abrem o código). */
@@ -37,26 +38,14 @@ export function consertoEmUmaLinha(pagina: string): string {
   return `${texto[0]!.toUpperCase()}${texto.slice(1)}.`;
 }
 
-function arquivosMd(dir: string): string[] {
-  const out: string[] = [];
-  for (const nome of readdirSync(dir)) {
-    const full = join(dir, nome);
-    if (statSync(full).isDirectory()) out.push(...arquivosMd(full));
-    else if (nome.endsWith('.md') && !nome.startsWith('_') && nome.toLowerCase() !== 'readme.md') out.push(full);
-  }
-  return out;
-}
-
-/** As fichas das classes da pasta do catálogo, pelo id. Sem a pasta, vazio. */
-export function fichasDoCatalogo(dir: string): Map<string, FichaDaClasse> {
+/**
+ * As fichas das classes, pelo id: as do catálogo do Ronda (`dir`) e, com `rondaDir`, as do catálogo do projeto
+ * (`<rondaDir>/catalogo/`). Sem a pasta, vazio.
+ */
+export function fichasDoCatalogo(dir: string, rondaDir?: string): Map<string, FichaDaClasse> {
   const fichas = new Map<string, FichaDaClasse>();
-  if (!existsSync(dir)) return fichas;
-  for (const arquivo of arquivosMd(dir)) {
-    const texto = readFileSync(arquivo, 'utf8');
-    const id = idDaClasse(arquivo, texto);
-    if (!KEBAB.test(id) || fichas.has(id)) continue;
-    const titulo = /^# (.+)$/m.exec(texto)?.[1]?.trim() ?? id;
-    fichas.set(id, { id, titulo, conserto: consertoEmUmaLinha(texto), arquivo });
+  for (const c of lerCatalogo(dir, rondaDir).classes) {
+    fichas.set(c.id, { id: c.id, titulo: c.titulo, conserto: consertoEmUmaLinha(readFileSync(c.arquivo, 'utf8')), arquivo: c.arquivo, camada: c.camada });
   }
   return fichas;
 }

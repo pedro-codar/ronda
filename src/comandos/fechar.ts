@@ -38,6 +38,11 @@ export interface CloseInput {
   merged?: (commit: string) => boolean;
   /** A rodada foi contra o laboratório do ar, neste commit (fechar --lab): o reteste vai para o "no ar". */
   live?: { commit: string };
+  /** O catálogo do projeto: as classes (com quando foram aprovadas) e o que cada rodada (dia e área) ensinou. */
+  projectCatalog?: {
+    classes: ReadonlyArray<{ id: string; approved?: string }>;
+    learned: (day: string, area: string) => Array<{ classe: string; texto: string }>;
+  };
 }
 
 export type CloseResult = { ok: false; problems: string[] } | { ok: true; round: Round; record: RecordedInspection };
@@ -67,8 +72,10 @@ export function closeRound(input: CloseInput): CloseResult {
   if (!existsSync(file)) {
     return { ok: false, problems: [`não achei a rodada: ${file.replace(/\\/g, '/')}. Escreva o ${ROUND_FILE} na pasta das evidências do dia (ou passe --dia).`] };
   }
+  const learned = input.projectCatalog?.learned(input.day, input.area) ?? [];
   const checked = checkRound(readFileSync(file, 'utf8'), {
     classIds: input.classIds,
+    ...(input.projectCatalog ? { projectClasses: input.projectCatalog.classes, learned } : {}),
     contas: input.contas,
     vitima: input.vitima,
     evidence: (id) => readEvidence(input.area, id, input.evidenceRoot),
@@ -104,7 +111,8 @@ export function closeRound(input: CloseInput): CloseResult {
     attackers: [...new Set(round.results.map((r) => r.attacker))].sort(),
     counts,
     roundOutcomes: roundOutcomes(round),
-    results: round.results.map((r) => ({ ...r })),
+    results: round.results.map((r) => ({ ...r, ...(input.projectCatalog?.classes.some((c) => c.id === r.class) ? { layer: 'projeto' as const } : {}) })),
+    learned: learned.map((l) => ({ class: l.classe, line: l.texto })),
     rodada,
     coverage: round.coverage.map((c) => ({ class: c.class, status: c.status, ...(c.why ? { why: c.why } : {}) })),
     report: round.report,
@@ -128,6 +136,9 @@ export function recordLines(r: RecordedInspection): string[] {
   if (r.inspection.liveLeaking?.length) lines.push(`  NO AR: ${r.inspection.liveLeaking.join(', ')} vazou no commit que está no ar.`);
   if (r.inspection.liveRefused?.length) lines.push(`  Fora do ar: ${r.inspection.liveRefused.join(', ')} (o commit que está no ar recusa).`);
   if (r.waiting?.length) lines.push(`  Recusado de novo, mas o conserto ainda não entrou na base: ${r.waiting.join(', ')} seguem corrigidos até a branch ser mesclada.`);
+  const doProjeto = (r.inspection.results ?? []).filter((x) => x.layer === 'projeto');
+  if (doProjeto.length) lines.push(`  Classes do catálogo do projeto nesta rodada: ${[...new Set(doProjeto.map((x) => x.class))].join(', ')}.`);
+  for (const l of r.inspection.learned ?? []) lines.push(`  O catálogo do projeto aprendeu (${l.class}): ${l.line}`);
   return lines;
 }
 

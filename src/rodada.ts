@@ -7,8 +7,11 @@
 //   - quem mandou cada evidência é quem a prova diz (o controle de leitura é da dona do dado, o ataque é do
 //     atacante declarado);
 //   - inconclusivo e não testado têm o motivo;
-//   - a classe existe no catálogo (quando há catálogo), e toda classe do catálogo aparece (em results ou em
-//     coverage); o que não cabe em nenhuma usa "class": "fora-do-catalogo", com "kind" e "why";
+//   - a classe existe no catálogo (o do Ronda ou o do projeto, quando há catálogo), e toda classe dos dois
+//     aparece (em results ou em coverage); o que não cabe em nenhuma usa "class": "fora-do-catalogo", com "kind"
+//     e "why". A classe do projeto aprovada depois que a rodada começou ainda não é cobrada;
+//   - quando a rodada usou uma classe do projeto ou ensinou algo ao catálogo do projeto, o relatório diz
+//     "catálogo do projeto" e cita cada classe que aprendeu;
 //   - o relatório existe, tem as seções fixas na ordem, e cita as evidências de cada vazou.
 //
 // Exemplo:
@@ -82,8 +85,12 @@ export interface Round {
 }
 
 export interface RoundContext {
-  /** As classes do catálogo. Vazia: o catálogo ainda não existe, e qualquer id kebab-case vale. */
+  /** As classes do catálogo (as duas camadas). Vazia: o catálogo ainda não existe, e qualquer id kebab-case vale. */
   classIds: readonly string[];
+  /** As classes do catálogo do projeto, com quando foram aprovadas (a aprovada depois do começo da rodada não é cobrada). */
+  projectClasses?: ReadonlyArray<{ id: string; approved?: string }>;
+  /** O que esta rodada ensinou ao catálogo do projeto (os aprendizados do dia e da área). */
+  learned?: ReadonlyArray<{ classe: string; texto: string }>;
   /** As contas do cenário (apelidos) e a dona dos dados por padrão. */
   contas: readonly string[];
   vitima: string;
@@ -245,7 +252,19 @@ export function checkRound(source: string, ctx: RoundContext): { round?: Round; 
   });
 
   const seen = new Set([...results.map((r) => r?.class), ...coverage.map((c) => c?.class)]);
-  const missing = ctx.classIds.filter((id) => !seen.has(id));
+  // O começo da rodada: a primeira evidência que ela cita. A classe do projeto aprovada depois disso vale a partir
+  // da próxima rodada.
+  const dates = results
+    .flatMap((r) => [r?.control, r?.attack, r?.undo])
+    .map((id) => (typeof id === 'string' ? ctx.evidence(id)?.date : undefined))
+    .filter((d): d is string => typeof d === 'string')
+    .sort();
+  const start = dates[0];
+  const lateClass = (id: string) => {
+    const approved = ctx.projectClasses?.find((c) => c.id === id)?.approved;
+    return Boolean(approved && start && approved > start);
+  };
+  const missing = ctx.classIds.filter((id) => !seen.has(id) && !lateClass(id));
   if (missing.length) p(`faltam classes do catálogo (toda classe aparece em results ou em coverage): ${missing.join(', ')}.`);
   if (!coverage.some((c) => c?.class === OUTSIDE_CATALOG)) {
     p(`falta em "coverage" a entrada {"class": "${OUTSIDE_CATALOG}", "status": "testada" ou "fora do recorte", "why": "o que foi procurado e o que apareceu"}.`);
@@ -261,6 +280,17 @@ export function checkRound(source: string, ctx: RoundContext): { round?: Round; 
     p(`o relatório "${raw.report}" não existe em .ronda/dados/relatorios/.`);
   } else {
     problems.push(...reportProblems(report));
+    const projectIds = new Set((ctx.projectClasses ?? []).map((c) => c.id));
+    const usedProject = results.some((r) => projectIds.has(r?.class));
+    const learned = ctx.learned ?? [];
+    if ((usedProject || learned.length) && !/catálogo do projeto/i.test(report)) {
+      p(
+        `o relatório precisa dizer "catálogo do projeto": ${usedProject ? 'a rodada usou classe do catálogo do projeto (diga a camada de cada vazou)' : ''}${usedProject && learned.length ? ' e ' : ''}${learned.length ? 'a rodada ensinou algo ao catálogo do projeto (diga o quê)' : ''}.`,
+      );
+    }
+    for (const classe of [...new Set(learned.map((l) => l.classe))]) {
+      if (!report.includes(classe)) p(`o relatório não cita o aprendizado desta rodada na classe ${classe} (o que a rodada ensinou aparece no relatório).`);
+    }
     for (const r of results.filter((x) => x?.verdict === 'vazou')) {
       for (const id of [r.control, r.attack].filter((x): x is string => typeof x === 'string')) {
         if (!report.includes(id)) p(`o relatório não cita a evidência ${id} do vazou em ${r.target} (quem lê refaz a prova por ela).`);
