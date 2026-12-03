@@ -64,6 +64,6 @@ export function fraseDoCompleto(a: Ambiente): string {
       ? 'Esta máquina tem Docker e o Supabase CLI: eu configuro o completo agora (sobe o Supabase local do projeto e cria as contas de teste).'
       : 'Esta máquina tem Docker e o Supabase CLI, mas o projeto não tem supabase/config.toml: o completo começa com "supabase init" e as migrations do projeto.';
   }
-  const falta = [!a.docker.tem && 'o Docker', !a.supabase_cli.tem && 'o Supabase CLI'].filter(Boolean).join(' e ');
-  return `O completo prova o resto (com login, escrita e as Edges) num Supabase local, sem tocar na produção; ele precisa de ${falta} nesta máquina.`;
+  const falta = [!a.docker.tem && 'do Docker', !a.supabase_cli.tem && 'do Supabase CLI'].filter(Boolean).join(' e ');
+  return `O completo prova o resto (com login, escrita e as Edges) num Supabase local, sem tocar na produção; ele precisa ${falta} nesta máquina.`;
 }

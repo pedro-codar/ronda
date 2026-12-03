@@ -18,12 +18,30 @@ Todo comando é `node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" <comando> --projeto <pa
 
 1. **Só escreve em `.ronda/`.** Nunca mude migration, policy, função, Edge, seed nem código do app do projeto,
    nem para o cenário "funcionar": o cenário se adapta ao projeto, nunca o contrário.
-2. **Só o banco local**, pelo `ronda`. Nada de chave de serviço, painel da produção ou endereço de fora.
+2. **Só o banco local**, pelo `ronda`. Nada de chave de serviço, painel da produção ou endereço de fora (a leitura
+   sem login do projeto hospedado é do modo rápido, não do `iniciar`).
 3. **Só fato, nenhum veredito.** O `iniciar` não diz se algo é furo, nem testa ataque: isso é a inspeção, com
    prova. O que chamar a atenção fica para ela, sem nome de furo.
 4. **Nada à mão da pessoa.** O `iniciar` escreve todos os arquivos; a pessoa só responde às perguntas e aprova.
 5. Se o projeto já tem `.ronda/perfil.json`, pergunte se é para refazer. Sem resposta, não refaça: rode
    `ronda cenario conferir` e mostre o perfil (`ronda perfil ver`).
+
+## 0. A máquina
+
+```sh
+ronda ambiente
+```
+
+O `iniciar` é o modo COMPLETO: precisa do Docker, do Supabase CLI e do Supabase local do projeto de pé.
+
+- **Sem Docker ou sem o Supabase CLI:** diga numa frase o que falta (e onde instalar: https://docs.docker.com/get-docker/
+  e https://supabase.com/docs/guides/local-development/cli/getting-started) e siga o modo rápido
+  ([`RAPIDO.md`](RAPIDO.md)), que não precisa de nada disso. Não pare sem entregar nada.
+- **Com os dois, e o Supabase local parado:** peça o sim da pessoa e rode `supabase start --workdir <pasta>`
+  (sobe o Supabase local do projeto, com as migrations; leva alguns minutos na primeira vez). Sem `supabase/config.toml`,
+  o projeto precisa antes do `supabase init` e das migrations dele: diga isso e pare, sem inventar schema.
+- **O primeiro comando que fala com o banco disser que falta o pacote `pg`:** rode, uma vez, o `npm install` que a
+  mensagem mostra (instala a dependência do completo na pasta do Ronda) e siga.
 
 ## 1. Descobrir
 
@@ -31,7 +49,7 @@ Todo comando é `node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" <comando> --projeto <pa
 ronda descobrir
 ```
 
-Precisa do Supabase local do projeto de pé (sem ele, diga à pessoa para rodar `supabase start` e pare). O
+Precisa do Supabase local do projeto de pé (o passo 0). O
 comando imprime um resumo e grava tudo em `.ronda/dados/descoberta.json`. **Leia o arquivo inteiro**: tabelas
 com colunas, chaves, `CHECK`s, grants e policies; funções com o corpo; gatilhos (inclusive os de `auth.users`);
 buckets; as colunas de `auth.users` e `auth.identities`; extensões; Edges (variáveis, hosts, pacotes,

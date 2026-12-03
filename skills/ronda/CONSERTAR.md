@@ -1,5 +1,10 @@
 # Consertar: do achado aberto à prova de que fechou
 
+**Achado provado de fora** (nível `provado de fora`, área `de-fora`, do modo rápido): o conserto é o mesmo tipo de
+migration, mas a prova de que fechou é a mesma leitura sem login depois de publicado (`rapido reteste F-NNN`); siga a
+seção "Consertar o que foi provado de fora" do [`RAPIDO.md`](RAPIDO.md). Com o completo de pé, ele também pode ser
+provado aqui.
+
 O roteiro de quando a pessoa pede "conserta os achados", "/ronda consertar", "aplica o conserto do F-NNN" ou
 "fecha esses furos". Você conserta no código do projeto, como alguém da equipe dele faria; o Ronda refaz as
 provas e confere. **Quem decide o conserto é você; o código só confere.** Siga a ordem, sem pular passo.
