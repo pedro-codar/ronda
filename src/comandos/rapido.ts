@@ -295,7 +295,8 @@ export async function runRapidoProvar(projeto: string | undefined, opcoes: Opcoe
   const res = aplicarRodada(join(r.dadosDir, 'achados.json'), join(r.dadosDir, 'travas'), rodada, ids, l.suspeitas, new Set(l.views));
   out(`Leitura sem login de ${rodada.host}: ${plural(rodada.pedidos, 'pedido', 'pedidos')} (aprovado por ${rodada.aprovacao.por}, até ${rodada.aprovacao.teto}).`);
   for (const ev of rodada.evidencias) {
-    out(`  ${ROTULO[ev.veredito].padEnd(12)} ${ev.objeto}: ${ev.explicacao} [${ids.get(ev.objeto)}]`);
+    const rotulo = ev.tipo === 'api' || ev.tipo === 'buckets' ? (ev.veredito === 'nada-lido' ? 'inventário' : ROTULO[ev.veredito]) : ROTULO[ev.veredito];
+    out(`  ${rotulo.padEnd(12)} ${ev.objeto}: ${ev.explicacao} [${ids.get(ev.objeto)}]`);
   }
   if (rodada.so_no_projeto.length) out(`A API mostra o que o repositório não cria: ${rodada.so_no_projeto.join(', ')} (a próxima rodada pode ler, se a pessoa quiser).`);
   const vazou = rodada.evidencias.filter((e) => e.veredito === 'vazou');
