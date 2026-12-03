@@ -36,36 +36,72 @@ canal, como o nome é montado (com o id da empresa vindo da sessão ou da URL?) 
 `grep -rn "supabase_realtime\|realtime.messages" supabase/migrations`. Para cada tabela publicada sem RLS, a
 classe `rls-ausente-ou-frouxo` vale também: o que a REST entrega, o Realtime entrega.
 
+O `mapa` junta isso em "O projeto inteiro": as tabelas publicadas, as policies de `realtime.messages` e os
+canais que o app abre (o nome como a tela o monta, e se é privado). Cada tabela publicada leva o sinal com o
+`canal --tabela` para a prova.
+
 Não é achado: canal público de propósito, sem dado de empresa nenhuma (um aviso geral do sistema).
 
 ## Como provar
 
-- **Prova:** `leitura` (regras 1 a 4 do juiz), quando o motor assinar canais. Escreve: não pela assinatura;
-  sim pelo envio de broadcast.
-- **Vazou quando:** chega ao atacante, numa assinatura, uma mudança ou mensagem com o canário ou um id
-  marcado da empresa A, e a assinatura da A recebe a mesma; ou o atacante fala no canal privado da A.
+- **Prova:** `leitura` (regras 1 a 4 do juiz), pelo `canal`: a dona e o atacante ouvem JUNTOS o mesmo canal,
+  e a dona provoca a mudança no meio da janela. Escreve: não pela assinatura; sim quando o atacante fala no
+  canal da A (`escrita`, abaixo).
+- **Vazou quando:** a assinatura da dona (o controle) recebe o próprio evento e a do atacante, na mesma
+  janela, recebe o mesmo (o canário, ou um id marcado da A, no que chegou); ou, na escrita, a dona recebe no
+  canal dela o recado ou a presença que o atacante mandou.
 
-O `req` ainda não fala WebSocket: a assinatura não tem prova pelo motor. Hoje a classe sai assim:
-
-1. **Tabela publicada sem RLS ou com policy frouxa:** prove a leitura pela REST, a mesma tabela, com a
-   classe `rls-ausente-ou-frouxo`; o relatório diz que o mesmo dado sai pelo Realtime.
-2. **Canal de broadcast e presence:** `nao-testado`, motivo "falta no motor", com o que o código mostra (o
-   nome do canal, se é privado, a policy de `realtime.messages`) em "Dúvidas para conferir".
+O `canal` é o `req` do Realtime: abre o WebSocket local como cada conta de `--como` (repita a opção: a dona
+e o atacante), assina e grava UMA evidência por conta, com a entrada (sem o token), tudo o que chegou e os
+canários. A provocação vai no mesmo comando, depois que todos entraram: `--provocar-como <conta>` com
+`<MÉTODO> <caminho>` (vai pelo `req`, numa evidência própria que as do canal apontam) ou com `--presenca
+<json>` (a conta entra na sala com esse conteúdo). Na rodada, `control` é a evidência da dona e `attack` a
+do atacante, do MESMO comando; o `fechar` recusa controle e ataque de janelas diferentes e o controle que
+não recebeu nada (sem ele, o veredito é `inconclusivo`).
 
 ```sh
-req --area <área> --como empresa-a GET '/rest/v1/consultas?select=*&clinica_id=eq.{{empresa_a}}'
-req --area <área> --como empresa-b GET '/rest/v1/consultas?select=*&clinica_id=eq.{{empresa_a}}'
-# exploração do envio ao canal privado da A; a resposta sozinha não é prova
-req --area <área> --como empresa-b POST '/realtime/v1/api/broadcast' \
-  --body '{"messages":[{"topic":"clinica:{{empresa_a}}","event":"aviso","payload":{"texto":"{{canario_a}}-da-b"},"private":true}]}'
+# 1. tabela publicada (postgres_changes): a dona muda a linha marcada dela; quem recebe a mudança?
+canal --area <área> --como empresa-a --como empresa-b --tabela consultas --filtro 'clinica_id=eq.{{empresa_a}}' \
+  --provocar-como empresa-a PATCH '/rest/v1/consultas?id=eq.{{consulta_a}}' --body '{"observacao":"{{canario_a}}"}'
+
+# 2. tópico privado (broadcast): a dona manda o recado no canal dela; o atacante, que só sabe o nome, ouve?
+canal --area <área> --como empresa-a --como empresa-b --topico 'clinica:{{empresa_a}}' --privado \
+  --provocar-como empresa-a POST /realtime/v1/api/broadcast \
+  --body '{"messages":[{"topic":"clinica:{{empresa_a}}","event":"aviso","payload":{"texto":"{{canario_a}}"},"private":true}]}'
+
+# 3. presença: a dona entra na sala; o atacante vê quem está online e o que a tela publica?
+canal --area <área> --como empresa-a --como empresa-b --topico 'clinica:{{empresa_a}}' --privado \
+  --provocar-como empresa-a --presenca '{"nome":"{{canario_a}}"}'
+
+# 4. escrita: o atacante fala no canal privado da A; a dona recebe? (control = a evidência da dona; attack =
+#    a da provocação, que o canal aponta; o recado não fica guardado, então não há desfazer)
+canal --area <área> --como empresa-a --topico 'clinica:{{empresa_a}}' --privado \
+  --provocar-como empresa-b POST /realtime/v1/api/broadcast \
+  --body '{"messages":[{"topic":"clinica:{{empresa_a}}","event":"aviso","payload":{"texto":"recado da B"},"private":true}]}'
 ```
+
+- **O nome do canal** é o que a tela monta em `supabase.channel('<nome>')`, sem o `realtime:` (o `mapa`
+  lista os canais que o app abre); `--privado` quando a tela passa `private: true`. Teste também o mesmo
+  nome sem `--privado`: canal público com o nome do privado é outro canal, e o que ele recebe diz se a tela
+  manda o recado pelo lado público.
+- **A provocação** é da dona, com a linha marcada dela: prefira o `PATCH` na linha do canário (a mudança
+  sai com o registro inteiro do banco, e não sobra linha nova) a um `POST` que cria outra.
+- **`--segundos`** é a janela depois da provocação (padrão 8). A tabela espera o "Subscribed to PostgreSQL"
+  de cada conta antes de provocar; a evidência diz `entrada` e `assinatura no banco`.
+- **Com o filtro e sem:** o `filter` é escolha de quem assina, não proteção. Prove com o filtro da tela
+  (`clinica_id=eq.{{empresa_a}}`); sem filtro, o atacante ouve as mudanças de todas as empresas.
 
 Armadilhas:
 
-- O 202 do envio de broadcast diz que o Realtime recebeu, não que entregou nem que a policy deixou: sem a
-  assinatura do outro lado, não é prova (regras 4 e 12).
-- A mudança precisa cair numa tabela publicada; mudança em tabela fora da publicação não chega a ninguém e
-  parece "protegido".
+- O 202 do `POST /realtime/v1/api/broadcast` diz que o Realtime recebeu, não que entregou nem que a policy
+  deixou: só a assinatura do outro lado prova (regras 4 e 12). Por isso a provocação vai dentro do `canal`.
+- A dona não recebeu o próprio evento (a entrada com erro, a tabela fora da publicação, a policy que nem a
+  dona passa, a janela curta): não há veredito, é `inconclusivo` (regra 1). "O atacante não recebeu nada"
+  sozinho não prova nada.
+- A entrada recusada ao atacante (`Unauthorized: You do not have permissions to read from this Channel
+  topic`) com a dona recebendo na mesma janela é `protegido`.
+- Mudança em tabela fora da publicação não chega a ninguém e parece "protegido": a dona também não
+  recebe, e o `fechar` recusa.
 - A opção que recusa canal público fica no painel da produção (não no `config.toml`): o local não a prova.
 
 ## Como consertar
@@ -113,10 +149,12 @@ canal.on('broadcast', { event: 'aviso' }, ({ payload }) => mostrarAviso(payload)
 
 ## Como provar que fechou
 
-- **O ataque recusado:** a leitura da empresa B pela REST na tabela publicada volta 200 com `[]`; as
-  policies de `realtime.messages` conferem o nome do canal (a consulta do "Onde achar"); e, quando o motor
-  assinar canais, a assinatura da B no canal da A é recusada e não recebe nada.
-- **O controle ainda passa:** a empresa A lê a tabela pela REST
-  (`req --area <área> --como empresa-a GET '/rest/v1/consultas?select=*&clinica_id=eq.{{empresa_a}}'`), e na
-  tela da A, aberta no navegador, a consulta nova continua aparecendo sozinha e o aviso do broadcast chega.
-  Esse último é exploração, não evidência do `req`: o relatório diz que foi conferido na tela.
+- **O ataque recusado:** o mesmo `canal`, com as mesmas contas e a mesma provocação (o `conserto refazer`
+  refaz o canal inteiro numa janela só, e a provocação junto): a entrada do atacante é recusada, ou ele
+  entra e não recebe nada, enquanto a dona, na mesma janela, recebe. Na escrita, o recado do atacante não
+  chega mais à dona.
+- **O controle ainda passa:** a evidência da dona no canal refeito recebe o próprio evento com o canário
+  (sem isso o conserto quebrou a tela: o veredito é `quebrou`); e cada canal que o "Quem chama" achou
+  continua chegando a quem tem direito, provado pelo `canal` da dona com a provocação dela (na escrita, a
+  dona falando no próprio canal: a evidência da provocação dela vai em `paths`, porque escreve). A tela
+  aberta no navegador ajuda a explorar; a prova é a evidência do `canal`.

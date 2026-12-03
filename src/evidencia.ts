@@ -26,6 +26,22 @@ export interface ArquivoEnviado {
   conteudo?: string;
 }
 
+/** Um campo do formulário multipart: o texto que foi, ou o resumo do arquivo. */
+export type CampoEnviado = { nome: string; valor: string } | { nome: string; arquivo: ArquivoEnviado };
+
+/** Um envio do lote, quando cada um leva valores novos. */
+export interface EnvioDoLote {
+  /** O número do envio ({{n}}), de 1 a N. */
+  n: number;
+  status: number;
+  pathSent: string;
+  bodySent?: unknown;
+  headers?: Record<string, string>;
+  campos?: CampoEnviado[];
+  /** O e-mail que o {{email_novo}} gerou para este envio. */
+  contaNova?: string;
+}
+
 /** Até quantos bytes um arquivo de texto vai inteiro para a evidência. */
 export const ARQUIVO_TEXTO_LIMITE = 2_000;
 
@@ -62,7 +78,17 @@ export interface Evidence {
     headers?: Record<string, string>;
     /** Com --arquivo: o que subiu (o conteúdo só se for texto curto). */
     arquivo?: ArquivoEnviado;
+    /** Com --campo: o formulário multipart que foi, campo a campo (o arquivo, pelo resumo com o sha256). */
+    campos?: CampoEnviado[];
+    /** Com --autorizacao: o nome do Authorization próprio do cenário (o valor nunca vai para o arquivo). */
+    autorizacao?: string;
   };
+  /** O alvo fala com serviço de fora (a Edge, a função do banco ou o gatilho da tabela): os hosts. */
+  servicosDeFora?: { hosts: string[]; deTeste?: string[]; doPerfil?: string[]; nota?: string };
+  /** O lote para um alvo que fala com fora: a aprovação do dia que o deixou rodar. */
+  aprovacao?: { por: string; dia: string; vezes: number };
+  /** O alvo é do Auth: o limite de tentativas que vale no local (do config.toml, ou o padrão do Supabase). */
+  limiteDoAuth?: string;
   /** A conta nova do envio: a que ele cadastrou ({{email_novo}}) ou a que mandou (--como nova). */
   contaNova?: { email: string; uso: 'cadastrada neste envio' | 'mandou'; confirmacao?: string };
   /** Antes de escrever: as linhas que o filtro pegava, lidas do banco (só leitura), para desfazer. */
@@ -86,8 +112,38 @@ export interface Evidence {
     statuses: number[];
     counts: Record<string, number>;
     distinctBodies: number;
+    /** Com {{n}} ou {{email_novo}}: o que foi de fato em cada envio (o número, o status e o que mudou). */
+    envios?: EnvioDoLote[];
+    /** As respostas diferentes (status e corpo, fora id, data e e-mail gerado), com os envios de cada uma: a recusa também é prova. */
+    variantes?: Array<{ status: number; vezes: number; envios: number[]; body: string }>;
   };
+  /** Só no `canal` (o Realtime, por WebSocket): a entrada, o que chegou e o pedido para refazer. */
+  realtime?: EvidenciaDoCanal;
   curl: string;
+}
+
+/** O que a evidência do `canal` guarda além do pedido e da resposta. */
+export interface EvidenciaDoCanal {
+  /** As contas que ouviram juntas, na mesma janela, têm o mesmo grupo. */
+  grupo: string;
+  /** O tópico do Phoenix: "realtime:<nome>". */
+  canal: string;
+  privado: boolean;
+  /** O que o Realtime respondeu à entrada no canal. */
+  entrou: 'ok' | 'erro' | 'sem resposta';
+  /** Na tabela: a assinatura no banco (o "Subscribed to PostgreSQL"). */
+  postgres?: 'ok' | 'erro' | 'sem resposta';
+  segundos: number;
+  /** Quantas mudanças, recados ou presenças chegaram a esta conta. */
+  entregas: number;
+  /** Todas as contas que ouviram juntas. */
+  ouvintes: string[];
+  /** A evidência do `req` que provocou a mudança no meio da janela. */
+  provocacao?: string;
+  /** Esta conta entrou na sala (presence track) para provocar. */
+  presenca?: boolean;
+  /** O pedido, com as marcas, para refazer o canal inteiro (as mesmas contas, a mesma provocação). */
+  pedido: import('./comandos/canal.ts').CanalPedido;
 }
 
 const JWT = /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+/g;

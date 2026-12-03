@@ -62,7 +62,14 @@ buckets; as colunas de `auth.users` e `auth.identities`; extensões; Edges (vari
 - **Serviços de fora:** de cada Edge com `hosts` ou pacotes de serviço (e-mail, mensagem, cobrança, IA, mapa),
   um item com o nome do serviço, as Edges, os hosts e os **nomes** das variáveis (nunca o valor), e `no_local`:
   `"chama de verdade"` quando a Edge chama o host sem desvio para o ambiente local, `"desligado"` quando a
-  variável não existe no local, `"não sei"` quando não dá para dizer pelo código.
+  variável não existe no local, `"não sei"` quando não dá para dizer pelo código. Só quando a pessoa confirma
+  que o local é de teste (a chave de teste do provedor, um host local falso), o item ganha `"teste": "<por
+  quê>"`: o lote do `req` para ele passa sem a aprovação do dia. Na dúvida, sem `teste`: o `req` pede a
+  aprovação a cada lote.
+- **Authorization próprio** (só quando o projeto aceita um token além do login: o de um parceiro, uma chave de
+  API do próprio projeto que uma Edge confere): no `cenario.json`, `"autorizacoes": { "<nome>": { "variavel":
+  "<VARIAVEL_DO_TOKEN_DE_TESTE>", "descricao": "..." } }` (ou `"valor": "Bearer <token de teste>"`, se o token
+  for só do local). Nunca o da produção: a trava recusa a service_role, a chave secreta e a chave "live".
 
 ## 3. Perguntar o que o código não responde
 

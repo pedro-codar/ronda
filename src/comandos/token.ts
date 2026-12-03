@@ -1,8 +1,10 @@
 // `ronda token`: as chaves do Supabase local e os logins das contas do cenário, prontos para `eval`, para
-// refazer no terminal os curls das evidências (ANON_KEY e TOKEN_<CONTA>). O token vale por uma hora. A inspeção
+// refazer no terminal os curls das evidências (ANON_KEY, TOKEN_<CONTA> e AUTORIZACAO_<NOME>, o Authorization
+// próprio que o cenário declara). O token vale por uma hora. A inspeção
 // em si não usa isto: toda requisição dela passa pelo `req`.
 import { CONTA_NOVA, lerContasNovas, ultimaContaNova } from '../contas-novas.ts';
 import { loginSession } from '../http.ts';
+import { autorizacaoDoCenario, autorizacaoVariable } from './req.ts';
 import { credentialsFor, tokenVariable } from '../sessoes.ts';
 import type { Contexto } from '../contexto.ts';
 
@@ -35,6 +37,13 @@ export async function runToken(ctx: Contexto, out: (t: string) => void = console
     }
   }
   for (const line of tokenLines(anon, tokens)) out(line);
+  for (const nome of Object.keys(cenario.autorizacoes ?? {})) {
+    try {
+      out(`export ${autorizacaoVariable(nome)}=${shellQuote(autorizacaoDoCenario(nome, cenario).valor)}`);
+    } catch (e) {
+      err(`(a autorização ${nome} ficou de fora: ${(e as Error).message})`);
+    }
+  }
   err('(vale por uma hora; carregue no shell com: eval "$(node <pasta do Ronda>/src/cli.ts token --projeto <pasta>)")');
   return 0;
 }

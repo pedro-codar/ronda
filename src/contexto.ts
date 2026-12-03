@@ -4,7 +4,7 @@
 // Com `{ lab: true }`, o contexto aponta para o laboratório do ar (src/laboratorio.ts): a API, o banco e o e-mail
 // são os da cópia do commit no ar, e o que é do laboratório (evidências, logins guardados, contas novas, a
 // varredura, o exclusivo) fica em `.ronda/dados/laboratorio/`. O perfil, o cenário, os achados, os registros das
-// rodadas, os relatórios e as travas são os mesmos do projeto: o achado é um só, no código e no ar.
+// rodadas, os relatórios, as aprovações do lote e as travas são os mesmos do projeto: o achado é um só, no código e no ar.
 //
 // Com `{ pista: N }` (src/pista.ts), o cenário é o da pista N (o marcador {{pista}} trocado por N), e os logins
 // guardados, as contas novas, os arquivos enviados, a varredura e o rascunho são os da pasta da pista. Sem pista,
@@ -64,7 +64,7 @@ export function abrirContexto(raiz?: string, status?: (raiz: string) => string, 
   const doDev = caminhos(dev);
   return {
     projeto,
-    dirs: caminhosDaPista({ ...caminhos(projeto), achados: doDev.achados, inspecoes: doDev.inspecoes, relatorios: doDev.relatorios, travas: doDev.travas }, projeto.dadosDir, pista),
+    dirs: caminhosDaPista({ ...caminhos(projeto), achados: doDev.achados, inspecoes: doDev.inspecoes, relatorios: doDev.relatorios, aprovacoes: doDev.aprovacoes, travas: doDev.travas }, projeto.dadosDir, pista),
     pista,
     cenario: () => (cenario ??= cenarioDaPista(dev, pista)),
     anon: () => (anon ??= chavesLocais(projeto, status).anon),

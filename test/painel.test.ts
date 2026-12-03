@@ -161,10 +161,10 @@ test('sem perfil e sem dados: a página avisa que falta o iniciar', async () => 
 test('com perfil e sem dados: avisa que falta inspecionar e põe toda área como nunca inspecionada', () => {
   const dir = projeto({ perfil: true });
   const s = lerSituacao({ raiz: dir, rondaDir: join(dir, '.ronda'), dadosDir: join(dir, '.ronda', 'dados') }, new Map());
-  assert.deepEqual(s.areas.map((a) => a.nome), ['organizacao', 'tarefas', 'cobranca']);
+  assert.deepEqual(s.areas.map((a) => a.nome), ['organizacao', 'tarefas', 'cobranca', 'tempo-real']);
   const html = paginaDaSituacao(s);
   assert.match(html, /Ainda não há inspeção/);
-  assert.equal(html.match(/nunca inspecionada</g)?.length, 3);
+  assert.equal(html.match(/nunca inspecionada</g)?.length, 4);
   assert.match(resposta(s).detalhe, /Nenhuma área foi inspecionada/);
 });
 
@@ -183,7 +183,7 @@ test('com achados: o topo responde, o crítico vem primeiro, cada um com classe,
   assert.equal(r.tom, 'perigo');
   assert.equal(r.titulo, 'Não. Há 3 furos abertos: 1 crítico, 1 alto e 1 médio.');
   assert.match(r.detalhe, /1 já tem o conserto provado numa branch e espera entrar no ar/);
-  assert.match(r.detalhe, /2 áreas ainda não foram inspecionadas/);
+  assert.match(r.detalhe, /3 áreas ainda não foram inspecionadas/);
 
   assert.deepEqual(s.achados.map((a) => a.id), ['F-002', 'F-001', 'F-004', 'F-003', 'F-005']);
   const f1 = s.achados.find((a) => a.id === 'F-001')!;
@@ -224,6 +224,7 @@ test('com achados: o topo responde, o crítico vem primeiro, cada um com classe,
   const html = paginaDaSituacao(s);
   assert.ok(html.indexOf('F-002') < html.indexOf('F-001'), 'o crítico vem antes do alto');
   assert.match(html, /<a href="file:\/\/[^"]*catalogo\/rls-ausente-ou-frouxo\.md">Tabela ou view que não separa as empresas/);
+  assert.match(html, /Tabela ou view que não separa as empresas \(RLS ausente ou frouxo\)<\/a> <span class="pequeno">\(do catálogo do Ronda\)<\/span>/, 'o achado diz de qual catálogo veio a classe');
   assert.match(html, /<a href="evidencias\/tarefas\/2026-12-02\/002-ataque\.json"><code>2026-12-02\/002<\/code><\/a>/);
   assert.match(html, /<a href="relatorios\/2026-12-02-tarefas\.md">relatório<\/a>/);
   assert.match(html, /fechado pelo reteste em 02\/12\/2026/);
@@ -255,7 +256,7 @@ test('tudo inspecionado e nada aberto: o topo diz que sim', () => {
   const dir = projeto({
     perfil: true,
     dados: (dados) => {
-      for (const area of ['organizacao', 'tarefas', 'cobranca']) {
+      for (const area of ['organizacao', 'tarefas', 'cobranca', 'tempo-real']) {
         escreve(join(dados, 'inspecoes', `2026-12-02-10-00-00-${area}.json`), {
           date: '2026-12-02T13:00:00.000Z', area, scope: `inspeção de ${area}`, attackers: [], who: 'teste', counts: {}, leaked: [], closed: [], reopened: [],
         });
@@ -308,6 +309,7 @@ test('a caixa de pendências aparece no topo, antes da resposta; vazia, a seçã
           { id: 'P-001', tipo: 'decisao', titulo: 'Fechar a leitura das faturas para o <membro>?', opcoes: ['só o dono', 'todos'], padrao: 'fica aberto', area: 'cobranca', achados: ['F-003'], criada: '2026-12-03T10:00:00Z', estado: 'aberta' },
           { id: 'P-002', tipo: 'revisar', titulo: 'Revise a branch do conserto', onde: 'ronda/conserto-2026-12-03', criada: '2026-12-03T10:00:00Z', estado: 'respondida', resposta: { texto: 'pode abrir a PR', quando: '2026-12-03T11:00:00Z' } },
           { id: 'P-003', tipo: 'aviso', titulo: 'Já resolvida', criada: '2026-12-03T10:00:00Z', estado: 'resolvida', resolucao: { texto: 'x', quando: '2026-12-03T11:00:00Z' } },
+          { id: 'P-004', tipo: 'decisao', titulo: 'Aprovar a classe nova "Texto no SQL" (texto-no-sql) no catálogo do projeto?', opcoes: ['aprovar', 'ajustar', 'recusar'], proposta: { classe: 'texto-no-sql', arquivo: 'catalogo/propostas/texto-no-sql.md', kind: 'texto-no-sql' }, criada: '2026-12-03T10:00:00Z', estado: 'aberta' },
         ],
       });
       escreve(join(dados, 'agenda', 'historico.json'), { rodadas: [{ inicio: '2026-12-03T12:00:00Z', resultado: 'sem-mudanca' }] });
@@ -315,7 +317,8 @@ test('a caixa de pendências aparece no topo, antes da resposta; vazia, a seçã
   });
   const html = paginaDaSituacao(lerSituacao({ raiz: dir, rondaDir: join(dir, '.ronda'), dadosDir: join(dir, '.ronda', 'dados') }, fichasDoCatalogo(CATALOGO)));
   assert.ok(html.indexOf('id="pendencias"') < html.indexOf('class="resposta'), 'a caixa vem antes do "estou seguro?"');
-  assert.match(html, /Esperando você \(1\)/);
+  assert.match(html, /Esperando você \(2\)/);
+  assert.match(html, /P-004[^]*O texto da classe proposta: <a href="catalogo\/propostas\/texto-no-sql\.md">[^]*\.ronda\/catalogo\/texto-no-sql\.md/, 'a proposta leva o texto da classe');
   assert.match(html, /<b class="id">P-001<\/b>[^]*Fechar a leitura das faturas para o &lt;membro&gt;\?[^]*<li>só o dono<\/li><li>todos<\/li>[^]*Enquanto ninguém responde: fica aberto[^]*pendencia responder P-001/);
   assert.match(html, /Respondidas, a próxima rodada lê \(1\)[^]*P-002[^]*Sua resposta[^]*pode abrir a PR/);
   assert.doesNotMatch(html, /P-003/, 'a resolvida sai da caixa');
