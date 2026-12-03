@@ -6,9 +6,9 @@ deixa o Claude da pessoa consertar e prova de novo que fechou sem quebrar quem t
 
 Só roda contra o que está na máquina: banco, API e e-mail do Supabase local. Nunca fala com a produção.
 
-**Estado: etapa 2 (iniciar).** Num projeto novo, o Ronda descobre como ele se organiza, pergunta o mínimo e monta
-sozinho o perfil e o cenário de teste; o motor prova um furo com evidência a partir desse cenário. A inspeção
-completa chega nas próximas etapas.
+**Estado: etapa 3 (inspeção).** Num projeto novo, o Ronda descobre como ele se organiza, pergunta o mínimo e monta
+sozinho o perfil e o cenário de teste; depois inspeciona uma área ou o projeto inteiro, acha sozinho o que testar
+e prova cada furo com evidência. O conserto aplicado e provado chega na próxima etapa.
 
 ## Começar num projeto
 
@@ -23,6 +23,14 @@ verde e mostra o perfil para você aprovar. Fica tudo em `<projeto>/.ronda/`:
 | `PERFIL.md` | as regras da casa, em texto |
 | `cenario.json` e `cenario/*.sql` | as contas de teste (uma de cada papel em cada empresa), as marcas, os canários e o SQL de criar e apagar |
 | `dados/` | o que o Ronda grava nesta máquina (descoberta, evidências, achados); fica fora do git |
+
+## Inspecionar
+
+Com o perfil pronto, peça "/ronda inspeciona o projeto inteiro" (ou "inspeciona a área X"). O Claude segue o
+roteiro da skill (`skills/ronda/INSPECIONAR.md`): pega o exclusivo, lê o mapa de cada área, roda a varredura,
+prova cada candidato e cada classe do catálogo que vale com o `req` (controle e ataque), registra cada vazou
+como achado F-NNN, escreve o relatório e fecha a rodada. O que nenhuma área cobre e o que é do projeto inteiro
+(o Auth, o segredo no app, o Realtime) vão numa rodada `projeto-inteiro`.
 
 ## Precisa de
 
@@ -59,6 +67,9 @@ do git do projeto.
 | `descobrir [--json]` | os fatos do projeto para o perfil, só leitura: portas e serviços do config.toml, tabelas com colunas, chaves e grants, a empresa e o vínculo candidatos (com a evidência), policies, funções, gatilhos, buckets, Edges, pastas do app e git. Grava `.ronda/dados/descoberta.json` |
 | `perfil conferir\|ver` | confere o `perfil.json` e o `PERFIL.md` (forma, coerência com o cenário, nomes que existem no banco local); `ver` mostra o perfil em texto |
 | `cenario criar\|conferir\|apagar` | o cenário que o perfil declara em `.ronda/cenario.json` (contas de teste, marcas, canários, SQL de criar e apagar). `conferir` prova pela API que a dona de cada canário o lê e, com o `perfil.json`, confere o perfil também |
+| `mapa [--area <área>] [--json]` | o que cada área expõe, por risco (tabelas, policies, funções, grants, gatilhos, Edges, buckets), com os sinais e as classes do catálogo que valem olhar; sem `--area`, todas as áreas, o que nenhuma cobre e as classes do projeto inteiro. Triagem, nunca veredito |
+| `varredura --area <área> \| --sem-area \| --sem-login [--como <conta>]` | a listagem em massa, só por GET: a leitura cruzada da área (a dona da A como controle; sem login, a B e o papel externo da A como atacantes) ou o anon no projeto inteiro. Saem candidatos, que o `req` prova; a lista vai para `.ronda/dados/varredura/` |
+| `exclusivo pegar --para <o quê> \| soltar \| ver` | uma inspeção por projeto de cada vez (o cenário é um só); vence sozinho em 60 minutos |
 | `req --area <área> --como <conta\|sem-login> <MÉTODO> <caminho>` | manda à API local e grava a evidência numerada do dia: pedido, resposta, curl, as linhas de antes de cada PATCH/PUT/DELETE, nenhum token. Aceita `--body`, `--body-arquivo`, `--header`, `--rotulo`, `--sessao-nova`, `--repetir N [--paralelo]` e as marcas do cenário (`{{empresa_a}}`) |
 | `achado novo\|muda\|ver` | o registro dos achados F-NNN, com trava entre processos |
 | `fechar --area <área> [--dia]` | confere a forma da rodada e do relatório, recusa vazou sem achado, grava o registro e faz o reteste |

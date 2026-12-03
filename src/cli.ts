@@ -9,6 +9,9 @@ import { runCenarioApagar, runCenarioConferir, runCenarioCriar } from './comando
 import { runDescobrir } from './comandos/descobrir.ts';
 import { runPerfilConferir, runPerfilVer } from './comandos/perfil.ts';
 import { runFechar } from './comandos/fechar.ts';
+import { runMapa } from './comandos/mapa.ts';
+import { runVarredura } from './comandos/varredura.ts';
+import { descreverExclusivo, exclusivoAtual, ExclusivoOcupado, pegarExclusivo, soltarExclusivo } from './exclusivo.ts';
 import { runSituacao } from './comandos/situacao.ts';
 import { parseBody, runReq, undoGitBashPath } from './comandos/req.ts';
 import { runToken } from './comandos/token.ts';
@@ -20,8 +23,8 @@ import { ConfigError } from './projeto.ts';
 /** A pasta do Ronda (a cópia instalada do plugin ou o repositório clonado). */
 export const RONDA_DIR = join(import.meta.dirname, '..');
 
-/** Códigos de saída: 0 ok, 1 erro, 2 erro de uso, 3 recusado pela trava, 4 falta configuração, 6 rodada recusada. */
-export const SAIDA = { ok: 0, erro: 1, uso: 2, recusado: 3, configuracao: 4, rodadaRecusada: 6 } as const;
+/** Códigos de saída: 0 ok, 1 erro, 2 erro de uso, 3 recusado pela trava, 4 falta configuração, 6 rodada recusada, 7 exclusivo de outra inspeção. */
+export const SAIDA = { ok: 0, erro: 1, uso: 2, recusado: 3, configuracao: 4, rodadaRecusada: 6, ocupado: 7 } as const;
 
 interface Pacote {
   name: string;
@@ -51,6 +54,17 @@ Comandos:
              o cenário que o perfil declara (.ronda/cenario.json): contas de teste e canários.
              "conferir" é o controle positivo: cada dona lê o próprio canário pela API (e, com o
              perfil, confere o perfil também)
+  mapa [--area <área>] [--json]
+             o que cada área do perfil expõe, por risco (tabelas, policies, funções, grants, Edges,
+             buckets), com os sinais e as classes do catálogo que valem olhar; sem --area, todas, o
+             que nenhuma área cobre e as classes do projeto inteiro. Triagem, nunca veredito
+  varredura --area <área> | --sem-area | --sem-login [--como <conta>]...
+             a listagem em massa, só por GET: a leitura cruzada (a dona da empresa A como controle;
+             sem login, a empresa B e o papel externo da A como atacantes) ou o anon no projeto
+             inteiro. Saem CANDIDATOS, que o Claude prova pelo req
+  exclusivo pegar --para <o quê> [--minutos N] | soltar | ver
+             uma inspeção por projeto de cada vez (o cenário é um só): pegar recusa se outra
+             inspeção está com ele; vence sozinho em 60 minutos, pegar de novo renova
   req --area <área> --como <conta|sem-login> <MÉTODO> <caminho>
       [--body <json>] [--body-arquivo <arquivo>] [--header "Nome: valor"]... [--rotulo <texto>]
       [--sessao-nova] [--repetir N [--paralelo]]
@@ -70,7 +84,8 @@ Comandos:
   ajuda      esta mensagem
 
 O perfil nasce com o "iniciar" da skill do Ronda (descobrir, perguntas, cenário, conferir).
-O que vem nas próximas etapas: a inspeção completa, o conserto e a rodada automática.`;
+A inspeção completa segue o roteiro da skill (skills/ronda/INSPECIONAR.md): mapa, varredura, req, achado, fechar.
+O que vem nas próximas etapas: o conserto e a rodada automática.`;
 
 const PROJETO = { projeto: { type: 'string' } } as const;
 
@@ -225,6 +240,41 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
         escrever,
       );
     }
+    case 'mapa': {
+      const { values } = opcoes(resto, { area: { type: 'string' }, json: { type: 'boolean' } });
+      return runMapa(abrirContexto(values.projeto), versao(), { ...(values.area ? { area: values.area } : {}), json: values.json === true }, escrever);
+    }
+    case 'varredura': {
+      const { values } = opcoes(resto, { area: { type: 'string' }, 'sem-area': { type: 'boolean' }, 'sem-login': { type: 'boolean' }, como: { type: 'string', multiple: true } });
+      return runVarredura(
+        abrirContexto(values.projeto),
+        versao(),
+        { ...(values.area !== undefined ? { area: values.area } : {}), semArea: values['sem-area'] === true, semLogin: values['sem-login'] === true, ...(values.como ? { como: values.como } : {}) },
+        escrever,
+      );
+    }
+    case 'exclusivo': {
+      const { values, positionals } = opcoes(resto, { para: { type: 'string' }, minutos: { type: 'string' } });
+      const ctx = abrirContexto(values.projeto);
+      if (positionals[0] === 'pegar') {
+        const minutos = values.minutos === undefined ? undefined : Number(values.minutos);
+        if (minutos !== undefined && (!Number.isInteger(minutos) || minutos < 1 || minutos > 480)) throw new UsageError('--minutos vai de 1 a 480.');
+        const ex = pegarExclusivo(ctx.projeto.dadosDir, ctx.dirs.travas, exige(values.para, 'para'), minutos === undefined ? {} : { minutos });
+        escrever(`Exclusivo pegado: ${descreverExclusivo(ex)}. No fim: exclusivo soltar.`);
+        return SAIDA.ok;
+      }
+      if (positionals[0] === 'soltar') {
+        const ex = soltarExclusivo(ctx.projeto.dadosDir, ctx.dirs.travas);
+        escrever(ex ? `Exclusivo solto (estava com "${ex.para}").` : 'Ninguém estava com o exclusivo.');
+        return SAIDA.ok;
+      }
+      if (positionals[0] === 'ver') {
+        const ex = exclusivoAtual(ctx.projeto.dadosDir);
+        escrever(ex ? `${descreverExclusivo(ex)}.` : 'Ninguém está com o exclusivo.');
+        return SAIDA.ok;
+      }
+      throw new UsageError('use: exclusivo pegar --para <o quê> | exclusivo soltar | exclusivo ver.');
+    }
     case 'situacao': {
       const { values } = opcoes(resto, { abrir: { type: 'boolean' } });
       return runSituacao(abrirContexto(values.projeto), { abrir: values.abrir === true, catalogo: join(RONDA_DIR, 'catalogo'), versao: versao() }, escrever);
@@ -252,6 +302,10 @@ export async function rodar(args: string[], escrever: (texto: string) => void = 
     if (err instanceof NotLocalError || err instanceof RefusedError) {
       escrever(`Recusado: ${msg}`);
       return SAIDA.recusado;
+    }
+    if (err instanceof ExclusivoOcupado) {
+      escrever(`Ocupado: ${msg}`);
+      return SAIDA.ocupado;
     }
     if (err instanceof ConfigError) {
       escrever(`Falta configuração: ${msg}`);

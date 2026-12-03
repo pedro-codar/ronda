@@ -1,16 +1,20 @@
 ---
 name: ronda
-description: O Ronda inspeciona a segurança de um projeto Supabase no ambiente local, prova cada furo, propõe o conserto no código do projeto e prova de novo que fechou. Use quando pedirem "/ronda", "/ronda iniciar", "inicia o Ronda neste projeto", "monta o perfil do Ronda", "inspeciona a segurança", "o Ronda acha furo nisto?", "versão do Ronda", "o que o Ronda faz".
+description: O Ronda inspeciona a segurança de um projeto Supabase no ambiente local, prova cada furo, propõe o conserto no código do projeto e prova de novo que fechou. Use quando pedirem "/ronda", "/ronda iniciar", "inicia o Ronda neste projeto", "monta o perfil do Ronda", "/ronda inspecionar", "inspeciona a segurança", "inspeciona a área X", "inspeciona o projeto inteiro", "o Ronda acha furo nisto?", "versão do Ronda", "o que o Ronda faz".
 ---
 
 # Ronda
 
-O Ronda está na **etapa 2** (iniciar): monta sozinho o perfil e o cenário de teste de um projeto novo, e prova um
-ponto que a pessoa apontar, com controle e ataque; ainda não inspeciona o projeto inteiro. Não invente inspeção,
-achado ou conserto: diga à pessoa o que já existe e o que vem.
+O Ronda está na **etapa 3** (inspeção): monta sozinho o perfil e o cenário de teste de um projeto novo e
+inspeciona uma área ou o projeto inteiro, achando sozinho o que testar e provando cada furo com controle e
+ataque. Ainda não conserta: o achado traz o conserto da classe adaptado, e quem aplica é a pessoa. Não invente
+conserto aplicado nem prova sem evidência: diga à pessoa o que já existe e o que vem.
 
 **Projeto sem `.ronda/perfil.json`, ou pedido de "iniciar":** siga `${CLAUDE_PLUGIN_ROOT}/skills/ronda/INICIAR.md`
 do começo ao fim, sem pular passo. Nada de prova antes de o perfil e o cenário estarem conferidos.
+
+**Pedido de inspeção (uma área, o projeto inteiro, "procura furo"):** siga
+`${CLAUDE_PLUGIN_ROOT}/skills/ronda/INSPECIONAR.md` do começo ao fim, sem pular passo.
 
 **Antes de julgar qualquer resultado, leia `${CLAUDE_PLUGIN_ROOT}/skills/ronda/JUIZ.md`** (as 12 regras e os
 quatro vereditos). Para saber o que procurar e como consertar, o catálogo está em
@@ -42,18 +46,20 @@ fora do git do projeto.
   evidências do dia e o relatório em `.ronda/dados/relatorios/`), recusa vazou sem achado, grava o registro e faz
   o reteste. As regras de julgar estão em `JUIZ.md`.
 - `token`: as chaves e os logins do cenário, para a pessoa refazer os curls das evidências no terminal.
+- Inspeção: o roteiro está em `INSPECIONAR.md`. Usa `mapa [--area <área>]` (o que cada área expõe, por risco,
+  com os sinais e as classes do catálogo que valem olhar; sem `--area`, todas, o que nenhuma área cobre e as
+  classes do projeto inteiro), `varredura --area <área> | --sem-area | --sem-login` (a listagem em massa, só
+  por GET: saem candidatos, que o `req` prova) e `exclusivo pegar|soltar|ver` (uma inspeção por projeto de
+  cada vez: o cenário é um só).
 - Situação: `situacao [--abrir]` grava e abre `.ronda/dados/situacao.html`, a página para quem não é especialista (estou seguro?, placar por área, achados abertos com o conserto, fechados, evidências); o conserto de cada achado é o que vem depois de "Conserto:" na nota do `achado novo`.
 
-A inspeção completa de um projeto (achar sozinho o que testar) ainda não existe: com o cenário de pé, o Claude
-prova um ponto que a pessoa apontar, com controle e ataque. Precisa do Node 24 ou mais novo. Se o comando falhar
-por versão, diga isso à pessoa.
+Precisa do Node 24 ou mais novo. Se o comando falhar por versão, diga isso à pessoa.
 
 ## O que vem, em ordem
 
-1. Inspeção completa do projeto, por área do perfil, achando sozinho o que testar.
-2. Conserto e prova: o Claude conserta onde o perfil diz (`conserto` e `automacao`) e o Ronda prova que fechou
+1. Conserto e prova: o Claude conserta onde o perfil diz (`conserto` e `automacao`) e o Ronda prova que fechou
    sem quebrar quem tem direito.
-3. Rodada automática com agenda (o nível 4 de automação do perfil).
+2. Rodada automática com agenda (o nível 4 de automação do perfil).
 
 ## Regras que já valem
 
