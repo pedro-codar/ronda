@@ -55,6 +55,9 @@ provas e confere. **Quem decide o conserto é você; o código só confere.** Si
      topo, um comentário de uma linha com o F-NNN e o que fecha. Uma migration por achado, ou uma para os
      achados que o mesmo conserto fecha;
    - Edge Function: o arquivo da função, em `supabase/functions/`;
+   - configuração do Auth (confirmação de e-mail, limites, política de senha): o `supabase/config.toml`. Ela
+     só vale no local depois de reiniciar o Supabase do projeto (`supabase stop` e `supabase start`, e
+     `ronda cenario conferir` depois), e não prova a produção: o resumo diz à pessoa para conferir o painel;
    - app (o segredo que chega ao navegador, por exemplo): o arquivo do app, só quando o conserto pede.
 6. **O que nenhum conserto faz** (o `conserto provar` recusa): apagar tabela ou schema, `truncate`, `delete` sem
    `where`, desligar o RLS, policy com `using (true)` ou `with check (true)`, `grant all` para `anon`. Nem
@@ -112,6 +115,20 @@ Se a pessoa aplicar e pedir a prova, siga a seção 4: a prova vale em qualquer 
    quando é da dona do dado; o desfazer refeito; ou um caminho. Quando o furo era uma escrita, uma delas tem de
    ser uma escrita (o conserto que fecha a escrita para todos não é conserto). No diferencial, na enumeração e
    no limite o controle é do próprio atacante: aí o caminho legítimo é obrigatório.
+
+   Um achado julgado, no rascunho (o `before`, o `after` e os `signals` o `refazer` já escreveu; você preenche
+   `verdict`, `why` e `paths`; não mexa no `before`):
+
+   ```json
+   { "finding": "F-003", "area": "<área>", "target": "<alvo>", "attacker": "<conta>", "proof": "escrita",
+     "before": { "control": "<dia>/012", "attack": "<dia>/011", "undo": "<dia>/013" },
+     "after":  { "control": "<dia>/041", "attack": "<dia>/040", "undo": "<dia>/042" },
+     "paths": [ { "what": "a dona edita o próprio registro pela tela", "evidence": "<dia>/055" } ],
+     "verdict": "fechou",
+     "why": "o PATCH da B voltou [] e a leitura da dona mostra o valor de antes (regras 5 e 9); o desfazer da dona escreveu" }
+   ```
+
+   Um item da regressão julgado: `"verdict": "protegido"` (e `"why"` quando não for protegido).
 4. **`ronda conserto provar`.** Ele confere o rascunho (a mesma requisição antes e depois, cada evidência de
    depois mais nova que o commit, toda prova protegido refeita, as contradições que se veem sem julgar, como o
    canário que ainda volta para o atacante) e o código (a branch não é a base, só migration nova, tudo
