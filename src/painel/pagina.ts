@@ -1,0 +1,309 @@
+// A página da situação: um HTML só, com o CSS dentro, sem script e sem nada da internet (a CSP não deixa
+// carregar nem rodar nada). Fica em .ronda/dados/situacao.html, fora do git do projeto, porque mostra furos
+// abertos. Em cima, a resposta a "estou seguro?"; depois o placar por área, os achados abertos (do mais
+// perigoso ao menos), os aceitos e os fechados. Cada achado leva às evidências pelo caminho do arquivo.
+//
+// Tudo o que vem dos dados passa por `texto()`: tira token e senha (a mesma limpeza das evidências) e escapa o
+// HTML. A página nunca leva corpo de resposta: o painel lê só os nomes dos arquivos de evidência.
+import { pathToFileURL } from 'node:url';
+import { DANGER_LABELS, type Danger } from '../achados.ts';
+import { hasToken, redact } from '../evidencia.ts';
+import { SEM_LOGIN } from '../perfil.ts';
+import { abertosPorPerigo, estaAberto, temDados, type AchadoNoPainel, type AreaNoPainel, type Situacao } from './dados.ts';
+
+/** Escapa para HTML (texto e atributo). */
+export const esc = (s: string): string =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+/** Texto que veio dos dados: sem token nem senha, escapado, e `assim` vira código. */
+const texto = (s: string): string => esc(redact(s)).replace(/`([^`]+)`/g, '<code>$1</code>');
+
+/** Link para um arquivo: relativo à página, cada pedaço do caminho codificado. */
+const href = (caminho: string): string => esc(caminho.split('/').map(encodeURIComponent).join('/'));
+
+/** 2026-12-02 → 02/12/2026; com hora (ISO completo) → 02/12/2026 14:05, na hora local. */
+export function dataBr(iso: string): string {
+  if (!iso) return '';
+  if (iso.length <= 10) {
+    const [y, m, d] = iso.split('-');
+    return `${d}/${m}/${y}`;
+  }
+  const t = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(t.getDate())}/${p(t.getMonth() + 1)}/${t.getFullYear()} ${p(t.getHours())}:${p(t.getMinutes())}`;
+}
+
+const PLURAL_DO_PERIGO: Record<Danger | 'sem', [string, string]> = {
+  critico: ['crítico', 'críticos'],
+  alto: ['alto', 'altos'],
+  medio: ['médio', 'médios'],
+  baixo: ['baixo', 'baixos'],
+  sem: ['sem perigo dito', 'sem perigo dito'],
+};
+const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+
+/** Quem consegue explorar, em palavras. */
+function quemExplora(atacante: string): string {
+  return atacante === SEM_LOGIN ? 'qualquer pessoa, sem login' : `a conta de teste <code>${esc(atacante)}</code>`;
+}
+
+const ESTADO_DO_ACHADO: Record<AchadoNoPainel['status'], string> = {
+  aberto: 'aberto',
+  corrigido: 'corrigido, falta o reteste',
+  fechado: 'fechado',
+  aceito: 'aceito de propósito',
+};
+
+type Tom = 'perigo' | 'atencao' | 'ok' | 'neutro';
+
+/** A frase do topo: "estou seguro?". */
+export function resposta(s: Situacao): { tom: Tom; titulo: string; detalhe: string } {
+  const inspecionadas = s.areas.filter((a) => a.ultimaRodada);
+  const nunca = s.areas.filter((a) => !a.ultimaRodada && !a.foraDoPerfil);
+  const porPerigo = abertosPorPerigo(s);
+  const abertos = porPerigo.reduce((n, x) => n + x.n, 0);
+  const faltaReteste = s.achados.filter((a) => a.status === 'corrigido').length;
+  const nuncaTxt = nunca.length ? ` ${plural(nunca.length, 'área ainda não foi inspecionada', 'áreas ainda não foram inspecionadas')}.` : '';
+
+  if (abertos > 0) {
+    const partes = porPerigo.map((x) => `${x.n} ${PLURAL_DO_PERIGO[x.perigo][x.n === 1 ? 0 : 1]}`);
+    const lista = partes.length > 1 ? `${partes.slice(0, -1).join(', ')} e ${partes.at(-1)}` : partes[0]!;
+    const grave = porPerigo.some((x) => x.perigo === 'critico' || x.perigo === 'alto');
+    return {
+      tom: grave ? 'perigo' : 'atencao',
+      titulo: `Não. ${abertos === 1 ? 'Há 1 furo aberto' : `Há ${abertos} furos abertos`}: ${lista}.`,
+      detalhe: `${faltaReteste ? `${plural(faltaReteste, 'já foi corrigido e espera', 'já foram corrigidos e esperam')} o reteste. ` : ''}Comece pelo de cima: cada um traz o conserto proposto.${nuncaTxt}`,
+    };
+  }
+  if (!inspecionadas.length) {
+    if (s.perfil.estado !== 'ok') {
+      return { tom: 'neutro', titulo: 'Ainda não dá para dizer.', detalhe: 'O Ronda ainda não conhece este projeto: falta o perfil. Peça ao Claude "/ronda iniciar".' };
+    }
+    return { tom: 'neutro', titulo: 'Ainda não dá para dizer.', detalhe: 'Nenhuma área foi inspecionada ainda. Peça ao Claude para inspecionar uma área com o Ronda.' };
+  }
+  if (nunca.length) {
+    return {
+      tom: 'atencao',
+      titulo: `Nenhum furo aberto ${inspecionadas.length === 1 ? 'na área inspecionada' : `nas ${inspecionadas.length} áreas inspecionadas`}.`,
+      detalhe: `Mas não dá para dizer do resto:${nuncaTxt}`,
+    };
+  }
+  const ultima = inspecionadas.map((a) => a.ultimaRodada!.data).sort().at(-1)!;
+  return {
+    tom: 'ok',
+    titulo: 'Sim, até onde o Ronda olhou.',
+    detalhe: `Nenhum furo aberto ${inspecionadas.length === 1 ? 'na área' : `nas ${inspecionadas.length} áreas`}. A última inspeção foi em ${dataBr(ultima)}; o que mudou no código depois dela ainda não foi olhado.`,
+  };
+}
+
+function avisos(s: Situacao): string {
+  const out: string[] = [];
+  if (s.perfil.estado === 'falta') {
+    out.push('<div class="aviso"><b>Falta o perfil do projeto.</b> Sem ele o Ronda não sabe quais são as áreas do sistema. Peça ao Claude "/ronda iniciar": ele monta o perfil e as contas de teste.</div>');
+  } else if (s.perfil.estado === 'invalido') {
+    out.push(
+      `<div class="aviso"><b>O perfil do projeto tem problemas.</b> O placar abaixo mostra só as áreas que aparecem nos dados. Para ver o que corrigir: <code>perfil conferir</code>.<ul class="pequeno">${s.perfil.problemas
+        .slice(0, 8)
+        .map((p) => `<li>${texto(p)}</li>`)
+        .join('')}</ul></div>`,
+    );
+  }
+  if (!temDados(s) && s.perfil.estado === 'ok') {
+    out.push('<div class="aviso"><b>Ainda não há inspeção.</b> Quando o Claude inspecionar uma área com o Ronda, os achados e as rodadas aparecem aqui.</div>');
+  }
+  return out.join('\n  ');
+}
+
+/** O lugar da caixa de pendências (o que espera uma decisão de quem cuida do projeto). Chega na etapa 5. */
+function caixaDePendencias(): string {
+  return '<section id="pendencias" class="pendencias" aria-label="Pendências"></section>';
+}
+
+function linhaDaArea(a: AreaNoPainel): string {
+  const situacao = a.abertos
+    ? `<span class="chip vermelho">${plural(a.abertos, 'aberto', 'abertos')}</span>`
+    : a.ultimaRodada
+      ? '<span class="chip verde">nada aberto</span>'
+      : '<span class="chip cinza">nunca inspecionada</span>';
+  const ultima = a.ultimaRodada
+    ? `${esc(dataBr(a.ultimaRodada.data))}${a.ultimaRodada.caminhoDoRelatorio ? ` · <a href="${href(a.ultimaRodada.caminhoDoRelatorio)}">relatório</a>` : ''}`
+    : '<span class="destaque">nunca</span>';
+  const classe = a.abertos ? 'vermelha' : a.ultimaRodada ? '' : 'nunca';
+  return `<tr class="${classe}">
+      <td><b>${esc(a.nome)}</b>${a.foraDoPerfil ? ' <span class="pequeno">(fora do perfil)</span>' : ''}${a.descricao ? `<div class="pequeno">${texto(a.descricao)}</div>` : ''}</td>
+      <td>${situacao}</td>
+      <td class="num">${a.abertos}</td>
+      <td class="num">${a.fechados}</td>
+      <td class="num">${a.aceitos}</td>
+      <td>${ultima}</td>
+    </tr>`;
+}
+
+function placar(s: Situacao): string {
+  if (!s.areas.length) return '';
+  return `<h2>Placar por área</h2>
+  <div class="tabela"><table>
+    <thead><tr><th>Área</th><th>Situação</th><th class="num">Abertos</th><th class="num">Fechados</th><th class="num">Aceitos</th><th>Última inspeção</th></tr></thead>
+    <tbody>
+    ${s.areas.map(linhaDaArea).join('\n    ')}
+    </tbody>
+  </table></div>`;
+}
+
+function linkDaClasse(a: AchadoNoPainel): string {
+  const c = a.classe;
+  if (!c) return '<span class="pequeno">classe ainda não registrada numa rodada</span>';
+  if (c.fora !== undefined) return `fora do catálogo${c.fora ? `: ${texto(c.fora)}` : ''}`;
+  const nome = texto(c.titulo ?? c.id);
+  return c.arquivo ? `<a href="${esc(pathToFileURL(c.arquivo).href)}">${nome}</a>` : nome;
+}
+
+function evidencias(a: AchadoNoPainel): string {
+  const itens = a.evidencias.map((e) =>
+    e.caminho
+      ? `<a href="${href(e.caminho)}"><code>${esc(e.id)}</code></a> <span class="pequeno">${esc(e.papel)}</span>`
+      : `<code>${esc(e.id)}</code> <span class="pequeno">${esc(e.papel)}, o arquivo não está mais na pasta</span>`,
+  );
+  const pasta = a.pasta ? `<a href="${href(a.pasta)}/">a pasta das evidências da área</a>` : '';
+  if (!itens.length && !pasta) return '<span class="pequeno">nenhuma evidência gravada</span>';
+  return [...itens, pasta].filter(Boolean).join(' · ');
+}
+
+function cartaoDoAchado(a: AchadoNoPainel): string {
+  const perigo = a.perigo ? `<span class="chip p-${a.perigo}">perigo ${esc(DANGER_LABELS[a.perigo])}</span>` : '<span class="chip cinza">perigo não dito</span>';
+  const estado = a.status === 'aberto' ? '' : ` <span class="chip ${a.status === 'fechado' ? 'verde' : a.status === 'corrigido' ? 'amarelo' : 'cinza'}">${esc(ESTADO_DO_ACHADO[a.status])}</span>`;
+  const conserto = a.conserto
+    ? `<div class="conserto"><b>Conserto proposto:</b> ${texto(a.conserto.texto)}${a.conserto.deOnde === 'classe' ? ' <span class="pequeno">(o padrão da classe; o passo a passo está na página dela)</span>' : ''}</div>`
+    : '<div class="conserto pequeno">O conserto está na página da classe, em "Como consertar".</div>';
+  return `<li class="achado${a.perigo ? ` borda-${a.perigo}` : ''}">
+      <div class="topo"><b class="id">${esc(a.id)}</b> ${perigo}${estado} <span class="pequeno">área <b>${esc(a.area)}</b> · desde ${esc(dataBr(a.desde))}</span></div>
+      <div class="oque">${a.oQueE ? texto(a.oQueE) : `<code>${esc(a.alvo)}</code>`}</div>
+      <div class="pequeno">Onde: <code>${esc(a.alvo)}</code> · quem consegue: ${quemExplora(a.atacante)} · classe: ${linkDaClasse(a)}</div>
+      ${conserto}
+      <div class="pequeno">Evidências: ${evidencias(a)}</div>
+    </li>`;
+}
+
+function itemFechado(a: AchadoNoPainel): string {
+  return `<li><b class="id">${esc(a.id)}</b> ${a.oQueE ? texto(a.oQueE) : `<code>${esc(a.alvo)}</code>`}
+      <div class="pequeno">área <b>${esc(a.area)}</b> · <code>${esc(a.alvo)}</code> · ${a.status === 'fechado' ? `fechado pelo reteste em ${esc(dataBr(a.desde))}` : `aceito em ${esc(dataBr(a.desde))}${a.motivo ? `: ${texto(a.motivo)}` : ''}`} · ${evidencias(a)}</div>
+    </li>`;
+}
+
+const CSS = `
+  :root {
+    --fundo: #f6f7f9; --cartao: #ffffff; --texto: #1b1f24; --apagado: #5b6470; --borda: #dfe3e8; --link: #2f5bd3;
+    --cinza-f: #eceef1; --cinza-t: #4a525c; --verde-f: #e2f4e8; --verde-t: #1d6b3a; --vermelho-f: #fde6e4; --vermelho-t: #a3261b;
+    --amarelo-f: #fdf1d8; --amarelo-t: #8a5a00; --aviso-borda: #e9c46a; --codigo: #f0f2f5;
+    --critico: #d03b3b; --alto: #ec835a; --medio: #fab219; --baixo: #8b95a1;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fundo: #111418; --cartao: #1a1e24; --texto: #e6e9ed; --apagado: #9aa3ae; --borda: #2c323a; --link: #7b9cf0;
+      --cinza-f: #2a3038; --cinza-t: #b8c0ca; --verde-f: #16321f; --verde-t: #7fd39b; --vermelho-f: #3d1a17; --vermelho-t: #f2958b;
+      --amarelo-f: #3a2c10; --amarelo-t: #f0c766; --aviso-borda: #7a5a1a; --codigo: #232830;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fundo); color: var(--texto); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 32px 0 10px; }
+  a { color: var(--link); }
+  code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 13px; background: var(--codigo); border-radius: 4px; padding: 0 4px; overflow-wrap: anywhere; }
+  .pequeno, .meta { color: var(--apagado); font-size: 13px; }
+  .meta { margin: 0 0 16px; }
+  .pendencias:empty { display: none; }
+  .resposta { border-radius: 12px; padding: 16px 20px; margin: 8px 0 12px; border: 1px solid var(--borda); background: var(--cartao); }
+  .resposta .titulo { font-size: 22px; font-weight: 700; line-height: 1.3; }
+  .resposta p { margin: 6px 0 0; }
+  .resposta.perigo { background: var(--vermelho-f); border-color: transparent; } .resposta.perigo .titulo { color: var(--vermelho-t); }
+  .resposta.atencao { background: var(--amarelo-f); border-color: transparent; } .resposta.atencao .titulo { color: var(--amarelo-t); }
+  .resposta.ok { background: var(--verde-f); border-color: transparent; } .resposta.ok .titulo { color: var(--verde-t); }
+  .numeros { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 12px 0; }
+  .numero { background: var(--cartao); border: 1px solid var(--borda); border-radius: 10px; padding: 10px 14px; }
+  .numero b { display: block; font-size: 24px; line-height: 1.2; }
+  .numero span { color: var(--apagado); font-size: 13px; }
+  .numero.n-critico { box-shadow: inset 4px 0 0 var(--critico); } .numero.n-alto { box-shadow: inset 4px 0 0 var(--alto); }
+  .numero.n-medio { box-shadow: inset 4px 0 0 var(--medio); } .numero.n-baixo { box-shadow: inset 4px 0 0 var(--baixo); }
+  .numero.n-critico b { color: var(--vermelho-t); }
+  .aviso { background: var(--amarelo-f); border: 1px solid var(--aviso-borda); border-radius: 10px; padding: 10px 14px; margin: 10px 0; }
+  .aviso ul { margin: 6px 0 0; padding-left: 20px; }
+  .chip { display: inline-block; white-space: nowrap; border-radius: 999px; padding: 1px 10px; font-size: 12px; font-weight: 600; }
+  .chip.cinza { background: var(--cinza-f); color: var(--cinza-t); } .chip.verde { background: var(--verde-f); color: var(--verde-t); }
+  .chip.vermelho { background: var(--vermelho-f); color: var(--vermelho-t); } .chip.amarelo { background: var(--amarelo-f); color: var(--amarelo-t); }
+  .p-critico { background: var(--critico); color: #fff; } .p-alto { background: var(--alto); color: #1b1f24; }
+  .p-medio { background: var(--medio); color: #1b1f24; } .p-baixo { background: var(--cinza-f); color: var(--cinza-t); }
+  .tabela { overflow-x: auto; background: var(--cartao); border: 1px solid var(--borda); border-radius: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th { text-align: left; color: var(--apagado); font-weight: 600; font-size: 13px; padding: 8px 12px; }
+  td { padding: 8px 12px; border-top: 1px solid var(--borda); vertical-align: top; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.vermelha td:first-child { box-shadow: inset 4px 0 0 var(--vermelho-t); }
+  tr.nunca td:first-child { box-shadow: inset 4px 0 0 var(--amarelo-t); }
+  tr.nunca { background: var(--amarelo-f); }
+  .destaque { color: var(--amarelo-t); font-weight: 700; }
+  ul.achados, ul.lista { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+  .achado { background: var(--cartao); border: 1px solid var(--borda); border-radius: 10px; padding: 12px 16px; display: grid; gap: 4px; }
+  .achado.borda-critico { box-shadow: inset 4px 0 0 var(--critico); } .achado.borda-alto { box-shadow: inset 4px 0 0 var(--alto); }
+  .achado.borda-medio { box-shadow: inset 4px 0 0 var(--medio); } .achado.borda-baixo { box-shadow: inset 4px 0 0 var(--baixo); }
+  .achado .topo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .achado .oque { font-size: 15px; overflow-wrap: anywhere; }
+  .conserto { background: var(--fundo); border-radius: 8px; padding: 6px 10px; font-size: 14px; overflow-wrap: anywhere; }
+  .id { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+  ul.lista > li { background: var(--cartao); border: 1px solid var(--borda); border-radius: 10px; padding: 8px 14px; overflow-wrap: anywhere; }
+  footer { margin-top: 40px; }
+`;
+
+/** A página inteira. Recusa gerar se, depois da limpeza, ainda sobrar um token no texto. */
+export function paginaDaSituacao(s: Situacao, versao = ''): string {
+  const r = resposta(s);
+  const porPerigo = abertosPorPerigo(s);
+  const abertos = s.achados.filter(estaAberto);
+  const aceitos = s.achados.filter((a) => a.status === 'aceito');
+  const fechados = s.achados.filter((a) => a.status === 'fechado').sort((a, b) => b.desde.localeCompare(a.desde));
+  const nunca = s.areas.filter((a) => !a.ultimaRodada && !a.foraDoPerfil).length;
+  const numero = (n: number, rotulo: string, classe = '') => `<div class="numero${classe ? ` ${classe}` : ''}"><b>${n}</b><span>${esc(rotulo)}</span></div>`;
+  const numeros = temDados(s) || s.areas.length
+    ? `<div class="numeros">
+    ${['critico', 'alto', 'medio', 'baixo']
+      .map((p) => numero(porPerigo.find((x) => x.perigo === p)?.n ?? 0, `abertos, perigo ${DANGER_LABELS[p as Danger]}`, `n-${p}`))
+      .join('\n    ')}
+    ${numero(fechados.length, 'fechados')}
+    ${s.areas.length ? numero(nunca, nunca === 1 ? 'área nunca inspecionada' : 'áreas nunca inspecionadas') : ''}
+  </div>`
+    : '';
+  const nomeDoProjeto = s.projeto.split(/[\\/]/).filter(Boolean).at(-1) ?? s.projeto;
+
+  const html = `<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'none'">
+<title>Ronda: situação de ${esc(nomeDoProjeto)}</title>
+<style>${CSS}</style>
+</head>
+<body>
+<main>
+  <h1>Segurança de ${esc(nomeDoProjeto)}</h1>
+  <p class="meta">Gerado em ${esc(dataBr(s.geradoEm.toISOString()))}${s.perfil.estado === 'ok' ? ` · ${plural(s.areas.filter((a) => !a.foraDoPerfil).length, 'área', 'áreas')} no perfil` : ''} · ${plural(s.rodadas, 'inspeção registrada', 'inspeções registradas')} · página local, não se publica (mostra furos abertos).</p>
+  ${caixaDePendencias()}
+  <div class="resposta ${r.tom}"><div class="titulo">${esc(r.titulo)}</div><p>${esc(r.detalhe)}</p></div>
+  ${numeros}
+  ${avisos(s)}
+  ${placar(s)}
+  ${abertos.length ? `<h2>Furos abertos (${abertos.length}), do mais perigoso ao menos</h2>\n  <ul class="achados">${abertos.map(cartaoDoAchado).join('')}</ul>` : ''}
+  ${aceitos.length ? `<h2>Aceitos de propósito (${aceitos.length})</h2>\n  <p class="pequeno">Continuam abertos, por decisão de quem cuida do projeto, com o motivo.</p>\n  <ul class="lista">${aceitos.map(itemFechado).join('')}</ul>` : ''}
+  ${fechados.length ? `<h2>Já fechados (${fechados.length})</h2>\n  <p class="pequeno">O mesmo ataque foi repetido depois do conserto e agora é recusado.</p>\n  <ul class="lista">${fechados.map(itemFechado).join('')}</ul>` : ''}
+  <footer class="pequeno">
+    <p><b>Como ler.</b> Um <b>achado</b> é um furo que o Ronda provou no ambiente local: quem tem direito ao dado conseguiu (o controle) e quem não tem também conseguiu (o ataque). Cada um guarda as duas requisições como evidência, sem senha nem token. <b>Fechado</b> é quando o mesmo ataque, refeito depois do conserto, é recusado.</p>
+    <p>Para atualizar esta página: <code>situacao --abrir</code>.${versao ? ` ${esc(versao)}.` : ''}</p>
+  </footer>
+</main>
+</body>
+</html>
+`;
+  if (hasToken(html)) throw new Error('a página da situação ainda tinha um token depois da limpeza; não foi gravada.');
+  return html;
+}

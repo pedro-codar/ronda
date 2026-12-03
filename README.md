@@ -73,6 +73,7 @@ do git do projeto.
 | `req --area <área> --como <conta\|sem-login> <MÉTODO> <caminho>` | manda à API local e grava a evidência numerada do dia: pedido, resposta, curl, as linhas de antes de cada PATCH/PUT/DELETE, nenhum token. Aceita `--body`, `--body-arquivo`, `--header`, `--rotulo`, `--sessao-nova`, `--repetir N [--paralelo]` e as marcas do cenário (`{{empresa_a}}`) |
 | `achado novo\|muda\|ver` | o registro dos achados F-NNN, com trava entre processos |
 | `fechar --area <área> [--dia]` | confere a forma da rodada e do relatório, recusa vazou sem achado, grava o registro e faz o reteste |
+| `situacao [--abrir]` | a página local da situação em `.ronda/dados/situacao.html` (sem rede): estou seguro?, o placar por área do perfil, os achados abertos por perigo com o conserto proposto, os fechados e o caminho até as evidências |
 | `token` | `ANON_KEY` e `TOKEN_<CONTA>` prontos para `eval`, para refazer os curls das evidências |
 | `versao`, `ajuda` | |
 

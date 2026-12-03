@@ -200,6 +200,8 @@ novo. Passou: grava o registro e faz o reteste dos achados.
 
 - Desfaça o que escreveu e confira. O cenário fica de pé para o reteste; quem quiser tirá-lo roda
   `ronda cenario apagar`.
+- `ronda situacao` grava a página da situação (o placar por área, os achados com o conserto) para a pessoa
+  abrir; o conserto de cada achado é o que vem depois de "Conserto:" na nota do `achado novo`.
 - `ronda exclusivo soltar`.
 
 ## O que nunca fazer

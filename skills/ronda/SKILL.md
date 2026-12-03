@@ -51,6 +51,7 @@ fora do git do projeto.
   classes do projeto inteiro), `varredura --area <área> | --sem-area | --sem-login` (a listagem em massa, só
   por GET: saem candidatos, que o `req` prova) e `exclusivo pegar|soltar|ver` (uma inspeção por projeto de
   cada vez: o cenário é um só).
+- Situação: `situacao [--abrir]` grava e abre `.ronda/dados/situacao.html`, a página para quem não é especialista (estou seguro?, placar por área, achados abertos com o conserto, fechados, evidências); o conserto de cada achado é o que vem depois de "Conserto:" na nota do `achado novo`.
 
 Precisa do Node 24 ou mais novo. Se o comando falhar por versão, diga isso à pessoa.
 
