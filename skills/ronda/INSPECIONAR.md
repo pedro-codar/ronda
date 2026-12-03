@@ -27,6 +27,10 @@ código do commit publicado num 2º Supabase local). Antes, siga o `LABORATORIO.
    apareceram fora do catálogo. As classes do projeto valem como as do Ronda: escolha, prove e cubra todas. Para
    provar uma classe, leia-a com `ronda catalogo ver <classe>`: a página e o que este projeto já aprendeu dela
    (um anexo com as armadilhas e os jeitos de achar daqui), que vale tanto quanto a página.
+   Proposta de classe que a pessoa já **respondeu** (`[respondida]` na lista) é desta rodada fechar: aprovada,
+   a classe já está no catálogo do projeto; use-a e, depois do `fechar`, `ronda pendencia resolver P-NNN --nota
+   "<onde foi usada>"`. Recusada: resolva, sem mais nada. "Ajustar": reescreva a página como a resposta pede e
+   proponha de novo com `catalogo propor ... --substitui P-NNN` (isso já resolve a antiga).
 5. **O projeto.** Leia `.ronda/PERFIL.md` (o que o sistema é, os papéis e as regras da casa), o `perfil.json`
    (a empresa, os papéis e as áreas) e o `.ronda/cenario.json` (as contas e as marcas).
 
