@@ -7,8 +7,11 @@
 //   - quem mandou cada evidência é quem a prova diz (o controle de leitura é da dona do dado, o ataque é do
 //     atacante declarado);
 //   - inconclusivo e não testado têm o motivo;
-//   - a classe existe no catálogo (quando há catálogo), e toda classe do catálogo aparece (em results ou em
-//     coverage); o que não cabe em nenhuma usa "class": "fora-do-catalogo", com "kind" e "why";
+//   - a classe existe no catálogo (o do Ronda ou o do projeto, quando há catálogo), e toda classe dos dois
+//     aparece (em results ou em coverage); o que não cabe em nenhuma usa "class": "fora-do-catalogo", com "kind"
+//     e "why". A classe do projeto aprovada depois que a rodada começou ainda não é cobrada;
+//   - quando a rodada usou uma classe do projeto ou ensinou algo ao catálogo do projeto, o relatório diz
+//     "catálogo do projeto" e cita cada classe que aprendeu;
 //   - o relatório existe, tem as seções fixas na ordem, e cita as evidências de cada vazou.
 //
 // Exemplo:
@@ -82,8 +85,12 @@ export interface Round {
 }
 
 export interface RoundContext {
-  /** As classes do catálogo. Vazia: o catálogo ainda não existe, e qualquer id kebab-case vale. */
+  /** As classes do catálogo (as duas camadas). Vazia: o catálogo ainda não existe, e qualquer id kebab-case vale. */
   classIds: readonly string[];
+  /** As classes do catálogo do projeto, com quando foram aprovadas (a aprovada depois do começo da rodada não é cobrada). */
+  projectClasses?: ReadonlyArray<{ id: string; approved?: string }>;
+  /** O que esta rodada ensinou ao catálogo do projeto (os aprendizados do dia e da área). */
+  learned?: ReadonlyArray<{ classe: string; texto: string }>;
   /** As contas do cenário (apelidos) e a dona dos dados por padrão. */
   contas: readonly string[];
   vitima: string;
@@ -111,6 +118,35 @@ export function reportProblems(report: string): string[] {
     problems.push(`"O que não foi testado e por quê" precisa da linha "${OUTSIDE_REPORT_LINE}": o que foi procurado além das classes e o que apareceu.`);
   }
   return problems;
+}
+
+/**
+ * O canal (o Realtime, pelo comando `canal`): a dona e o atacante ouvem JUNTOS, na mesma janela, a mesma provocação.
+ * Sem a dona recebendo o próprio evento não há veredito (regra 1): "o atacante não recebeu nada" sozinho não prova.
+ */
+export function problemasDoCanal(where: string, r: RoundResult, ev: Partial<Record<'control' | 'attack' | 'undo', Evidence>>): string[] {
+  const out: string[] = [];
+  const c = ev.control?.realtime;
+  const a = ev.attack?.realtime;
+  if (!c && !a) return out;
+  if (c && (c.entrou !== 'ok' || c.entregas === 0)) {
+    out.push(`${where}: no canal, o controle (${r.control}) ${c.entrou !== 'ok' ? `não entrou no canal (${c.entrou})` : 'não recebeu nada'}: sem a dona recebendo o próprio evento não há ${r.verdict} (regra 1); o veredito é inconclusivo.`);
+  }
+  if (r.proof === 'leitura') {
+    if (!c || !a) out.push(`${where}: na leitura pelo canal, o controle e o ataque são as duas contas ouvindo juntas (o mesmo "canal" com --como da dona e do atacante); um deles não é do canal.`);
+    else if (c.grupo !== a.grupo) out.push(`${where}: no canal, o controle (${r.control}) e o ataque (${r.attack}) têm de ser da mesma janela (o mesmo "canal", com as duas contas em --como).`);
+    if (a && r.verdict === 'vazou' && a.entregas === 0) out.push(`${where}: "vazou", mas o ataque (${r.attack}) não recebeu nada no canal.`);
+  } else if (r.proof === 'escrita') {
+    if (a) {
+      if (!a.presenca) out.push(`${where}: na escrita pelo canal, o ataque do canal é o atacante entrando na sala da dona (--provocar-como <atacante> --presenca); o envio de recado é pelo req (POST /realtime/v1/api/broadcast).`);
+      if (!c || c.grupo !== a.grupo) out.push(`${where}: na escrita pela presença, o controle é a dona ouvindo na mesma janela (o mesmo "canal").`);
+    } else if (c && c.provocacao !== r.attack) {
+      out.push(`${where}: na escrita pelo canal, o controle (${r.control}) é a dona ouvindo o canal que o ataque (${r.attack}) provocou (o "canal" com --provocar-como <atacante>).`);
+    }
+  } else {
+    out.push(`${where}: a evidência do canal vale nas provas de leitura (a dona e o atacante ouvindo) e de escrita (o atacante falando no canal da dona).`);
+  }
+  return out;
 }
 
 /** Confere uma rodada. Devolve a rodada lida e a lista do que está errado (vazia = pode fechar). */
@@ -181,7 +217,9 @@ export function checkRound(source: string, ctx: RoundContext): { round?: Round; 
         p(`${where}: na prova de escrita o controle (${r.control}) é a leitura depois, pela dona do dado (${owner}) ou pelo atacante; foi mandado como ${ev.control.como}.`);
       }
       if (ev.attack && !ev.attack.writes) p(`${where}: na prova de escrita o ataque (${r.attack}) precisa ser uma escrita.`);
-      if (r.verdict === 'vazou') {
+      // O recado e a presença no canal não ficam guardados como linha: não há o que desfazer.
+      const semDesfazer = ev.attack && (ev.attack.realtime !== undefined || /^\/realtime\/v1\/api\/broadcast(?:[?#]|$)/.test(ev.attack.request.pathSent));
+      if (r.verdict === 'vazou' && !semDesfazer) {
         if (r.undo === undefined) p(`${where}: escrita que vazou precisa da evidência do desfazer em "undo".`);
         else if (ev.undo && !ev.undo.writes) p(`${where}: o desfazer (${r.undo}) precisa ser uma escrita.`);
       }
@@ -196,6 +234,7 @@ export function checkRound(source: string, ctx: RoundContext): { round?: Round; 
       }
     }
     if (r.proof === 'limite' && ev.attack && !ev.attack.repeat) p(`${where}: a prova de limite precisa de um ataque com --repetir.`);
+    problems.push(...problemasDoCanal(where, r, ev));
   });
 
   const coverage = raw.coverage as Round['coverage'];
@@ -213,7 +252,19 @@ export function checkRound(source: string, ctx: RoundContext): { round?: Round; 
   });
 
   const seen = new Set([...results.map((r) => r?.class), ...coverage.map((c) => c?.class)]);
-  const missing = ctx.classIds.filter((id) => !seen.has(id));
+  // O começo da rodada: a primeira evidência que ela cita. A classe do projeto aprovada depois disso vale a partir
+  // da próxima rodada.
+  const dates = results
+    .flatMap((r) => [r?.control, r?.attack, r?.undo])
+    .map((id) => (typeof id === 'string' ? ctx.evidence(id)?.date : undefined))
+    .filter((d): d is string => typeof d === 'string')
+    .sort();
+  const start = dates[0];
+  const lateClass = (id: string) => {
+    const approved = ctx.projectClasses?.find((c) => c.id === id)?.approved;
+    return Boolean(approved && start && approved > start);
+  };
+  const missing = ctx.classIds.filter((id) => !seen.has(id) && !lateClass(id));
   if (missing.length) p(`faltam classes do catálogo (toda classe aparece em results ou em coverage): ${missing.join(', ')}.`);
   if (!coverage.some((c) => c?.class === OUTSIDE_CATALOG)) {
     p(`falta em "coverage" a entrada {"class": "${OUTSIDE_CATALOG}", "status": "testada" ou "fora do recorte", "why": "o que foi procurado e o que apareceu"}.`);
@@ -229,6 +280,17 @@ export function checkRound(source: string, ctx: RoundContext): { round?: Round; 
     p(`o relatório "${raw.report}" não existe em .ronda/dados/relatorios/.`);
   } else {
     problems.push(...reportProblems(report));
+    const projectIds = new Set((ctx.projectClasses ?? []).map((c) => c.id));
+    const usedProject = results.some((r) => projectIds.has(r?.class));
+    const learned = ctx.learned ?? [];
+    if ((usedProject || learned.length) && !/catálogo do projeto/i.test(report)) {
+      p(
+        `o relatório precisa dizer "catálogo do projeto": ${usedProject ? 'a rodada usou classe do catálogo do projeto (diga a camada de cada vazou)' : ''}${usedProject && learned.length ? ' e ' : ''}${learned.length ? 'a rodada ensinou algo ao catálogo do projeto (diga o quê)' : ''}.`,
+      );
+    }
+    for (const classe of [...new Set(learned.map((l) => l.classe))]) {
+      if (!report.includes(classe)) p(`o relatório não cita o aprendizado desta rodada na classe ${classe} (o que a rodada ensinou aparece no relatório).`);
+    }
     for (const r of results.filter((x) => x?.verdict === 'vazou')) {
       for (const id of [r.control, r.attack].filter((x): x is string => typeof x === 'string')) {
         if (!report.includes(id)) p(`o relatório não cita a evidência ${id} do vazou em ${r.target} (quem lê refaz a prova por ela).`);

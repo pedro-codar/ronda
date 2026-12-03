@@ -40,7 +40,7 @@ export interface AchadoNoPainel {
   oQueE: string;
   /** O conserto proposto para este achado (o que vem depois de "Conserto:" na nota), ou o padrão da classe. */
   conserto?: { texto: string; deOnde: 'achado' | 'classe' };
-  classe?: { id: string; titulo?: string; arquivo?: string; fora?: string };
+  classe?: { id: string; titulo?: string; arquivo?: string; fora?: string; camada?: 'ronda' | 'projeto' };
   /** Desde quando está no estado de agora. */
   desde: string;
   /** Aceito: o motivo. */
@@ -176,7 +176,8 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
   if (comClasse?.class === OUTSIDE_CATALOG) classe = { id: OUTSIDE_CATALOG, fora: comClasse.kind ?? '' };
   else if (comClasse) {
     const ficha = catalogo.get(comClasse.class);
-    classe = { id: comClasse.class, ...(ficha ? { titulo: ficha.titulo, arquivo: ficha.arquivo } : {}) };
+    const camada = comClasse.layer === 'projeto' ? 'projeto' : ficha?.camada;
+    classe = { id: comClasse.class, ...(ficha ? { titulo: ficha.titulo, arquivo: ficha.arquivo } : {}), ...(camada ? { camada } : {}) };
   }
   const daClasse = classe && !classe.fora ? consertoDaClasse(catalogo.get(classe.id)) : undefined;
 

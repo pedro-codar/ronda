@@ -103,6 +103,8 @@ Se a pessoa aplicar e pedir a prova, siga a seção 4: a prova vale em qualquer 
    mesma requisição, o controle, o ataque e o desfazer de cada achado, e toda prova `protegido` que já existia
    (de todas as áreas: a regressão). Escreve o rascunho `.ronda/dados/consertos/<AAAA-MM-DD>/_conserto.json`
    e imprime, de cada par, o que mudou (o status, o canário que sumiu ou apareceu, a resposta igual à de antes).
+   A prova do Realtime (`canal`) se refaz inteira, numa janela só: as mesmas contas ouvindo e a mesma
+   provocação; o controle e o ataque refeitos saem do mesmo canal.
    - **ATENÇÃO** (um ataque refeito que escreveu): se a escrita passou, desfaça pelo `req` como quem tem direito
      e leia de novo para conferir.
    - **À MÃO** (o que o motor não refaz sozinho, como o lote numa Edge que sai da máquina): refaça pelo `req`,

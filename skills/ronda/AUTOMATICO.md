@@ -67,7 +67,15 @@ ronda agenda gatilho
 - "aceito", "é de propósito": `ronda achado muda F-NNN --estado aceito --motivo "<a resposta>" --nota "decisão da pessoa (P-NNN)"`;
 - uma dúvida respondida ("o membro pode, sim"): é a regra da casa; acrescente-a ao `.ronda/PERFIL.md` e use-a no
   julgamento desta rodada;
+- uma proposta de classe aprovada: a resposta já a gravou em `.ronda/catalogo/`; inspecione com ela as áreas
+  desta rodada (ela entra em `results` ou `coverage`) e resolva dizendo onde foi usada. Recusada: resolva, sem
+  mais nada. "Ajustar": reescreva a página como a resposta pede e proponha de novo com `catalogo propor ...
+  --substitui P-NNN` (isso já resolve a antiga);
 - a agenda confirmada: registre como em A.2;
+- o lote para um alvo que fala com fora ("Aprovar hoje um lote do req para <alvo>...?") com o sim: grave a
+  aprovação com o que a pessoa respondeu, `ronda aprovar lote <alvo> --vezes <N do detalhe> --por "resposta da
+  P-NNN"` (ele resolve a pendência), e refaça a prova com o lote; com o não, resolva dizendo que a prova fica
+  sem o lote;
 - uma revisão ("revisei, pode abrir a PR"): siga o que ela diz, sem mesclar.
 
 E então `ronda pendencia resolver P-NNN --nota "<o que você fez>"`. Resposta que você não entende, ou que pede
@@ -98,6 +106,9 @@ também), mas só para as **áreas que o gatilho listou**, cada uma com a sua ro
 - os "outros arquivos" (fora das áreas): procure neles segredo que chega ao navegador (a chave de serviço, uma
   chave de API); achou, prove pela rodada `projeto-inteiro`. Não inspecione o resto por causa deles;
 - na primeira rodada, o gatilho lista todas as áreas e o projeto inteiro: é a inspeção completa.
+
+O que a rodada ensinou vai para o catálogo do projeto como no INSPECIONAR (1.8 e 1.10): o aprendizado entra
+direto; a classe nova vai para a caixa pelo `catalogo propor` e **nunca** é gravada sem a aprovação da pessoa.
 
 Cada **dúvida** do relatório (o `doubts` do `_rodada.json`, o que nenhuma fonte do projeto decide) vira
 pendência: `ronda pendencia nova --tipo duvida --titulo "<a pergunta>" --area <área> --detalhe "<como conferir>" --padrao "<o que a rodada considera até a resposta>"`.
@@ -161,4 +172,5 @@ ver a caixa: `ronda pendencia lista` (ou o painel, `ronda situacao --abrir`).
 - Registrar a agenda no sistema sem o sim da pessoa; agenda na nuvem.
 - Gravar token ou chave em arquivo, ou qualquer coisa do Ronda fora de `.ronda/dados/`.
 - Editar `pendencias.json`, `achados.json` ou os arquivos de `.ronda/dados/agenda/` à mão: só pelos comandos.
+- Responder uma pendência pela pessoa, ou gravar uma classe em `.ronda/catalogo/` sem a aprovação dela.
 - Pular o gatilho, ou seguir depois da saída 9.

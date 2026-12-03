@@ -46,6 +46,11 @@ export interface CloseInput {
    * achado aberto que o reteste recusa não fecha (o conserto ainda não entrou). undefined: não dá para saber.
    */
   headInBase?: boolean;
+  /** O catálogo do projeto: as classes (com quando foram aprovadas) e o que cada rodada (dia e área) ensinou. */
+  projectCatalog?: {
+    classes: ReadonlyArray<{ id: string; approved?: string }>;
+    learned: (day: string, area: string) => Array<{ classe: string; texto: string }>;
+  };
 }
 
 export type CloseResult = { ok: false; problems: string[] } | { ok: true; round: Round; record: RecordedInspection };
@@ -84,8 +89,11 @@ export function closeRound(input: CloseInput): CloseResult {
       ],
     };
   }
+  // O que a inspeção do dia ensinou ao catálogo é cobrado no relatório da inspeção, não no do reteste.
+  const learned = input.retest ? [] : (input.projectCatalog?.learned(input.day, input.area) ?? []);
   const checked = checkRound(readFileSync(file, 'utf8'), {
     classIds: input.classIds,
+    ...(input.projectCatalog ? { projectClasses: input.projectCatalog.classes, learned } : {}),
     contas: input.contas,
     vitima: input.vitima,
     evidence: (id) => readEvidence(input.area, id, input.evidenceRoot),
@@ -121,7 +129,8 @@ export function closeRound(input: CloseInput): CloseResult {
     attackers: [...new Set(round.results.map((r) => r.attacker))].sort(),
     counts,
     roundOutcomes: roundOutcomes(round),
-    results: round.results.map((r) => ({ ...r })),
+    results: round.results.map((r) => ({ ...r, ...(input.projectCatalog?.classes.some((c) => c.id === r.class) ? { layer: 'projeto' as const } : {}) })),
+    learned: learned.map((l) => ({ class: l.classe, line: l.texto })),
     rodada,
     coverage: round.coverage.map((c) => ({ class: c.class, status: c.status, ...(c.why ? { why: c.why } : {}) })),
     report: round.report,
@@ -147,6 +156,9 @@ export function recordLines(r: RecordedInspection): string[] {
   if (r.inspection.liveRefused?.length) lines.push(`  Fora do ar: ${r.inspection.liveRefused.join(', ')} (o commit que está no ar recusa).`);
   if (r.waitingOpen?.length) lines.push(`  Recusado agora, mas o código testado ainda não está na base (o HEAD fora dela, ou o conserto sem commit em supabase/): ${r.waitingOpen.join(', ')} seguem abertos; fecham no reteste depois que o conserto entrar na base.`);
   if (r.waiting?.length) lines.push(`  Recusado de novo, mas o conserto ainda não entrou na base: ${r.waiting.join(', ')} seguem corrigidos até a branch ser mesclada.`);
+  const doProjeto = (r.inspection.results ?? []).filter((x) => x.layer === 'projeto');
+  if (doProjeto.length) lines.push(`  Classes do catálogo do projeto nesta rodada: ${[...new Set(doProjeto.map((x) => x.class))].join(', ')}.`);
+  for (const l of r.inspection.learned ?? []) lines.push(`  O catálogo do projeto aprendeu (${l.class}): ${l.line}`);
   return lines;
 }
 

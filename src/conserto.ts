@@ -182,10 +182,17 @@ export function sameResponse(a: Evidence, b: Evidence): boolean {
   return a.response.status === b.response.status && a.response.body === b.response.body && JSON.stringify(a.repeat?.counts ?? null) === JSON.stringify(b.repeat?.counts ?? null);
 }
 
+/** No canal (o Realtime): a conta entrou e recebeu alguma coisa na janela. */
+export const recebeuNoCanal = (e: Evidence): boolean => Boolean(e.realtime && e.realtime.entrou === 'ok' && e.realtime.entregas > 0);
+
 /** O que muda entre a evidência de antes e a de depois, em uma linha (ajuda a ler; não é veredito). */
 export function signal(papel: string, before: Evidence | undefined, after: Evidence | undefined): string {
   if (!before || !after) return `${papel}: falta ${!before ? 'a de antes' : 'a de depois'}`;
-  const parts = [`HTTP ${before.response.status} → ${after.response.status}`];
+  const parts = [
+    before.realtime || after.realtime
+      ? `canal: entrada ${before.realtime?.entrou ?? '-'} → ${after.realtime?.entrou ?? '-'}, ${before.realtime?.entregas ?? 0} → ${after.realtime?.entregas ?? 0} entrega(s)`
+      : `HTTP ${before.response.status} → ${after.response.status}`,
+  ];
   if (before.repeat || after.repeat) {
     const c = (e: Evidence) => Object.entries(e.repeat?.counts ?? {}).map(([s, n]) => `${n}×${s}`).join(' ') || '-';
     parts.push(`lote ${c(before)} → ${c(after)}`);
@@ -337,6 +344,7 @@ export function checkFixRound(source: string, ctx: FixCheckContext): FixCheck & 
         }
         const lost = (ctl.before.canarios ?? []).filter((c) => !(ctl.after!.canarios ?? []).includes(c));
         if (lost.length) p(`${where}: "fechou", mas o controle não lê mais o canário (${lost.join(', ')}): o veredito é "quebrou".`);
+        if (recebeuNoCanal(ctl.before) && !recebeuNoCanal(ctl.after)) p(`${where}: "fechou", mas a dona deixou de receber no canal (${ctl.after.id}): o conserto quebrou quem tem direito; o veredito é "quebrou".`);
       }
       for (const e of [...(und.after && und.after.como !== f.attacker ? [und.after] : []), ...pathEvs]) {
         if (e.response.status >= 400) p(`${where}: "fechou", mas ${e.id} (de quem tem direito) foi recusado com HTTP ${e.response.status}: o veredito é "quebrou".`);
@@ -374,6 +382,7 @@ export function checkFixRound(source: string, ctx: FixCheckContext): FixCheck & 
         }
         const lost = (ctl.before.canarios ?? []).filter((x) => !(ctl.after!.canarios ?? []).includes(x));
         if (lost.length) p(`${where}: "protegido", mas o controle não lê mais o canário (${lost.join(', ')}): é regressão.`);
+        if (recebeuNoCanal(ctl.before) && !recebeuNoCanal(ctl.after)) p(`${where}: "protegido", mas a dona deixou de receber no canal (${ctl.after.id}): sem controle não há protegido (regra 1); é regressão.`);
       }
     } else if ((REGRESSION_VERDICTS as readonly string[]).includes(r.verdict)) {
       regressed.push(r);

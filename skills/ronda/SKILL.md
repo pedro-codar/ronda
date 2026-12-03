@@ -38,7 +38,22 @@ resposta: a dúvida vai para a caixa de pendências.
 **Antes de julgar qualquer resultado, leia `${CLAUDE_PLUGIN_ROOT}/skills/ronda/JUIZ.md`** (as 12 regras e os
 quatro vereditos). Para saber o que procurar e como consertar, o catálogo está em
 `${CLAUDE_PLUGIN_ROOT}/catalogo/`: comece pelo `_COMO-USAR.md`; cada classe traz como provar, como consertar e
-como provar que fechou.
+como provar que fechou. O projeto tem também o seu catálogo, em `.ronda/catalogo/` (abaixo); a inspeção lê os
+dois.
+
+## O catálogo do projeto é do projeto
+
+O catálogo do Ronda é fixo: muda só pelos mantenedores do plugin, no repositório dele. Quem aprende é o
+projeto. Cada inspeção pergunta "o que esta rodada ensinou?" e guarda a resposta em `<projeto>/.ronda/catalogo/`:
+o aprendizado de uma classe que já existe entra direto (uma linha datada, que o relatório cita), e uma classe
+nova, só com um furo provado que nenhuma classe cobre, vai para a caixa de pendências e só entra com a
+aprovação da pessoa. Seja proativo em achar o que é novo neste sistema, mas siga as quatro condições do
+`_COMO-USAR.md`.
+
+Esse catálogo fica no repositório do projeto, versionado com o resto do perfil, e é dele: **nada é enviado a
+lugar nenhum**, nem ao Ronda, nem aos mantenedores, nem a outro projeto. Nunca proponha mandar uma classe do
+projeto para o plugin; se a pessoa quiser melhorar o Ronda para todos, ela abre uma contribuição no
+repositório do Ronda por conta dela.
 
 ## O que já funciona
 
@@ -59,7 +74,17 @@ fora do git do projeto.
 - Prova: `req --area <área> --como <conta|sem-login> <MÉTODO> <caminho>` manda à API local e grava a evidência
   (pedido, resposta, curl, as linhas de antes de cada PATCH/PUT/DELETE; nenhum token). O caminho aceita as
   marcas do cenário (`{{empresa_a}}`). Toda requisição de prova passa por aqui; nunca curl à mão. A conta
-  recém-cadastrada é `--como nova` e o upload ao Storage é `--arquivo` (o `_COMO-USAR.md` do catálogo diz como).
+  recém-cadastrada é `--como nova`, o upload ao Storage é `--arquivo` (ou `--campo` para formulário
+  multipart), no `--repetir` cada envio leva os valores dele com `{{n}}` e `{{email_novo}}`, e o token de
+  parceiro que o cenário declara vai com `--autorizacao <nome>` (o `_COMO-USAR.md` do catálogo diz como).
+- Lote para o que fala com fora: o `req` recusa o `--repetir` num alvo que chama serviço de fora sem a
+  aprovação do dia e deixa a pendência na caixa. Com o sim da pessoa: `aprovar lote <alvo> --vezes N --por
+  "<quem aprovou>"` (`aprovar ver` mostra as de hoje).
+- Realtime: `canal --area <área> --como <dona> --como <atacante> (--tabela <t> [--filtro] | --topico <nome>
+  [--privado]) [--provocar-como <conta> (<MÉTODO> <caminho> [--body] | --presenca <json>)]` é o `req` do
+  Realtime: as contas ouvem juntas o WebSocket local, a provocação acontece no meio da janela, e sai uma
+  evidência por conta (a da dona é o controle, a do atacante o ataque). O jeito está em
+  `catalogo/realtime-sem-autorizacao.md`.
 - Achados: `achado novo --area --alvo --atacante --perigo --nota`, `achado muda F-NNN --nota [...]`,
   `achado ver [F-NNN]`. Nunca edite o `achados.json` à mão.
 - Fechar: `fechar --area <área> [--dia AAAA-MM-DD]` confere a forma da rodada (`_rodada.json` na pasta das
@@ -79,7 +104,7 @@ fora do git do projeto.
 - Laboratório do ar: o roteiro está em `LABORATORIO.md`. Usa `lab subir [--commit <ref>]` (o código do commit
   no ar num 2º Supabase local, com portas e project_id próprios e o cenário de teste), `lab situacao`,
   `lab parar` (derruba só ele) e `lab reteste [F-NNN ...]` (refaz contra o ar a prova de cada achado e escreve
-  o rascunho da rodada do ar). Com `--lab`, `mapa`, `descobrir`, `varredura`, `req`, `cenario`, `token`,
+  o rascunho da rodada do ar). Com `--lab`, `mapa`, `descobrir`, `varredura`, `req`, `canal`, `cenario`, `token`,
   `exclusivo`, `achado` e `fechar` falam com o laboratório; o `fechar --lab` grava o "no ar" de cada achado
   (vazou ou recusado, com o commit) sem mudar o estado do código.
 - Brief de conserto: `conserto brief [F-NNN ...] [--causa]` grava em `.ronda/dados/briefs/` (`F-NNN.md`, ou
@@ -94,6 +119,10 @@ fora do git do projeto.
   o commit, as migrations, o config.toml, um conserto que entrou na base, uma resposta na caixa; diz as áreas
   para olhar; sem mudança sai 9 em segundos), `agenda fim --resumo` (guarda o que a rodada viu) e `agenda ver`
   (a agenda do perfil e como registrá-la: tarefa do app Claude, `/loop` ou o agendador do sistema).
+- Catálogo: `catalogo lista` (as duas camadas, os aprendizados, as propostas e os tipos de furo fora do
+  catálogo), `catalogo ver <classe>` (a página e o que o projeto aprendeu dela), `catalogo aprender` (uma linha
+  datada no anexo da classe) e `catalogo propor` (a classe nova, com prova, vai para a caixa; a resposta
+  "aprovar" da pessoa a grava em `.ronda/catalogo/`). Nunca grave em `.ronda/catalogo/` à mão.
 - Caixa de pendências: `pendencia nova --titulo <pergunta> [--tipo decisao|duvida|revisar|aviso] [--opcao]...
   [--padrao] [--area] [--achado F-NNN]...`, `pendencia lista`, `pendencia responder P-NNN --resposta`,
   `pendencia resolver P-NNN --nota`. Nunca edite o `pendencias.json` à mão.

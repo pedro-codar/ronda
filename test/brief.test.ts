@@ -264,6 +264,8 @@ test('o conserto feito fora fecha pelo reteste, mesmo no dia da inspeção, e s�
         files: { findings: dirs.achados, inspections: dirs.inspecoes, locks: dirs.travas },
         retest: true,
         ...(headInBase !== undefined ? { headInBase } : {}),
+        // A inspeção do dia ensinou algo ao catálogo do projeto: isso se cobra no relatório dela, não no do reteste.
+        projectCatalog: { classes: [], learned: () => [{ classe: 'rls-ausente-ou-frouxo', texto: 'uma lição da inspeção' }] },
       },
       (t) => linhas.push(t),
       (t) => linhas.push(t),

@@ -15,13 +15,14 @@ import { writeFileAtomic } from '../lock.ts';
 import { carregarPerfil, PERFIL_MD, temPerfil, type Perfil } from '../perfil-projeto.ts';
 import type { Cenario } from '../perfil.ts';
 import { ARQUIVO_DA_DESCOBERTA } from './descobrir.ts';
+import { PASTA_DO_CATALOGO_DO_PROJETO } from '../catalogo.ts';
 import { UsageError } from './uso.ts';
 
 type Ctx = Pick<Contexto, 'projeto' | 'dirs' | 'cenario'>;
 
 export interface OpcoesDoBrief {
   causa?: boolean;
-  /** A pasta catalogo/ do Ronda. */
+  /** A pasta catalogo/ do Ronda (a do projeto, em .ronda/catalogo/, entra junto). */
   catalogo: string;
   /** O caminho do src/cli.ts do Ronda (vai no comando de conferir). */
   cli: string;
@@ -72,7 +73,7 @@ export function runConsertoBrief(ctx: Ctx, ids: readonly string[], opts: OpcoesD
     cli: opts.cli,
     achados,
     inspecoes: loadInspections(ctx.dirs.inspecoes),
-    paginas: paginasDoCatalogo(opts.catalogo),
+    paginas: paginasDoCatalogo(opts.catalogo, join(ctx.projeto.rondaDir, PASTA_DO_CATALOGO_DO_PROJETO)),
     evidencia: (area, id) => {
       const arquivo = evidenceFile(area, id, ctx.dirs.evidencias);
       return arquivo ? { arquivo, ev: JSON.parse(readFileSync(arquivo, 'utf8')) } : undefined;

@@ -2,23 +2,27 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
-import { FindingError } from './achados.ts';
-import { classesDoCatalogo } from './catalogo.ts';
+import { FindingError, loadInspections } from './achados.ts';
+import { idsDoCatalogo, lerCatalogo, type Catalogo } from './catalogo.ts';
+import { aprendizadosDaRodada, CatalogoError } from './catalogo-do-projeto.ts';
+import { avisosDoCatalogo, responderComCatalogo, runCatalogoAprender, runCatalogoLista, runCatalogoPropor, runCatalogoVer } from './comandos/catalogo.ts';
 import { runAchadoMuda, runAchadoNovo, runAchadoVer } from './comandos/achado.ts';
+import { runAprovarLote, runAprovarVer } from './comandos/aprovar.ts';
 import { runAgendaFim, runAgendaGatilho, runAgendaVer } from './comandos/agenda.ts';
+import { runCanal } from './comandos/canal.ts';
 import { runCenarioApagar, runCenarioConferir, runCenarioCriar } from './comandos/cenario.ts';
 import { runConsertoBrief } from './comandos/brief.ts';
 import { runConsertoProvar, runConsertoRefazer } from './comandos/conserto.ts';
 import { runReteste } from './comandos/reteste.ts';
 import { runDescobrir } from './comandos/descobrir.ts';
-import { runPendenciaLista, runPendenciaNova, runPendenciaResolver, runPendenciaResponder } from './comandos/pendencia.ts';
+import { runPendenciaLista, runPendenciaNova, runPendenciaResolver } from './comandos/pendencia.ts';
 import { runPerfilConferir, runPerfilVer } from './comandos/perfil.ts';
 import { runFechar } from './comandos/fechar.ts';
 import { runMapa } from './comandos/mapa.ts';
 import { runVarredura } from './comandos/varredura.ts';
 import { descreverExclusivo, exclusivoAtual, ExclusivoOcupado, pegarExclusivo, soltarExclusivo } from './exclusivo.ts';
 import { runSituacao } from './comandos/situacao.ts';
-import { parseBody, runReq, undoGitBashPath } from './comandos/req.ts';
+import { parseBody, parseCampo, runReq, undoGitBashPath } from './comandos/req.ts';
 import { runToken } from './comandos/token.ts';
 import { runLabParar, runLabReteste, runLabSituacao, runLabSubir } from './comandos/laboratorio.ts';
 import { UsageError } from './comandos/uso.ts';
@@ -80,9 +84,24 @@ Comandos:
              inspeção está com ele; vence sozinho em 60 minutos, pegar de novo renova
   req --area <área> --como <conta|sem-login|nova> <MÉTODO> <caminho>
       [--body <json>] [--body-arquivo <arquivo>] [--arquivo <arquivo>] [--header "Nome: valor"]...
+      [--campo nome=valor | --campo nome=@arquivo]... [--autorizacao <nome>]
       [--rotulo <texto>] [--sessao-nova] [--repetir N [--paralelo]]
              manda uma requisição à API local e grava a evidência (sem token nenhum).
-             O caminho aceita as marcas do cenário: /rest/v1/tarefas?id=eq.{{tarefa_a}}
+             O caminho aceita as marcas do cenário: /rest/v1/tarefas?id=eq.{{tarefa_a}}; no --repetir,
+             {{n}} (o número do envio) e {{email_novo}} mudam a cada envio. --campo monta um formulário
+             multipart; --autorizacao manda o Authorization próprio que o cenário declara (com
+             --como sem-login). Alvo que fala com serviço de fora: um envio passa com aviso, o lote só
+             com a aprovação do dia
+  aprovar lote <alvo> --vezes N --por <quem aprovou> [--motivo <texto>] | aprovar ver
+             grava o sim da pessoa para o lote do req num alvo que fala com fora (só hoje, até N
+             envios) e resolve a pendência do lote daquele alvo
+  canal --area <área> --como <conta>... (--tabela <tabela> [--filtro <col>=eq.<valor>] [--evento INSERT|UPDATE|DELETE|*]
+        | --topico <nome> [--privado]) [--segundos N] [--rotulo <texto>] [--header "Nome: valor"]...
+        [--provocar-como <conta> (<MÉTODO> <caminho> [--body <json>] [--provocar-header "N: v"]... | --presenca <json>)]
+             o req do Realtime: abre o WebSocket local como cada conta de --como (repita: a dona e o
+             atacante ouvem juntos), assina a tabela publicada ou o tópico, escuta a janela e grava uma
+             evidência por conta. A provocação (a escrita da dona pelo req, o envio de broadcast, ou a
+             entrada na sala) acontece no meio da janela; o controle é a dona recebendo o próprio evento
   achado novo --area <área> --alvo <objeto> --atacante <conta|sem-login> --perigo <critico|alto|medio|baixo> --nota <texto>
   achado muda F-NNN --nota <texto> [--estado aberto|aceito] [--motivo <texto>] [--perigo ...] [--alvo ...] [--atacante ...]
   achado ver [F-NNN]
@@ -108,6 +127,17 @@ Comandos:
   conserto provar [--dia AAAA-MM-DD]
              confere a prova julgada e o código do conserto (migration nova, commitada, aplicada, numa
              branch que não é a base) e marca como corrigido o que fechou, com o antes e o depois
+  catalogo lista [--json] | ver <classe>
+             o catálogo nas duas camadas: o do Ronda (fixo) e o do projeto (.ronda/catalogo/, versionado
+             com o projeto): as classes, os aprendizados, as propostas e os tipos de furo fora do catálogo
+  catalogo propor --id <classe> --arquivo <página.md> --achado F-NNN... --por-que <texto>
+                  [--kind <tipo>] [--area <área>] [--substitui P-NNN]
+             classe nova só com prova (um vazou numa rodada fechada, que nenhuma classe cobre): confere a
+             página e a deixa na caixa de pendências (aprovar, ajustar, recusar). Nada é gravado no
+             catálogo do projeto sem a pessoa aprovar
+  catalogo aprender --classe <classe> --area <área> --caso <texto> --onde <texto> --muda <texto>
+             o que a rodada ensinou sobre uma classe que já existe: uma linha datada no anexo dela em
+             .ronda/catalogo/<classe>.aprendizado.md (o relatório da rodada cita)
   situacao [--abrir]
              a página da situação (.ronda/dados/situacao.html): a caixa de pendências no topo, estou
              seguro?, o placar por área, os achados abertos com o conserto, os fechados e as evidências
@@ -132,17 +162,23 @@ Comandos:
              refaz contra o ar a prova de cada achado e escreve o rascunho da rodada do ar para o
              Claude julgar; "fechar --lab" grava o "no ar" de cada achado
 
-  --lab      em descobrir, mapa, varredura, req, cenario, token, exclusivo, achado e fechar: fala com o
+  --lab      em descobrir, mapa, varredura, req, canal, cenario, token, exclusivo, achado e fechar: fala com o
              laboratório do ar em vez do Supabase de desenvolvimento
   versao     mostra a versão instalada
   ajuda      esta mensagem
 
 O perfil nasce com o "iniciar" da skill do Ronda (descobrir, perguntas, cenário, conferir).
-A inspeção completa segue o roteiro da skill (skills/ronda/INSPECIONAR.md): mapa, varredura, req, achado, fechar.
+A inspeção completa segue o roteiro da skill (skills/ronda/INSPECIONAR.md): mapa, varredura, req, achado, fechar e o
+que a rodada ensinou ao catálogo do projeto (catalogo aprender, catalogo propor).
 O conserto segue skills/ronda/CONSERTAR.md: conserto refazer, o julgamento, conserto provar; ou, quando outra
 sessão conserta: conserto brief, e na volta reteste, o julgamento, fechar --reteste.
 O laboratório do ar segue skills/ronda/LABORATORIO.md: lab subir, inspeção com --lab, fechar --lab, lab parar.
 A rodada automática (nível 4) segue skills/ronda/AUTOMATICO.md: agenda gatilho, o que mudou, agenda fim.`;
+
+/** O catálogo nas duas camadas: o do Ronda e o do projeto (sempre o do desenvolvimento, também com --lab). */
+function catalogoDe(ctx: Contexto): Catalogo {
+  return lerCatalogo(join(RONDA_DIR, 'catalogo'), (ctx.lab?.dev ?? ctx.projeto).rondaDir);
+}
 
 const PROJETO = { projeto: { type: 'string' }, lab: { type: 'boolean' } } as const;
 
@@ -217,6 +253,8 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
         'sessao-nova': { type: 'boolean' },
         repetir: { type: 'string' },
         paralelo: { type: 'boolean' },
+        campo: { type: 'string', multiple: true },
+        autorizacao: { type: 'string' },
       });
       if (positionals.length !== 2) throw new UsageError('use: req --area <área> --como <conta> <MÉTODO> <caminho>.');
       if ([values.body, values['body-arquivo'], values.arquivo].filter((v) => v !== undefined).length > 1) {
@@ -241,6 +279,77 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
           ...(values['sessao-nova'] ? { sessaoNova: true } : {}),
           ...(values.repetir !== undefined ? { repetir: Number(values.repetir) } : {}),
           ...(values.paralelo ? { paralelo: true } : {}),
+          ...(values.campo ? { campos: values.campo.map((c) => parseCampo(c, (caminho) => readFileSync(caminho))) } : {}),
+          ...(values.autorizacao !== undefined ? { autorizacao: values.autorizacao } : {}),
+        },
+        escrever,
+      );
+    }
+    case 'aprovar': {
+      const { values, positionals } = opcoes(resto, { vezes: { type: 'string' }, por: { type: 'string' }, motivo: { type: 'string' } });
+      semLab(values, 'aprovar', 'a aprovação do lote é uma só, do projeto, e vale também no laboratório.');
+      const ctx = abrirContexto(values.projeto);
+      if (positionals[0] === 'lote' && positionals.length === 2) {
+        return runAprovarLote(ctx, positionals[1]!, { vezes: Number(exige(values.vezes, 'vezes')), por: exige(values.por, 'por'), ...(values.motivo ? { motivo: values.motivo } : {}) }, escrever);
+      }
+      if (positionals[0] === 'ver') return runAprovarVer(ctx, escrever);
+      throw new UsageError('use: aprovar lote <alvo> --vezes N --por "<quem aprovou>" [--motivo <texto>] | aprovar ver.');
+    }
+    case 'canal': {
+      const { values, positionals } = opcoes(resto, {
+        area: { type: 'string' },
+        como: { type: 'string', multiple: true },
+        tabela: { type: 'string' },
+        filtro: { type: 'string' },
+        evento: { type: 'string' },
+        topico: { type: 'string' },
+        privado: { type: 'boolean' },
+        segundos: { type: 'string' },
+        rotulo: { type: 'string' },
+        header: { type: 'string', multiple: true },
+        'provocar-como': { type: 'string' },
+        'provocar-header': { type: 'string', multiple: true },
+        body: { type: 'string' },
+        'body-arquivo': { type: 'string' },
+        presenca: { type: 'string' },
+      });
+      if (positionals.length !== 0 && positionals.length !== 2) throw new UsageError('a provocação pelo req é <MÉTODO> <caminho> (os dois), depois das opções.');
+      const temReq = positionals.length === 2;
+      const provoca = values['provocar-como'];
+      if ((temReq || values.presenca !== undefined) && provoca === undefined) throw new UsageError('a provocação precisa de --provocar-como <conta> (quem escreve, ou quem entra na sala).');
+      if (provoca !== undefined && !temReq && values.presenca === undefined) throw new UsageError('--provocar-como sem provocação: passe <MÉTODO> <caminho> (o req) ou --presenca <json>.');
+      if (!temReq && (values.body !== undefined || values['body-arquivo'] !== undefined || values['provocar-header'] !== undefined)) {
+        throw new UsageError('--body, --body-arquivo e --provocar-header são da provocação pelo req (<MÉTODO> <caminho>).');
+      }
+      if (values.body !== undefined && values['body-arquivo'] !== undefined) throw new UsageError('use só um de --body e --body-arquivo.');
+      const body =
+        values['body-arquivo'] !== undefined ? parseBody(readFileSync(values['body-arquivo'], 'utf8'), values['body-arquivo']) : parseBody(values.body);
+      const presenca = values.presenca !== undefined ? parseBody(values.presenca, '--presenca') : undefined;
+      const segundos = values.segundos === undefined ? undefined : Number(values.segundos);
+      return runCanal(
+        contexto(values),
+        {
+          area: exige(values.area, 'area'),
+          como: values.como ?? [],
+          ...(values.tabela !== undefined ? { tabela: values.tabela } : {}),
+          ...(values.filtro !== undefined ? { filtro: values.filtro } : {}),
+          ...(values.evento !== undefined ? { evento: values.evento } : {}),
+          ...(values.topico !== undefined ? { topico: values.topico } : {}),
+          ...(values.privado ? { privado: true } : {}),
+          ...(segundos !== undefined ? { segundos } : {}),
+          ...(values.rotulo ? { rotulo: values.rotulo } : {}),
+          ...(values.header ? { headers: values.header } : {}),
+          ...(provoca !== undefined
+            ? {
+                provocar: {
+                  como: provoca,
+                  ...(temReq ? { method: positionals[0]!, path: undoGitBashPath(positionals[1]!) } : {}),
+                  ...(body !== undefined ? { body } : {}),
+                  ...(values['provocar-header'] ? { headers: values['provocar-header'] } : {}),
+                  ...(presenca !== undefined ? { presenca } : {}),
+                },
+              }
+            : {}),
         },
         escrever,
       );
@@ -301,11 +410,16 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
       const conserto = !ctx.lab && temPerfil(ctx.projeto) ? carregarPerfil(ctx.projeto).conserto : undefined;
       const base = conserto?.base;
       const naBase = conserto ? codigoNaBase(ctx.projeto.raiz, conserto.base, [conserto.migrations, 'supabase/functions']) : undefined;
-      return runFechar(
+      const catalogo = catalogoDe(ctx);
+      const saida = runFechar(
         {
           area: exige(values.area, 'area'),
           ...(values.dia ? { day: values.dia } : {}),
-          classIds: classesDoCatalogo(join(RONDA_DIR, 'catalogo')),
+          classIds: idsDoCatalogo(catalogo),
+          projectCatalog: {
+            classes: catalogo.classes.filter((c) => c.camada === 'projeto').map((c) => ({ id: c.id, ...(c.frente.aprovada ? { approved: c.frente.aprovada } : {}) })),
+            learned: (day, area) => aprendizadosDaRodada(catalogo, day, area, loadInspections(ctx.dirs.inspecoes)),
+          },
           contas: Object.keys(cenario.contas),
           vitima: cenario.vitima,
           evidenceRoot: ctx.dirs.evidencias,
@@ -319,6 +433,58 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
         escrever,
         escrever,
       );
+      // O mesmo tipo de furo provado em duas áreas sem proposta: a proposta automática de classe.
+      if (saida === SAIDA.ok) for (const l of avisosDoCatalogo(catalogo, ctx)) escrever(l);
+      return saida;
+    }
+    case 'catalogo': {
+      const { values, positionals } = opcoes(resto, {
+        json: { type: 'boolean' },
+        id: { type: 'string' },
+        arquivo: { type: 'string' },
+        achado: { type: 'string', multiple: true },
+        'por-que': { type: 'string' },
+        kind: { type: 'string' },
+        area: { type: 'string' },
+        origem: { type: 'string' },
+        substitui: { type: 'string' },
+        classe: { type: 'string' },
+        caso: { type: 'string' },
+        onde: { type: 'string' },
+        muda: { type: 'string' },
+      });
+      const [sub, id] = positionals;
+      const ctx = contexto(values);
+      const pluginDir = join(RONDA_DIR, 'catalogo');
+      if (sub === 'lista') return runCatalogoLista(ctx, pluginDir, { json: values.json === true }, escrever, ctx.lab?.dev);
+      if (sub === 'ver' && id) return runCatalogoVer(ctx, pluginDir, id, escrever, ctx.lab?.dev);
+      if (sub === 'propor' || sub === 'aprender') semLab(values, `catalogo ${sub}`, 'o catálogo do projeto aprende das rodadas do desenvolvimento.');
+      if (sub === 'propor') {
+        return runCatalogoPropor(
+          ctx,
+          pluginDir,
+          {
+            id: exige(values.id, 'id'),
+            arquivo: exige(values.arquivo, 'arquivo'),
+            achados: values.achado ?? [],
+            porQue: exige(values['por-que'], 'por-que'),
+            ...(values.kind ? { kind: values.kind } : {}),
+            ...(values.area ? { area: values.area } : {}),
+            ...(values.origem ? { origem: values.origem } : {}),
+            ...(values.substitui ? { substitui: values.substitui } : {}),
+          },
+          escrever,
+        );
+      }
+      if (sub === 'aprender') {
+        return runCatalogoAprender(
+          ctx,
+          pluginDir,
+          { classe: exige(values.classe, 'classe'), area: exige(values.area, 'area'), caso: exige(values.caso, 'caso'), onde: exige(values.onde, 'onde'), muda: exige(values.muda, 'muda') },
+          escrever,
+        );
+      }
+      throw new UsageError('use: catalogo lista [--json] | catalogo ver <classe> | catalogo propor --id ... --arquivo ... --achado F-NNN --por-que ... | catalogo aprender --classe ... --area ... --caso ... --onde ... --muda ...');
     }
     case 'conserto': {
       const { values, positionals } = opcoes(resto, { dia: { type: 'string' }, causa: { type: 'boolean' } });
@@ -343,11 +509,12 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
     case 'reteste': {
       const { values, positionals } = opcoes(resto, { 'sem-regressao': { type: 'boolean' } });
       semLab(values, 'reteste', 'contra o ar, o reteste é o "lab reteste".');
-      return runReteste(abrirContexto(values.projeto), positionals, { classIds: classesDoCatalogo(join(RONDA_DIR, 'catalogo')), semRegressao: values['sem-regressao'] === true }, escrever);
+      const ctx = abrirContexto(values.projeto);
+      return runReteste(ctx, positionals, { classIds: idsDoCatalogo(catalogoDe(ctx)), semRegressao: values['sem-regressao'] === true }, escrever);
     }
     case 'mapa': {
       const { values } = opcoes(resto, { area: { type: 'string' }, json: { type: 'boolean' } });
-      return runMapa(contexto(values), versao(), { ...(values.area ? { area: values.area } : {}), json: values.json === true }, escrever);
+      return runMapa(contexto(values), versao(), { ...(values.area ? { area: values.area } : {}), json: values.json === true, catalogo: join(RONDA_DIR, 'catalogo') }, escrever);
     }
     case 'varredura': {
       const { values } = opcoes(resto, { area: { type: 'string' }, 'sem-area': { type: 'boolean' }, 'sem-login': { type: 'boolean' }, como: { type: 'string', multiple: true } });
@@ -383,7 +550,8 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
     case 'situacao': {
       const { values } = opcoes(resto, { abrir: { type: 'boolean' } });
       semLab(values, 'situacao', 'a página é uma só e já mostra o que está no ar de cada achado.');
-      return runSituacao(abrirContexto(values.projeto), { abrir: values.abrir === true, catalogo: join(RONDA_DIR, 'catalogo'), versao: versao() }, escrever);
+      const ctx = abrirContexto(values.projeto);
+      return runSituacao(ctx, { abrir: values.abrir === true, catalogo: join(RONDA_DIR, 'catalogo'), catalogoDoProjeto: ctx.projeto.rondaDir, versao: versao() }, escrever);
     }
     case 'agenda': {
       const { values, positionals } = opcoes(resto, { 'so-olhar': { type: 'boolean' }, json: { type: 'boolean' }, resumo: { type: 'string' }, parou: { type: 'string' } });
@@ -429,7 +597,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
         );
       }
       if (sub === 'lista') return runPendenciaLista(ctx, { todas: values.todas === true, json: values.json === true }, escrever);
-      if (sub === 'responder' && id) return runPendenciaResponder(ctx, id, exige(values.resposta, 'resposta'), escrever);
+      if (sub === 'responder' && id) return responderComCatalogo(ctx, join(RONDA_DIR, 'catalogo'), id, exige(values.resposta, 'resposta'), escrever);
       if (sub === 'resolver' && id) return runPendenciaResolver(ctx, id, exige(values.nota, 'nota'), escrever);
       throw new UsageError('use: pendencia nova --titulo <pergunta> [...] | pendencia lista [--todas] | pendencia responder P-NNN --resposta <texto> | pendencia resolver P-NNN --nota <texto>.');
     }
@@ -449,7 +617,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
       if (sub === 'parar') return runLabParar(values.projeto, {}, escrever);
       if (sub === 'reteste') {
         const ctx = abrirContexto(values.projeto, undefined, { lab: true });
-        return runLabReteste(ctx, ids, { classIds: classesDoCatalogo(join(RONDA_DIR, 'catalogo')) }, escrever);
+        return runLabReteste(ctx, ids, { classIds: idsDoCatalogo(catalogoDe(ctx)) }, escrever);
       }
       throw new UsageError('use: lab subir [--commit <ref>] | lab situacao | lab parar | lab reteste [F-NNN ...].');
     }
@@ -465,7 +633,7 @@ export async function rodar(args: string[], escrever: (texto: string) => void = 
     return await executar(args, escrever);
   } catch (err) {
     const msg = (err as Error).message;
-    if (err instanceof UsageError || err instanceof FindingError || err instanceof PendenciaError) {
+    if (err instanceof UsageError || err instanceof FindingError || err instanceof PendenciaError || err instanceof CatalogoError) {
       escrever(`Erro: ${msg}`);
       return SAIDA.uso;
     }

@@ -31,7 +31,8 @@ verde e mostra o perfil para você aprovar. Fica tudo em `<projeto>/.ronda/`:
 
 Com o perfil pronto, peça "/ronda inspeciona o projeto inteiro" (ou "inspeciona a área X"). O Claude segue o
 roteiro da skill (`skills/ronda/INSPECIONAR.md`): pega o exclusivo, lê o mapa de cada área, roda a varredura,
-prova cada candidato e cada classe do catálogo que vale com o `req` (controle e ataque), registra cada vazou
+prova cada candidato e cada classe do catálogo que vale com o `req` (controle e ataque; no Realtime, com o
+`canal`, a dona e o atacante ouvindo juntos o WebSocket local), registra cada vazou
 como achado F-NNN, escreve o relatório e fecha a rodada. O que nenhuma área cobre e o que é do projeto inteiro
 (o Auth, o segredo no app, o Realtime) vão numa rodada `projeto-inteiro`.
 
@@ -93,6 +94,22 @@ pendências** (`.ronda/dados/pendencias.json`), que o painel `situacao` mostra n
 ("responde a P-002: a opção 1", ou `pendencia responder P-002 --resposta 1`); a rodada seguinte lê a resposta,
 age e resolve a pendência.
 
+## O catálogo do projeto aprende
+
+O catálogo do Ronda (`catalogo/`, 21 classes) é fixo e muda só pelos mantenedores. Cada projeto tem também o
+seu, em `<projeto>/.ronda/catalogo/`, versionado no repositório do projeto junto com o perfil; a inspeção lê os
+dois. No fim de cada área, o Claude pergunta "o que esta rodada ensinou?":
+
+- o aprendizado de uma classe que já existe (um jeito de achar ou uma armadilha de prova deste projeto) entra
+  direto, numa linha datada em `<classe>.aprendizado.md`, e o relatório da rodada o cita;
+- um furo que **vazou** (controle e ataque provados) e que nenhuma classe cobre vira proposta de classe nova
+  (`catalogo propor`), com o texto pronto, na caixa de pendências. O mesmo tipo de furo provado em duas áreas
+  é proposto sempre. Só a resposta "aprovar" da pessoa grava a classe em `.ronda/catalogo/`, e ela vale a
+  partir da próxima rodada; na rodada automática, nada é gravado sem essa aprovação.
+
+O painel e o relatório dizem de qual catálogo veio cada achado. Nada do catálogo do projeto sai da máquina nem
+volta para o Ronda.
+
 ## Precisa de
 
 - Node 24 ou mais novo (roda o TypeScript direto, sem etapa de build)
@@ -131,7 +148,9 @@ do git do projeto.
 | `mapa [--area <área>] [--json]` | o que cada área expõe, por risco (tabelas, policies, funções, grants, gatilhos, Edges, buckets), com os sinais e as classes do catálogo que valem olhar; sem `--area`, todas as áreas, o que nenhuma cobre e as classes do projeto inteiro. Triagem, nunca veredito |
 | `varredura --area <área> \| --sem-area \| --sem-login [--como <conta>]` | a listagem em massa, só por GET: a leitura cruzada da área (a dona da A como controle; sem login, a B e o papel externo da A como atacantes) ou o anon no projeto inteiro. Saem candidatos, que o `req` prova; a lista vai para `.ronda/dados/varredura/` |
 | `exclusivo pegar --para <o quê> \| soltar \| ver` | uma inspeção por projeto de cada vez (o cenário é um só); vence sozinho em 60 minutos |
-| `req --area <área> --como <conta\|sem-login\|nova> <MÉTODO> <caminho>` | manda à API local e grava a evidência numerada do dia: pedido, resposta, curl, as linhas de antes de cada PATCH/PUT/DELETE, nenhum token. Aceita `--body`, `--body-arquivo`, `--arquivo` (sobe ao Storage; a evidência guarda nome, tamanho e tipo), `--header`, `--rotulo`, `--sessao-nova`, `--repetir N [--paralelo]` e as marcas do cenário (`{{empresa_a}}`). `{{email_novo}}` cadastra uma conta nova e `--como nova` manda como ela; o `cenario apagar` a tira |
+| `canal --area <área> --como <conta>... (--tabela <t> \| --topico <nome> [--privado]) [--provocar-como <conta> ...]` | o `req` do Realtime: abre o WebSocket local como cada conta (a dona e o atacante ouvem juntos), assina a tabela publicada (`--filtro`, `--evento`) ou o tópico (broadcast e presence), provoca no meio da janela (a escrita da dona pelo `req`, o envio de broadcast, ou `--presenca`) e grava uma evidência por conta, com o que chegou e os canários. O `fechar` confere que a dona recebeu e que as duas são da mesma janela; o `conserto refazer` e o `lab reteste` refazem o canal inteiro |
+| `req --area <área> --como <conta\|sem-login\|nova> <MÉTODO> <caminho>` | manda à API local e grava a evidência numerada do dia: pedido, resposta, curl, as linhas de antes de cada PATCH/PUT/DELETE, nenhum token. Aceita `--body`, `--body-arquivo`, `--arquivo` (sobe ao Storage; a evidência guarda nome, tamanho e tipo), `--header`, `--rotulo`, `--sessao-nova`, `--repetir N [--paralelo]` e as marcas do cenário (`{{empresa_a}}`). `{{email_novo}}` cadastra uma conta nova e `--como nova` manda como ela; o `cenario apagar` a tira. No `--repetir`, `{{n}}` (o número do envio) e `{{email_novo}}` mudam a cada envio, e a evidência guarda o que foi em cada um (a corrida de N cadastros contra um teto). `--campo nome=valor` e `--campo nome=@arquivo` mandam um formulário multipart (com o sha256 do arquivo); `--autorizacao <nome>` manda o token de parceiro que o cenário declara, com `--como sem-login`, e nunca o grava. Com o alvo no Auth, mostra o limite do `[auth.rate_limit]`. Alvo que fala com serviço de fora (a Edge, a função do banco, o gatilho): um envio passa com aviso; o lote só com a aprovação do dia, senão recusa e deixa a pendência na caixa |
+| `aprovar lote <alvo> --vezes N --por <quem> \| aprovar ver` | grava o sim da pessoa para o lote do `req` num alvo que fala com fora: só hoje, até N envios. Resolve a pendência do lote daquele alvo. O serviço que o perfil marca com `"teste"` passa sem aprovação |
 | `achado novo\|muda\|ver` | o registro dos achados F-NNN, com trava entre processos |
 | `fechar --area <área> [--dia] [--reteste]` | confere a forma da rodada e do relatório, recusa vazou sem achado, grava o registro e faz o reteste; com `--reteste`, a rodada é o rascunho do `reteste`. O achado aberto só fecha quando o código testado está na base do conserto |
 | `reteste [F-NNN ...] [--sem-regressao]` | depois de um conserto feito fora (um card, outra sessão, uma PR): refaz o controle, o ataque e o desfazer de cada achado e as provas `protegido` de hoje, e escreve `.ronda/dados/evidencias/<área>/<dia>/_reteste.json` para o Claude julgar |
@@ -142,11 +161,14 @@ do git do projeto.
 | `agenda gatilho [--so-olhar] [--json]` | a rodada automática (nível 4) só trabalha se algo mudou desde a última: diz o que mudou, as áreas para olhar e o estado da árvore, e pega o exclusivo; sem mudança, ou com o Supabase local desligado, sai 9 em segundos |
 | `agenda fim --resumo <texto> [--parou <motivo>]` | fecha a rodada: o que ela viu vira a régua do próximo gatilho (a que parou é refeita) |
 | `agenda ver` | a agenda do perfil, as últimas rodadas e como registrar (app Claude, `/loop`, ou o script do agendador do sistema em `.ronda/dados/agenda/`) |
+| `catalogo lista\|ver <classe>` | o catálogo nas duas camadas (o do Ronda e o do projeto), com os aprendizados, as propostas na caixa e os tipos de furo vistos fora do catálogo; `ver` mostra a página e o que o projeto aprendeu dela |
+| `catalogo propor --id --arquivo --achado F-NNN... --por-que [--kind] [--substitui P-NNN]` | a classe nova só com prova (o vazou numa rodada fechada, que nenhuma classe cobre): confere a página e a deixa na caixa de pendências (aprovar, ajustar, recusar); "aprovar" a grava em `.ronda/catalogo/` |
+| `catalogo aprender --classe --area --caso --onde --muda` | o que a rodada ensinou sobre uma classe que já existe, numa linha datada no anexo dela |
 | `pendencia nova\|lista\|responder\|resolver` | a caixa de pendências: a rodada guarda a pergunta (`--tipo decisao\|duvida\|revisar\|aviso`, `--opcao`, `--padrao`, `--area`, `--achado`), a pessoa responde (o texto ou o número da opção), a rodada seguinte resolve dizendo o que fez |
 | `token` | `ANON_KEY` e `TOKEN_<CONTA>` prontos para `eval`, para refazer os curls das evidências |
 | `lab subir [--commit <ref>] \| situacao \| parar` | o laboratório do ar: o código do commit publicado num 2º Supabase local (portas e project_id próprios, cópia no temporário, o cenário de teste); `situacao` diz se o ar andou; `parar` derruba só ele, confere o Docker e apaga a cópia (as evidências do ar ficam) |
 | `lab reteste [F-NNN ...]` | refaz contra o ar o controle, o ataque e o desfazer de cada achado e escreve o rascunho da rodada do ar (`.ronda/dados/laboratorio/evidencias/<área>/<dia>/_rodada.json`) para o Claude julgar |
-| `--lab` | em `descobrir`, `mapa`, `varredura`, `req`, `cenario`, `token`, `exclusivo`, `achado` e `fechar`: fala com o laboratório. O `fechar --lab` grava o "no ar" de cada achado |
+| `--lab` | em `descobrir`, `mapa`, `varredura`, `req`, `canal`, `cenario`, `token`, `exclusivo`, `achado` e `fechar`: fala com o laboratório. O `fechar --lab` grava o "no ar" de cada achado |
 | `versao`, `ajuda` | |
 
 O sistema-exemplo tem um perfil escrito à mão em `exemplo/.ronda/`, de referência; o `iniciar` chega a um

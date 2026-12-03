@@ -95,10 +95,17 @@ export function secao(texto: string, titulo: string): string {
   return achada ? achada.split(/\r?\n/).slice(1).join('\n').trim() : '';
 }
 
-/** As páginas do catálogo, pelo id da classe. */
-export function paginasDoCatalogo(dir: string): Map<string, PaginaDaClasse> {
+/**
+ * As páginas do catálogo, pelo id da classe. Recebe as pastas em ordem (a do Ronda, depois a do projeto): um id que
+ * já veio de uma pasta anterior fica com a primeira, como no catálogo de duas camadas.
+ */
+export function paginasDoCatalogo(...dirs: string[]): Map<string, PaginaDaClasse> {
   const out = new Map<string, PaginaDaClasse>();
-  if (!existsSync(dir)) return out;
+  for (const dir of dirs) if (existsSync(dir)) lerPaginasDaPasta(dir, out);
+  return out;
+}
+
+function lerPaginasDaPasta(dir: string, out: Map<string, PaginaDaClasse>): void {
   for (const nome of readdirSync(dir)) {
     if (!nome.endsWith('.md') || nome.startsWith('_') || nome.toLowerCase() === 'readme.md') continue;
     const arquivo = join(dir, nome);
@@ -114,7 +121,6 @@ export function paginasDoCatalogo(dir: string): Map<string, PaginaDaClasse> {
       comoProvarQueFechou: secao(texto, 'Como provar que fechou'),
     });
   }
-  return out;
 }
 
 export interface EvidenciaLida {
