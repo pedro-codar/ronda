@@ -86,6 +86,7 @@ export const perfil: Perfil = {
   areas: [{ nome: 'agenda', tabelas: ['consultas'], funcoes: ['resumo_da_clinica'], edges: [], buckets: [], app: ['src/agenda'] }],
   sem_canario: [],
   no_ar: { fonte: 'branch', ref: 'main' },
+  laboratorio: { usar: false, deslocamento: 1000 },
   automacao: 2,
   conserto: { base: 'main', prefixo: 'ronda/', migrations: 'supabase/migrations' },
   dados: { schemas: ['public'], buckets: [] },
