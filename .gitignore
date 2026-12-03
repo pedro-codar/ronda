@@ -1,0 +1,6 @@
+node_modules/
+# Estado e dados desta máquina: nunca sobem.
+.local/
+.env
+.env.*
+!.env.example

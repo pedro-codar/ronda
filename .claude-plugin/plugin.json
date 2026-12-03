@@ -1,0 +1,6 @@
+{
+  "name": "ronda",
+  "version": "0.1.0",
+  "description": "Inspeção de segurança de projetos Supabase: prova cada furo no ambiente local, propõe o conserto no código do projeto e prova de novo que fechou.",
+  "author": { "name": "Pedro Codar" }
+}

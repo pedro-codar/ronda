@@ -1,0 +1,25 @@
+# Ronda: regras para quem trabalha neste repositório
+
+O Ronda é um plugin do Claude Code que inspeciona a segurança de projetos Supabase no ambiente local, prova
+cada furo, propõe o conserto e prova que fechou. Ele nasceu de uma ferramenta interna feita para um sistema só,
+e precisa servir para qualquer projeto Supabase.
+
+## Onde estamos
+
+Etapa 0 (fundação) de 8. O desenho, com as camadas, o perfil do projeto e as etapas, está no documento do dono
+(link na memória da sessão, não aqui). Cada etapa termina testada no sistema-exemplo antes da próxima começar.
+
+## Regras
+
+1. **Nada do sistema de origem entra aqui.** Nem nome, nem tabela, nem dado de teste, nem gente. O teste
+   `test/sem-rastro.test.ts` recusa; ao copiar código de lá, reescreva com exemplos genéricos. Isso vale
+   também para as mensagens de commit.
+2. **Só local.** Nenhum comando do Ronda fala com endereço fora da máquina. Nunca peça nem guarde chave de
+   produção.
+3. **O gabarito é fechado.** A sessão que inspeciona o `exemplo/` nunca lê `test/gabarito/`, nem cita um furo
+   plantado num prompt. Os comentários do `exemplo/` nunca dizem onde está o furo.
+4. **O fixo fica no código, o resto no perfil.** Antes de escrever um `if` para um tipo de projeto, pergunte se
+   aquilo é decisão do perfil do projeto (`.ronda/`) ou do Claude na hora.
+5. **`npm run check` verde antes de todo commit.** Node 24, TypeScript sem build, testes com `node --test`.
+6. **Português** nas mensagens, nos comandos e nos commits, na língua de quem usa.
+7. O sistema-exemplo usa as portas 563xx (project_id `ronda-exemplo`), para não brigar com outro Supabase local.
