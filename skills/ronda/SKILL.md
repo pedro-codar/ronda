@@ -5,8 +5,14 @@ description: O Ronda inspeciona a segurança de um projeto Supabase no ambiente 
 
 # Ronda
 
-O Ronda está na **etapa 0** (fundação): o plugin instala e responde, e ainda não inspeciona nada. Não invente
-inspeção, achado ou conserto: diga à pessoa o que já existe e o que vem.
+O Ronda está na **etapa 1** (núcleo): prova um ponto que a pessoa apontar, com controle e ataque, e registra o
+achado; ainda não monta o perfil sozinho nem inspeciona o projeto inteiro. Não invente inspeção, achado ou conserto:
+diga à pessoa o que já existe e o que vem.
+
+**Antes de julgar qualquer resultado, leia `${CLAUDE_PLUGIN_ROOT}/skills/ronda/JUIZ.md`** (as 12 regras e os
+quatro vereditos). Para saber o que procurar e como consertar, o catálogo está em
+`${CLAUDE_PLUGIN_ROOT}/catalogo/`: comece pelo `_COMO-USAR.md`; cada classe traz como provar, como consertar e
+como provar que fechou.
 
 ## O que já funciona
 
@@ -35,12 +41,10 @@ por versão, diga isso à pessoa.
 
 ## O que vem, em ordem
 
-1. Núcleo: a prova de cada furo com evidência (controle e ataque), as regras do juiz e o catálogo com o conserto
-   de cada classe de falha.
-2. `iniciar`: descobre o projeto Supabase, pergunta o mínimo e monta duas empresas de teste com dados marcados.
-3. Inspeção completa do projeto, por área.
-4. Conserto e prova: o Claude conserta numa branch e o Ronda prova que fechou sem quebrar quem tem direito.
-5. Rodada automática com agenda.
+1. `iniciar`: descobre o projeto Supabase, pergunta o mínimo e monta duas empresas de teste com dados marcados.
+2. Inspeção completa do projeto, por área.
+3. Conserto e prova: o Claude conserta numa branch e o Ronda prova que fechou sem quebrar quem tem direito.
+4. Rodada automática com agenda.
 
 ## Regras que já valem
 
