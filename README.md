@@ -6,10 +6,11 @@ deixa o Claude da pessoa consertar e prova de novo que fechou sem quebrar quem t
 
 Só roda contra o que está na máquina: banco, API e e-mail do Supabase local. Nunca fala com a produção.
 
-**Estado: etapa 4 (conserto e prova).** Num projeto novo, o Ronda descobre como ele se organiza, pergunta o mínimo e
+**Estado: etapa 5 (automação).** Num projeto novo, o Ronda descobre como ele se organiza, pergunta o mínimo e
 monta sozinho o perfil e o cenário de teste; depois inspeciona uma área ou o projeto inteiro, acha sozinho o que
-testar e prova cada furo com evidência; e conserta no código do projeto, até onde o nível de automação deixa,
-provando que fechou sem quebrar quem tem direito. A rodada pela agenda chega na próxima etapa.
+testar e prova cada furo com evidência; conserta no código do projeto, até onde o nível de automação deixa,
+provando que fechou sem quebrar quem tem direito; e, no nível 4, faz isso sozinho pela agenda, só quando algo
+mudou, deixando numa caixa de pendências o que só a pessoa decide.
 
 ## Começar num projeto
 
@@ -44,6 +45,25 @@ A prova: `conserto refazer` repete o mesmo ataque, o mesmo controle e toda prova
 Claude julga cada um; `conserto provar` confere e só então o achado vira `corrigido`, com as evidências de antes
 e de depois ligadas. Ataque fechado com o controle quebrado é conserto ruim, não fechado. O achado fica `fechado`
 no reteste de uma inspeção depois que a branch entra na base.
+
+## Rodada automática e caixa de pendências
+
+No nível 4 de automação, peça "liga a agenda do Ronda". O Claude segue `skills/ronda/AUTOMATICO.md`: escolhe
+onde a agenda roda, na ordem do que a máquina tem (tarefa agendada do app Claude, `/loop` numa sessão aberta,
+agendador do sistema; nunca na nuvem, porque a rodada precisa do Supabase local), guarda a escolha e o
+intervalo no perfil (`"agenda": { "via", "intervalo" }`) e só registra no sistema com o seu sim.
+
+Cada rodada começa pelo **gatilho**: compara o projeto com o que a última rodada viu (o commit do HEAD e o da
+base, as migrations no disco, o `config.toml`, os consertos que entraram na base, as respostas na caixa).
+Nada mudou: termina em segundos, sem chamar o banco nem a API (o script do agendador do sistema roda o gatilho
+antes de chamar o Claude). Mudou: diz quais áreas olhar, e a rodada inspeciona só elas, conserta numa branch,
+prova, abre no máximo uma PR em rascunho (como o nível 3) e volta a árvore e o banco local para como estavam.
+Nunca mescla, nunca publica.
+
+A rodada nunca para esperando resposta: toda dúvida, decisão ou trabalho que espera você vai para a **caixa de
+pendências** (`.ronda/dados/pendencias.json`), que o painel `situacao` mostra no topo. Responda quando puder
+("responde a P-002: a opção 1", ou `pendencia responder P-002 --resposta 1`); a rodada seguinte lê a resposta,
+age e resolve a pendência.
 
 ## Precisa de
 
@@ -88,7 +108,11 @@ do git do projeto.
 | `fechar --area <área> [--dia]` | confere a forma da rodada e do relatório, recusa vazou sem achado, grava o registro e faz o reteste |
 | `conserto refazer [F-NNN ...]` | depois do conserto aplicado e commitado: refaz o controle, o ataque e o desfazer de cada achado e toda prova `protegido` que existia, e escreve o rascunho da prova em `.ronda/dados/consertos/<dia>/_conserto.json` |
 | `conserto provar [--dia]` | confere a prova julgada (a mesma requisição, depois do commit, sem regressão) e o código do conserto (migration nova, commitada, aplicada no banco local, numa branch que não é a base, sem apagar tabela nem abrir tudo); o que fechou vira `corrigido`. Saída 6 recusado, 8 nem tudo fechou |
-| `situacao [--abrir]` | a página local da situação em `.ronda/dados/situacao.html` (sem rede): estou seguro?, o placar por área do perfil, os achados abertos por perigo com o conserto proposto, os fechados e o caminho até as evidências |
+| `situacao [--abrir]` | a página local da situação em `.ronda/dados/situacao.html` (sem rede): a caixa de pendências no topo, estou seguro?, o placar por área do perfil, os achados abertos por perigo com o conserto proposto, os fechados e o caminho até as evidências |
+| `agenda gatilho [--so-olhar] [--json]` | a rodada automática (nível 4) só trabalha se algo mudou desde a última: diz o que mudou, as áreas para olhar e o estado da árvore, e pega o exclusivo; sem mudança, ou com o Supabase local desligado, sai 9 em segundos |
+| `agenda fim --resumo <texto> [--parou <motivo>]` | fecha a rodada: o que ela viu vira a régua do próximo gatilho (a que parou é refeita) |
+| `agenda ver` | a agenda do perfil, as últimas rodadas e como registrar (app Claude, `/loop`, ou o script do agendador do sistema em `.ronda/dados/agenda/`) |
+| `pendencia nova\|lista\|responder\|resolver` | a caixa de pendências: a rodada guarda a pergunta (`--tipo decisao\|duvida\|revisar\|aviso`, `--opcao`, `--padrao`, `--area`, `--achado`), a pessoa responde (o texto ou o número da opção), a rodada seguinte resolve dizendo o que fez |
 | `token` | `ANON_KEY` e `TOKEN_<CONTA>` prontos para `eval`, para refazer os curls das evidências |
 | `versao`, `ajuda` | |
 

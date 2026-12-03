@@ -69,7 +69,11 @@ Sempre estas três:
    1. só relatório: inspeciona quando pedem e entrega o relatório com o conserto proposto; não toca no código;
    2. conserto na branch: aplica o conserto numa branch local e prova que fechou; a pessoa revisa e sobe;
    3. PR pronta: como o 2, e sobe a branch e abre a PR em rascunho; nunca mescla;
-   4. rodada sozinha: roda pela agenda, sem ninguém pedir, e entrega como o 3; nunca mescla.
+   4. rodada sozinha: roda pela agenda, sem ninguém pedir, e entrega como o 3; nunca mescla. Só trabalha
+      quando algo mudou, e o que só a pessoa decide vai para a caixa de pendências. Com o 4, a agenda: onde roda
+      (o que a máquina tem, nesta ordem: tarefa agendada do app Claude, `/loop` numa sessão aberta, agendador
+      do sistema; nunca na nuvem) e de quanto em quanto tempo (padrão 60 min). Registrar a agenda segue o
+      `AUTOMATICO.md`, seção A.
 2. **Onde o conserto chega:** a branch de onde o conserto sai e para onde a PR aponta. Padrão: a
    `git.branch_padrao`; sem ela, a `git.branch_atual`; sem git, `main`. O prefixo da branch do conserto é
    `ronda/` e as migrations novas vão para `supabase/migrations`, salvo resposta diferente.
@@ -209,6 +213,7 @@ pare e mostre à pessoa o que falta e por quê.
   "sem_canario": [ { "tabela": "<tabela>", "motivo": "<por quê>" } ],
   "no_ar": { "fonte": "branch", "ref": "<branch>" },
   "automacao": 2,
+  "agenda": { "via": "app | loop | sistema (só no nível 4; sem nível 4, omita)", "intervalo": 60 },
   "conserto": { "base": "<branch>", "prefixo": "ronda/", "migrations": "supabase/migrations" },
   "dados": { "schemas": ["public"], "buckets": [] },
   "servicos_de_fora": [ { "nome": "<serviço>", "edges": [], "hosts": [], "variaveis": [], "no_local": "<o que acontece no local>" } ],

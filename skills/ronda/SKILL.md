@@ -1,14 +1,16 @@
 ---
 name: ronda
-description: O Ronda inspeciona a segurança de um projeto Supabase no ambiente local, prova cada furo, propõe o conserto no código do projeto e prova de novo que fechou. Use quando pedirem "/ronda", "/ronda iniciar", "inicia o Ronda neste projeto", "monta o perfil do Ronda", "/ronda inspecionar", "inspeciona a segurança", "inspeciona a área X", "inspeciona o projeto inteiro", "o Ronda acha furo nisto?", "/ronda consertar", "conserta os achados", "aplica o conserto", "versão do Ronda", "o que o Ronda faz".
+description: O Ronda inspeciona a segurança de um projeto Supabase no ambiente local, prova cada furo, propõe o conserto no código do projeto e prova de novo que fechou. Use quando pedirem "/ronda", "/ronda iniciar", "inicia o Ronda neste projeto", "monta o perfil do Ronda", "/ronda inspecionar", "inspeciona a segurança", "inspeciona a área X", "inspeciona o projeto inteiro", "o Ronda acha furo nisto?", "/ronda consertar", "conserta os achados", "aplica o conserto", "Ronda: rode a rodada automática", "rodada automática", "liga a agenda do Ronda", "nível 4", "roda sozinho", "pendências do Ronda", "responde a pendência P-NNN", "versão do Ronda", "o que o Ronda faz".
 ---
 
 # Ronda
 
-O Ronda está na **etapa 4** (conserto e prova): monta sozinho o perfil e o cenário de teste de um projeto novo,
-inspeciona uma área ou o projeto inteiro provando cada furo com controle e ataque, e conserta no código do
+O Ronda está na **etapa 5** (automação): monta sozinho o perfil e o cenário de teste de um projeto novo,
+inspeciona uma área ou o projeto inteiro provando cada furo com controle e ataque, conserta no código do
 projeto até onde o nível de automação do perfil deixa, provando de novo que fechou sem quebrar quem tem
-direito. Não invente conserto aplicado nem prova sem evidência: diga à pessoa o que já existe e o que vem.
+direito, e no nível 4 faz tudo isso sozinho pela agenda, só quando algo mudou, deixando na caixa de pendências
+o que só a pessoa decide. Não invente conserto aplicado nem prova sem evidência: diga à pessoa o que já existe
+e o que vem.
 
 **Projeto sem `.ronda/perfil.json`, ou pedido de "iniciar":** siga `${CLAUDE_PLUGIN_ROOT}/skills/ronda/INICIAR.md`
 do começo ao fim, sem pular passo. Nada de prova antes de o perfil e o cenário estarem conferidos.
@@ -18,6 +20,11 @@ do começo ao fim, sem pular passo. Nada de prova antes de o perfil e o cenário
 
 **Pedido de conserto ("conserta os achados", "aplica o conserto do F-NNN"):** siga
 `${CLAUDE_PLUGIN_ROOT}/skills/ronda/CONSERTAR.md` do começo ao fim, sem pular passo. Nenhum nível mescla.
+
+**Rodada automática, agenda ou pendência** ("Ronda: rode a rodada automática", "liga a agenda", "nível 4",
+"responde a P-NNN"): siga `${CLAUDE_PLUGIN_ROOT}/skills/ronda/AUTOMATICO.md`. A rodada automática começa pelo
+`agenda gatilho` e, se ele disser que nada mudou, termina ali, sem mais nada. Ela nunca para esperando
+resposta: a dúvida vai para a caixa de pendências.
 
 **Antes de julgar qualquer resultado, leia `${CLAUDE_PLUGIN_ROOT}/skills/ronda/JUIZ.md`** (as 12 regras e os
 quatro vereditos). Para saber o que procurar e como consertar, o catálogo está em
@@ -60,13 +67,20 @@ fora do git do projeto.
   julgar) e `conserto provar` (confere a prova julgada e o código do conserto e marca como `corrigido` o que
   fechou, com o antes e o depois). `corrigido` só o `conserto provar` marca; `fechado`, só o reteste do `fechar`,
   depois que o conserto entra na base.
-- Situação: `situacao [--abrir]` grava e abre `.ronda/dados/situacao.html`, a página para quem não é especialista (estou seguro?, placar por área, achados abertos com o conserto, fechados, evidências); o conserto de cada achado é o que vem depois de "Conserto:" na nota do `achado novo`.
+- Situação: `situacao [--abrir]` grava e abre `.ronda/dados/situacao.html`, a página para quem não é especialista (a caixa de pendências no topo, estou seguro?, placar por área, achados abertos com o conserto, fechados, evidências); o conserto de cada achado é o que vem depois de "Conserto:" na nota do `achado novo`.
+- Rodada automática: o roteiro está em `AUTOMATICO.md`. Usa `agenda gatilho` (só abre a rodada se algo mudou:
+  o commit, as migrations, o config.toml, um conserto que entrou na base, uma resposta na caixa; diz as áreas
+  para olhar; sem mudança sai 9 em segundos), `agenda fim --resumo` (guarda o que a rodada viu) e `agenda ver`
+  (a agenda do perfil e como registrá-la: tarefa do app Claude, `/loop` ou o agendador do sistema).
+- Caixa de pendências: `pendencia nova --titulo <pergunta> [--tipo decisao|duvida|revisar|aviso] [--opcao]...
+  [--padrao] [--area] [--achado F-NNN]...`, `pendencia lista`, `pendencia responder P-NNN --resposta`,
+  `pendencia resolver P-NNN --nota`. Nunca edite o `pendencias.json` à mão.
 
 Precisa do Node 24 ou mais novo. Se o comando falhar por versão, diga isso à pessoa.
 
 ## O que vem, em ordem
 
-1. Rodada automática com agenda (o nível 4 de automação do perfil).
+1. O laboratório genérico da produção (a outra metade da etapa 5).
 
 ## Regras que já valem
 
