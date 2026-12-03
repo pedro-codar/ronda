@@ -9,6 +9,7 @@ import { runCenarioApagar, runCenarioConferir, runCenarioCriar } from './comando
 import { runDescobrir } from './comandos/descobrir.ts';
 import { runPerfilConferir, runPerfilVer } from './comandos/perfil.ts';
 import { runFechar } from './comandos/fechar.ts';
+import { runSituacao } from './comandos/situacao.ts';
 import { parseBody, runReq, undoGitBashPath } from './comandos/req.ts';
 import { runToken } from './comandos/token.ts';
 import { UsageError } from './comandos/uso.ts';
@@ -61,6 +62,9 @@ Comandos:
              o registro dos achados, com trava entre processos
   fechar --area <área> [--dia AAAA-MM-DD]
              confere a forma da rodada (_rodada.json e relatório), grava o registro e faz o reteste
+  situacao [--abrir]
+             a página da situação (.ronda/dados/situacao.html): estou seguro?, o placar por área, os
+             achados abertos com o conserto, os fechados e o caminho das evidências
   token      as chaves e os logins do cenário, para refazer os curls das evidências (eval)
   versao     mostra a versão instalada
   ajuda      esta mensagem
@@ -220,6 +224,10 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
         escrever,
         escrever,
       );
+    }
+    case 'situacao': {
+      const { values } = opcoes(resto, { abrir: { type: 'boolean' } });
+      return runSituacao(abrirContexto(values.projeto), { abrir: values.abrir === true, catalogo: join(RONDA_DIR, 'catalogo'), versao: versao() }, escrever);
     }
     case 'token': {
       const { values } = opcoes(resto, {});
