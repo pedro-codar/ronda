@@ -3,7 +3,10 @@
 // não leva resposta da API). Daqui sai um retrato pronto para a página, sem HTML.
 import { existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { baseName, DANGERS, loadFindingStates, loadInspections, type Danger, type FindingState, type Inspection, type InspectionResult } from '../achados.ts';
+import { baseName, DANGERS, loadFindingStates, loadInspections, nivelDe, type Danger, type FindingState, type Inspection, type InspectionResult, type Nivel } from '../achados.ts';
+import { lerJson, pastasDoRapido, type Rodada as RodadaDeFora, type VereditoDeFora } from '../rapido/de-fora.ts';
+import type { Leitura, Suspeita } from '../rapido/leitura.ts';
+import { readdirSync } from 'node:fs';
 import { lerHistorico, type Rodada } from '../agenda.ts';
 import { evidenceFile } from '../evidencia.ts';
 import { lerEstadoDoLab, type EstadoDoLab } from '../laboratorio.ts';
@@ -55,6 +58,18 @@ export interface AchadoNoPainel {
   onde?: string;
   /** Ainda expõe alguém: aberto ou corrigido no código, ou fechado no código mas ainda no ar. */
   exposto: boolean;
+  /** Até onde foi provado: de fora (leitura sem login do projeto hospedado) ou completo (Supabase local). */
+  nivel: Nivel;
+}
+
+/** O modo rápido no painel: as suspeitas que ainda não viraram achado e a última leitura de fora. */
+export interface RapidoNoPainel {
+  host?: string;
+  /** As suspeitas sem achado, com o que a última leitura de fora disse do objeto (quando leu). */
+  suspeitas: Array<Suspeita & { deFora?: VereditoDeFora }>;
+  /** Achados provados de fora ainda expostos. */
+  provadas: number;
+  ultimaRodada?: { data: string; pedidos: number; por: string };
 }
 
 export interface ProvaNoPainel {
@@ -100,6 +115,8 @@ export interface Situacao {
   pendencias: Pendencia[];
   /** A última rodada automática (do histórico da agenda), se houve. */
   ultimaAutomatica?: Rodada;
+  /** O modo rápido, quando já rodou neste projeto. */
+  rapido?: RapidoNoPainel;
 }
 
 const ABERTO = (s: FindingState['status']) => s === 'aberto' || s === 'corrigido';
@@ -126,7 +143,7 @@ export function ondeEsta(f: Pick<FindingState, 'status' | 'live'>, testadoNoCodi
   return `Aceito; o que está no ar (commit ${l.commit}) recusa.`;
 }
 const ID_DE_EVIDENCIA = /\b\d{4}-\d{2}-\d{2}\/\d{3,}\b/g;
-const PREFIXO_DO_REGISTRO = /^Registrado na inspeção\.\s*/;
+const PREFIXO_DO_REGISTRO = /^(?:Registrado na inspeção\.|Provado de fora \([^)]*\)\.)\s*/;
 const CONSERTO = /\bconserto(?: proposto)?\s*:\s*/i;
 
 /** Caminho relativo a .ronda/dados/, com barras para a frente (é o href da página). */
@@ -174,6 +191,11 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
     const camada = comClasse.layer === 'projeto' ? 'projeto' : ficha?.camada;
     classe = { id: comClasse.class, ...(ficha ? { titulo: ficha.titulo, arquivo: ficha.arquivo } : {}), ...(camada ? { camada } : {}) };
   }
+  if (!classe && f.nivel === 'provado de fora') {
+    const id = /Classe ([a-z0-9-]+):/.exec(f.history[0]?.note ?? '')?.[1];
+    const ficha = id ? catalogo.get(id) : undefined;
+    if (id) classe = { id, ...(ficha ? { titulo: ficha.titulo, arquivo: ficha.arquivo, camada: ficha.camada } : {}) };
+  }
   const daClasse = classe && !classe.fora ? consertoDaClasse(catalogo.get(classe.id)) : undefined;
 
   // As evidências: a prova (o vazou mais novo) e, no fechado, o reteste (o protegido mais novo). Sem rodada, as
@@ -205,6 +227,17 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
   if (ultimaDoAr && ultimaDoAr !== prova) {
     add(ultimaDoAr.control, 'controle', true);
     add(ultimaDoAr.attack, 'ataque', true);
+  }
+  // As evidências da leitura de fora (rapido/evidencias/<dia>/<hora>-<n>.json): a prova e os retestes.
+  if (f.nivel === 'provado de fora') {
+    for (const e of f.history) {
+      for (const m of e.note.matchAll(/(\d{4}-\d{2}-\d{2})\/(\d{6}-\d{3})/g)) {
+        const id = `${m[1]}/${m[2]}`;
+        if (evs.some((x) => x.id === id)) continue;
+        const arquivo = join(dados, 'rapido', 'evidencias', m[1]!, `${m[2]}.json`);
+        evs.push({ id, papel: e === f.history[0] ? 'leitura sem login' : 'reteste de fora', ...(existsSync(arquivo) ? { caminho: rel(dados, arquivo) } : {}) });
+      }
+    }
   }
   if (!evs.length) for (const e of f.history) for (const id of e.note.match(ID_DE_EVIDENCIA) ?? []) add(id, 'citada');
 
@@ -251,6 +284,37 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
     ...(f.live ? { noAr: { estado: f.live.verdict, commit: f.live.commit, ...(f.live.since ? { desde: f.live.since } : {}), data: f.live.date } } : {}),
     ...(onde ? { onde } : {}),
     exposto: EXPOSTO(f.status, f.live),
+    nivel: nivelDe(f),
+  };
+}
+
+/** O que o modo rápido deixou em .ronda/dados/rapido/ (a leitura e a última rodada de fora), para o painel. */
+export function lerRapido(rondaDir: string, achados: readonly FindingState[]): RapidoNoPainel | undefined {
+  const pastas = pastasDoRapido(rondaDir);
+  let leitura: Leitura | undefined;
+  let rodada: RodadaDeFora | undefined;
+  try {
+    leitura = lerJson<Leitura>(pastas.leitura);
+    const ultima = existsSync(pastas.rodadas) ? readdirSync(pastas.rodadas).filter((n) => n.endsWith('.json')).sort().at(-1) : undefined;
+    rodada = ultima ? lerJson<RodadaDeFora>(join(pastas.rodadas, ultima)) : undefined;
+  } catch {
+    return undefined;
+  }
+  if (!leitura) return undefined;
+  const comAchado = new Set(achados.map((f) => f.target));
+  const suspeitas = (leitura.suspeitas ?? [])
+    .filter((x) => !comAchado.has(x.objeto))
+    .map((x) => {
+      const ev = rodada?.evidencias.find((e) => e.objeto === x.objeto);
+      return { ...x, ...(ev ? { deFora: ev.veredito } : {}) };
+    })
+    .sort((a, b) => ordemDoPerigo(a.perigo) - ordemDoPerigo(b.perigo) || Number(b.de_fora) - Number(a.de_fora));
+  const host = 'host' in leitura.projeto ? leitura.projeto.host : undefined;
+  return {
+    ...(host ? { host } : {}),
+    suspeitas,
+    provadas: achados.filter((f) => f.nivel === 'provado de fora' && EXPOSTO(f.status, f.live)).length,
+    ...(rodada ? { ultimaRodada: { data: rodada.data, pedidos: rodada.pedidos, por: rodada.aprovacao.por } } : {}),
   };
 }
 
@@ -327,6 +391,7 @@ export function lerSituacao(
     pendencias = [];
   }
   const ultimaAutomatica = lerHistorico(dados).at(-1);
+  const rapido = lerRapido(p.rondaDir, estados);
 
   return {
     geradoEm,
@@ -338,6 +403,7 @@ export function lerSituacao(
     rodadas: inspecoes.length,
     pendencias,
     ...(ultimaAutomatica ? { ultimaAutomatica } : {}),
+    ...(rapido ? { rapido } : {}),
   };
 }
 

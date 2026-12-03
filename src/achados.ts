@@ -33,6 +33,15 @@ export const DANGERS = ['critico', 'alto', 'medio', 'baixo'] as const;
 export type Danger = (typeof DANGERS)[number];
 export const DANGER_LABELS: Record<Danger, string> = { critico: 'crítico', alto: 'alto', medio: 'médio', baixo: 'baixo' };
 
+/**
+ * Até onde o achado foi provado. A suspeita (o que a leitura do código aponta, sem prova) não é achado: fica na
+ * leitura do modo rápido. "provado de fora": a leitura sem login do projeto hospedado leu o que não devia.
+ * "provado completo": controle e ataque no Supabase local, com as contas de teste. Sem o campo, completo.
+ */
+export const NIVEIS = ['provado de fora', 'provado completo'] as const;
+export type Nivel = (typeof NIVEIS)[number];
+export const nivelDe = (f: Pick<FindingState, 'nivel'>): Nivel => f.nivel ?? 'provado completo';
+
 /** A trava do achados.json e dos registros. */
 export const STATE_LOCK = 'estado';
 
@@ -74,6 +83,8 @@ export interface FindingState {
   fix?: FixProof;
   /** No ar: a última rodada contra o laboratório (fechar --lab). Sem isto, nunca foi testado no ar. */
   live?: LiveState;
+  /** Até onde foi provado (sem o campo: provado completo). */
+  nivel?: Nivel;
   history: FindingEvent[];
 }
 
@@ -138,6 +149,7 @@ export function parseFindingStates(source: string, file: string): FindingState[]
         throw new FindingError(`${where}: "live" é o que a rodada contra o laboratório do ar disse (verdict, commit, date, evidence): só o fechar --lab o grava.`);
       }
     }
+    if (f.nivel !== undefined && !NIVEIS.includes(f.nivel as Nivel)) throw new FindingError(`${where}: "nivel" precisa ser ${NIVEIS.join(' ou ')}.`);
     if (!Array.isArray(f.history) || f.history.length === 0) throw new FindingError(`${where}: falta "history".`);
     for (const e of f.history as FindingEvent[]) {
       if (!DATE.test(e.date) || !FINDING_STATUSES.includes(e.status)) throw new FindingError(`${where}: evento do histórico com data (AAAA-MM-DD) ou status inválido.`);
@@ -176,6 +188,8 @@ export interface NewFinding {
   /** O que é, numa frase de negócio, e as evidências. */
   note: string;
   date?: string;
+  /** Sem o campo: provado completo. */
+  nivel?: Nivel;
 }
 
 /** Registra um achado novo com o próximo número. O mesmo alvo com o mesmo atacante já registrado é recusado. */
@@ -201,7 +215,8 @@ export function addFinding(input: NewFinding, files: StateFiles, contas?: readon
         attacker: input.attacker,
         status: 'aberto',
         danger: input.danger as Danger,
-        history: [{ date: input.date ?? today(), status: 'aberto', note: `Registrado na inspeção. ${input.note.trim()}` }],
+        ...(input.nivel && input.nivel !== 'provado completo' ? { nivel: input.nivel } : {}),
+        history: [{ date: input.date ?? today(), status: 'aberto', note: `${input.nivel === 'provado de fora' ? 'Provado de fora (leitura sem login do projeto hospedado).' : 'Registrado na inspeção.'} ${input.note.trim()}` }],
       };
       checkedSave([...findings, finding], files.findings);
       return finding;
@@ -306,6 +321,10 @@ export function applyRoundRetest(
     if (!mine.length || f.status === 'aceito') return f;
     const leaked = mine.filter((o) => o.outcome === 'vazou');
     if (leaked.length) {
+      // O furo provado de fora que a rodada completa também provou sobe de nível.
+      if (f.nivel === 'provado de fora' && f.status !== 'fechado') {
+        return { ...f, nivel: 'provado completo' as const, history: [...f.history, { date: day, status: f.status, note: `provado completo (${scope}; evidências ${ids(leaked)})` }] };
+      }
       if (f.status !== 'fechado') return f;
       reopened.push(f.id);
       return { ...f, status: 'aberto' as const, history: [...f.history, { date: day, status: 'aberto' as const, note: `voltou a vazar (${scope}; evidências ${ids(leaked)})` }] };
