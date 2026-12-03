@@ -7,6 +7,9 @@ evidência; quem acha, prova e julga é você, pelas regras do juiz. Siga a orde
 `ronda <comando>` abaixo é `node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" <comando> --projeto <pasta do projeto>`
 (sem `--projeto`, vale a pasta atual).
 
+**Inspeção do que está no ar:** o mesmo roteiro, com `--lab` em todo comando, contra o laboratório do ar (o
+código do commit publicado num 2º Supabase local). Antes, siga o `LABORATORIO.md` até ele estar de pé.
+
 ## 0. Antes de tudo
 
 1. **O perfil e o cenário.** Sem `.ronda/perfil.json`, siga primeiro o `INICIAR.md`. Com ele, rode

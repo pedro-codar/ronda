@@ -1,14 +1,15 @@
 ---
 name: ronda
-description: O Ronda inspeciona a segurança de um projeto Supabase no ambiente local, prova cada furo, propõe o conserto no código do projeto e prova de novo que fechou. Use quando pedirem "/ronda", "/ronda iniciar", "inicia o Ronda neste projeto", "monta o perfil do Ronda", "/ronda inspecionar", "inspeciona a segurança", "inspeciona a área X", "inspeciona o projeto inteiro", "o Ronda acha furo nisto?", "/ronda consertar", "conserta os achados", "aplica o conserto", "versão do Ronda", "o que o Ronda faz".
+description: O Ronda inspeciona a segurança de um projeto Supabase no ambiente local, prova cada furo, propõe o conserto no código do projeto e prova de novo que fechou; com o laboratório do ar, prova também o que está publicado, sem tocar na produção. Use quando pedirem "/ronda", "/ronda iniciar", "/ronda lab", "configura o laboratório", "confere o que está no ar", "o furo ainda está no ar?", "reteste contra o ar", "inicia o Ronda neste projeto", "monta o perfil do Ronda", "/ronda inspecionar", "inspeciona a segurança", "inspeciona a área X", "inspeciona o projeto inteiro", "o Ronda acha furo nisto?", "/ronda consertar", "conserta os achados", "aplica o conserto", "versão do Ronda", "o que o Ronda faz".
 ---
 
 # Ronda
 
-O Ronda está na **etapa 4** (conserto e prova): monta sozinho o perfil e o cenário de teste de um projeto novo,
-inspeciona uma área ou o projeto inteiro provando cada furo com controle e ataque, e conserta no código do
+O Ronda está na **etapa 5** (automação): monta sozinho o perfil e o cenário de teste de um projeto novo,
+inspeciona uma área ou o projeto inteiro provando cada furo com controle e ataque, conserta no código do
 projeto até onde o nível de automação do perfil deixa, provando de novo que fechou sem quebrar quem tem
-direito. Não invente conserto aplicado nem prova sem evidência: diga à pessoa o que já existe e o que vem.
+direito, e sobe o laboratório do ar (um 2º Supabase local com o código do commit publicado) para dizer se cada
+furo está no código, no ar ou nos dois. Não invente conserto aplicado nem prova sem evidência: diga à pessoa o que já existe e o que vem.
 
 **Projeto sem `.ronda/perfil.json`, ou pedido de "iniciar":** siga `${CLAUDE_PLUGIN_ROOT}/skills/ronda/INICIAR.md`
 do começo ao fim, sem pular passo. Nada de prova antes de o perfil e o cenário estarem conferidos.
@@ -18,6 +19,10 @@ do começo ao fim, sem pular passo. Nada de prova antes de o perfil e o cenário
 
 **Pedido de conserto ("conserta os achados", "aplica o conserto do F-NNN"):** siga
 `${CLAUDE_PLUGIN_ROOT}/skills/ronda/CONSERTAR.md` do começo ao fim, sem pular passo. Nenhum nível mescla.
+
+**Pedido sobre o que está no ar ("confere o que está no ar", "sobe o laboratório", "o furo ainda está no
+ar?", "configura o laboratório"):** siga `${CLAUDE_PLUGIN_ROOT}/skills/ronda/LABORATORIO.md` do começo ao fim,
+sem pular passo. Nunca aponte para a produção: o laboratório é local, com o código do ar e os dados de teste.
 
 **Antes de julgar qualquer resultado, leia `${CLAUDE_PLUGIN_ROOT}/skills/ronda/JUIZ.md`** (as 12 regras e os
 quatro vereditos). Para saber o que procurar e como consertar, o catálogo está em
@@ -60,13 +65,20 @@ fora do git do projeto.
   julgar) e `conserto provar` (confere a prova julgada e o código do conserto e marca como `corrigido` o que
   fechou, com o antes e o depois). `corrigido` só o `conserto provar` marca; `fechado`, só o reteste do `fechar`,
   depois que o conserto entra na base.
+- Laboratório do ar: o roteiro está em `LABORATORIO.md`. Usa `lab subir [--commit <ref>]` (o código do commit
+  no ar num 2º Supabase local, com portas e project_id próprios e o cenário de teste), `lab situacao`,
+  `lab parar` (derruba só ele) e `lab reteste [F-NNN ...]` (refaz contra o ar a prova de cada achado e escreve
+  o rascunho da rodada do ar). Com `--lab`, `mapa`, `descobrir`, `varredura`, `req`, `cenario`, `token`,
+  `exclusivo`, `achado` e `fechar` falam com o laboratório; o `fechar --lab` grava o "no ar" de cada achado
+  (vazou ou recusado, com o commit) sem mudar o estado do código.
 - Situação: `situacao [--abrir]` grava e abre `.ronda/dados/situacao.html`, a página para quem não é especialista (estou seguro?, placar por área, achados abertos com o conserto, fechados, evidências); o conserto de cada achado é o que vem depois de "Conserto:" na nota do `achado novo`.
 
 Precisa do Node 24 ou mais novo. Se o comando falhar por versão, diga isso à pessoa.
 
 ## O que vem, em ordem
 
-1. Rodada automática com agenda (o nível 4 de automação do perfil).
+1. Rodada automática com agenda (o nível 4 de automação do perfil) e a caixa de pendências.
+2. O laboratório pela agenda: subir, retestar contra o ar e derrubar sozinho quando o ar andar.
 
 ## Regras que já valem
 
