@@ -1,0 +1,35 @@
+{
+  "senha": "ronda-local-1234",
+  "vitima": "dono-a",
+  "contas": {
+    "dono-a": { "email": "dono-a@exemplo.test", "lado": "A", "papel": "dono" },
+    "membro-a": { "email": "membro-a@exemplo.test", "lado": "A", "papel": "membro" },
+    "dono-b": { "email": "dono-b@exemplo.test", "lado": "B", "papel": "dono" },
+    "membro-b": { "email": "membro-b@exemplo.test", "lado": "B", "papel": "membro" }
+  },
+  "marcas": {
+    "org_a": "aaaa0000-0000-4000-a000-000000000010",
+    "usuario_dono_a": "aaaa0000-0000-4000-a000-000000000001",
+    "usuario_membro_a": "aaaa0000-0000-4000-a000-000000000002",
+    "projeto_a": "aaaa0000-0000-4000-a000-000000000020",
+    "tarefa_a": "aaaa0000-0000-4000-a000-000000000030",
+    "comentario_a": "aaaa0000-0000-4000-a000-000000000040",
+    "fatura_a": "aaaa0000-0000-4000-a000-000000000050",
+    "org_b": "bbbb0000-0000-4000-b000-000000000010",
+    "usuario_dono_b": "bbbb0000-0000-4000-b000-000000000001",
+    "usuario_membro_b": "bbbb0000-0000-4000-b000-000000000002",
+    "projeto_b": "bbbb0000-0000-4000-b000-000000000020",
+    "tarefa_b": "bbbb0000-0000-4000-b000-000000000030",
+    "fatura_b": "bbbb0000-0000-4000-b000-000000000050",
+    "id_de_ninguem": "00000000-0000-4000-8000-000000000000"
+  },
+  "canarios": [
+    { "tabela": "organizacoes", "filtro": "id=eq.{{org_a}}", "texto": "CANARIO-RONDA-A-organizacoes", "dono": "dono-a" },
+    { "tabela": "membros", "filtro": "org_id=eq.{{org_a}}", "texto": "aaaa0000-0000-4000-a000-000000000002", "dono": "dono-a" },
+    { "tabela": "projetos", "filtro": "id=eq.{{projeto_a}}", "texto": "CANARIO-RONDA-A-projetos", "dono": "dono-a" },
+    { "tabela": "tarefas", "filtro": "id=eq.{{tarefa_a}}", "texto": "CANARIO-RONDA-A-tarefas", "dono": "dono-a" },
+    { "tabela": "comentarios", "filtro": "id=eq.{{comentario_a}}", "texto": "CANARIO-RONDA-A-comentarios", "dono": "dono-a" },
+    { "tabela": "faturas", "filtro": "id=eq.{{fatura_a}}", "texto": "CANARIO-RONDA-A-faturas", "dono": "dono-a" }
+  ],
+  "sql": { "criar": "cenario/criar.sql", "apagar": "cenario/apagar.sql" }
+}

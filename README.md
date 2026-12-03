@@ -6,7 +6,7 @@ deixa o Claude da pessoa consertar e prova de novo que fechou sem quebrar quem t
 
 Só roda contra o que está na máquina: banco, API e e-mail do Supabase local. Nunca fala com a produção.
 
-**Estado: etapa 0 (fundação).** O plugin instala e responde; a inspeção chega nas próximas etapas.
+**Estado: etapa 1 (núcleo).** O motor prova um furo com evidência a partir do cenário do projeto; a inspeção completa chega nas próximas etapas.
 
 ## Precisa de
 
@@ -25,6 +25,29 @@ claude plugin install ronda@ronda
 ```
 
 Para testar sem instalar, abra o Claude Code com `claude --plugin-dir <pasta do ronda>`.
+
+## Comandos
+
+```sh
+node src/cli.ts <comando> --projeto <pasta do projeto>   # sem --projeto, vale a pasta atual
+```
+
+A pasta do projeto tem o `supabase/config.toml`: as portas da API, do banco e do e-mail vêm dele, e as chaves do
+Supabase local vêm do `supabase status`. Toda URL passa pela trava de só-local antes de abrir conexão, e o banco
+abre em transação só de leitura (quem escreve no banco é só o cenário). O que o Ronda grava fica em
+`<projeto>/.ronda/dados/` (evidências, achados, registros, logins guardados), e o `.ronda/.gitignore` o deixa fora
+do git do projeto.
+
+| Comando | O que faz |
+| --- | --- |
+| `cenario criar\|conferir\|apagar` | o cenário que o perfil declara em `.ronda/cenario.json` (contas de teste, marcas, canários, SQL de criar e apagar). `conferir` prova pela API que a dona de cada canário o lê |
+| `req --area <área> --como <conta\|sem-login> <MÉTODO> <caminho>` | manda à API local e grava a evidência numerada do dia: pedido, resposta, curl, as linhas de antes de cada PATCH/PUT/DELETE, nenhum token. Aceita `--body`, `--body-arquivo`, `--header`, `--rotulo`, `--sessao-nova`, `--repetir N [--paralelo]` e as marcas do cenário (`{{tarefa_a}}`) |
+| `achado novo\|muda\|ver` | o registro dos achados F-NNN, com trava entre processos |
+| `fechar --area <área> [--dia]` | confere a forma da rodada e do relatório, recusa vazou sem achado, grava o registro e faz o reteste |
+| `token` | `ANON_KEY` e `TOKEN_<CONTA>` prontos para `eval`, para refazer os curls das evidências |
+| `versao`, `ajuda` | |
+
+O sistema-exemplo já tem o perfil escrito à mão em `exemplo/.ronda/`.
 
 ## Desenvolver
 
