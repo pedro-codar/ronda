@@ -365,6 +365,8 @@ export interface InspectionResult {
   attack?: string;
   undo?: string;
   why?: string;
+  /** A classe é do catálogo do projeto (sem isto, do Ronda ou fora do catálogo). */
+  layer?: 'projeto';
 }
 
 export interface Inspection {
@@ -390,6 +392,8 @@ export interface Inspection {
   /** O _rodada.json, relativo à pasta das evidências. */
   rodada?: string;
   coverage?: Array<{ class: string; status: string; why?: string }>;
+  /** O que a rodada ensinou ao catálogo do projeto (as linhas de aprendizado do dia e da área). */
+  learned?: Array<{ class: string; line: string }>;
 }
 
 /** Quem rodou: o nome do git no projeto, senão o usuário da máquina. */
@@ -440,6 +444,7 @@ export interface RecordInput {
   results?: InspectionResult[];
   rodada?: string;
   coverage?: Inspection['coverage'];
+  learned?: Inspection['learned'];
   repo?: string;
   report?: string;
   date?: Date;
@@ -493,6 +498,7 @@ export function recordInspection(input: RecordInput): RecordedInspection {
     ...(input.results ? { results: input.results } : {}),
     ...(input.rodada ? { rodada: input.rodada } : {}),
     ...(input.coverage ? { coverage: input.coverage } : {}),
+    ...(input.learned?.length ? { learned: input.learned } : {}),
   };
   const dir = input.files.inspections;
   mkdirSync(dir, { recursive: true });

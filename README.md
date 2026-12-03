@@ -86,6 +86,22 @@ pendências** (`.ronda/dados/pendencias.json`), que o painel `situacao` mostra n
 ("responde a P-002: a opção 1", ou `pendencia responder P-002 --resposta 1`); a rodada seguinte lê a resposta,
 age e resolve a pendência.
 
+## O catálogo do projeto aprende
+
+O catálogo do Ronda (`catalogo/`, 21 classes) é fixo e muda só pelos mantenedores. Cada projeto tem também o
+seu, em `<projeto>/.ronda/catalogo/`, versionado no repositório do projeto junto com o perfil; a inspeção lê os
+dois. No fim de cada área, o Claude pergunta "o que esta rodada ensinou?":
+
+- o aprendizado de uma classe que já existe (um jeito de achar ou uma armadilha de prova deste projeto) entra
+  direto, numa linha datada em `<classe>.aprendizado.md`, e o relatório da rodada o cita;
+- um furo que **vazou** (controle e ataque provados) e que nenhuma classe cobre vira proposta de classe nova
+  (`catalogo propor`), com o texto pronto, na caixa de pendências. O mesmo tipo de furo provado em duas áreas
+  é proposto sempre. Só a resposta "aprovar" da pessoa grava a classe em `.ronda/catalogo/`, e ela vale a
+  partir da próxima rodada; na rodada automática, nada é gravado sem essa aprovação.
+
+O painel e o relatório dizem de qual catálogo veio cada achado. Nada do catálogo do projeto sai da máquina nem
+volta para o Ronda.
+
 ## Precisa de
 
 - Node 24 ou mais novo (roda o TypeScript direto, sem etapa de build)
@@ -133,6 +149,9 @@ do git do projeto.
 | `agenda gatilho [--so-olhar] [--json]` | a rodada automática (nível 4) só trabalha se algo mudou desde a última: diz o que mudou, as áreas para olhar e o estado da árvore, e pega o exclusivo; sem mudança, ou com o Supabase local desligado, sai 9 em segundos |
 | `agenda fim --resumo <texto> [--parou <motivo>]` | fecha a rodada: o que ela viu vira a régua do próximo gatilho (a que parou é refeita) |
 | `agenda ver` | a agenda do perfil, as últimas rodadas e como registrar (app Claude, `/loop`, ou o script do agendador do sistema em `.ronda/dados/agenda/`) |
+| `catalogo lista\|ver <classe>` | o catálogo nas duas camadas (o do Ronda e o do projeto), com os aprendizados, as propostas na caixa e os tipos de furo vistos fora do catálogo; `ver` mostra a página e o que o projeto aprendeu dela |
+| `catalogo propor --id --arquivo --achado F-NNN... --por-que [--kind] [--substitui P-NNN]` | a classe nova só com prova (o vazou numa rodada fechada, que nenhuma classe cobre): confere a página e a deixa na caixa de pendências (aprovar, ajustar, recusar); "aprovar" a grava em `.ronda/catalogo/` |
+| `catalogo aprender --classe --area --caso --onde --muda` | o que a rodada ensinou sobre uma classe que já existe, numa linha datada no anexo dela |
 | `pendencia nova\|lista\|responder\|resolver` | a caixa de pendências: a rodada guarda a pergunta (`--tipo decisao\|duvida\|revisar\|aviso`, `--opcao`, `--padrao`, `--area`, `--achado`), a pessoa responde (o texto ou o número da opção), a rodada seguinte resolve dizendo o que fez |
 | `token` | `ANON_KEY` e `TOKEN_<CONTA>` prontos para `eval`, para refazer os curls das evidências |
 | `lab subir [--commit <ref>] \| situacao \| parar` | o laboratório do ar: o código do commit publicado num 2º Supabase local (portas e project_id próprios, cópia no temporário, o cenário de teste); `situacao` diz se o ar andou; `parar` derruba só ele, confere o Docker e apaga a cópia (as evidências do ar ficam) |

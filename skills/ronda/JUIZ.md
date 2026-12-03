@@ -2,8 +2,10 @@
 
 Quem inspeciona é o Claude: explora, manda as requisições, dá o veredito e escreve o relatório. O Ronda dá o
 laboratório (as empresas de teste A e B, com dados marcados) e grava a evidência de cada requisição. Estas
-regras decidem o veredito de todo teste, em toda classe do [catálogo](../../catalogo/_COMO-USAR.md). Siga
-todas, sempre; no relatório, cite o número da regra quando o veredito depender dela.
+regras decidem o veredito de todo teste, em toda classe do [catálogo](../../catalogo/_COMO-USAR.md): as do
+Ronda e as do catálogo do projeto (`.ronda/catalogo/`). Uma classe do projeto ou um aprendizado diz onde achar
+e como provar naquele projeto, mas nunca afrouxa uma regra daqui. Siga todas, sempre; no relatório, cite o
+número da regra quando o veredito depender dela.
 
 ## As palavras
 
@@ -95,6 +97,8 @@ Cada resultado diz a prova (`proof`); o `fechar` confere se ela tem as evidênci
 - **Todo `vazou` vira achado na hora** (`achado novo`), antes do `fechar`, sem perguntar: um achado por
   alvo e atacante, com as duas evidências e o conserto da classe já adaptado ao código do projeto. O
   `fechar` recusa a rodada com `vazou` sem achado.
+- **Classe nova só com prova:** só um `vazou` por estas regras (o controle e o ataque, numa rodada fechada)
+  sustenta uma proposta de classe para o catálogo do projeto. Hipótese, `inconclusivo` e dúvida nunca.
 - **O reteste** de um achado usa o mesmo atacante e a mesma requisição. Fechado é o ataque recusado
   (veredito `protegido` pelas regras acima) **e** o controle ainda passando, mais cada caminho legítimo que
   o conserto tocou. Ataque recusado com o controle quebrado não é fechado: o conserto quebrou o app.

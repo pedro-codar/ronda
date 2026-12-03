@@ -22,7 +22,12 @@ código do commit publicado num 2º Supabase local). Antes, siga o `LABORATORIO.
 3. **As regras.** Leia `${CLAUDE_PLUGIN_ROOT}/skills/ronda/JUIZ.md` inteiro e
    `${CLAUDE_PLUGIN_ROOT}/catalogo/_COMO-USAR.md`, e a linha de abertura de cada classe em
    `${CLAUDE_PLUGIN_ROOT}/catalogo/` (o que é e quando vale). Leia as classes inteiras quando forem provar.
-4. **O projeto.** Leia `.ronda/PERFIL.md` (o que o sistema é, os papéis e as regras da casa), o `perfil.json`
+4. **O catálogo do projeto.** `ronda catalogo lista`: as classes do Ronda e as do projeto (`.ronda/catalogo/`,
+   que este projeto aprovou), os aprendizados de cada classe, as propostas na caixa e os tipos de furo que já
+   apareceram fora do catálogo. As classes do projeto valem como as do Ronda: escolha, prove e cubra todas. Para
+   provar uma classe, leia-a com `ronda catalogo ver <classe>`: a página e o que este projeto já aprendeu dela
+   (um anexo com as armadilhas e os jeitos de achar daqui), que vale tanto quanto a página.
+5. **O projeto.** Leia `.ronda/PERFIL.md` (o que o sistema é, os papéis e as regras da casa), o `perfil.json`
    (a empresa, os papéis e as áreas) e o `.ronda/cenario.json` (as contas e as marcas).
 
 **As contas do cenário são os `--como`.** As páginas do catálogo dizem `--como empresa-a` (a dona dos dados da
@@ -96,9 +101,13 @@ conferir que voltou. Linha que você criou, apague. O `undo` do resultado é a e
 ### 1.5 Além do catálogo
 
 O catálogo é piso, não teto. Procure o que não cabe em nenhuma classe: a regra de negócio da área (o
-limite, o desconto, a aprovação), o fluxo que pula uma etapa, o dado sensível em lugar inesperado. Prove do
-mesmo jeito. Na rodada, o resultado usa `"class": "fora-do-catalogo"`, com `kind` (o tipo em poucas
-palavras com hífen) e `why`.
+limite, o desconto, a aprovação), o fluxo que pula uma etapa, o dado sensível em lugar inesperado, o código
+que monta o que o banco executa. Prove do mesmo jeito. Na rodada, o resultado usa `"class": "fora-do-catalogo"`,
+com `kind` (o tipo em poucas palavras com hífen) e `why`. Achou numa classe que existe um furo que o "Onde
+achar" dela não acharia: registre na classe, com o `kind` também.
+
+O `kind` é como o Ronda reconhece o mesmo tipo de furo em outra área: antes de escolher um, veja os que o
+`catalogo lista` mostra e repita o mesmo nome quando o furo for do mesmo tipo.
 
 ### 1.6 Os achados
 
@@ -157,8 +166,10 @@ Em dúvida entre dois, o de cima, com o porquê no relatório.
 }
 ```
 
-- Toda classe do catálogo (os arquivos de `${CLAUDE_PLUGIN_ROOT}/catalogo/` que não começam com `_`) aparece
-  em `results` ou em `coverage`. Monte a lista pelos arquivos, nunca de memória.
+- Toda classe do catálogo, as do Ronda e as do projeto (a lista do `ronda catalogo lista`), aparece em
+  `results` ou em `coverage`. Monte a lista pelo comando, nunca de memória.
+- No relatório, cada vazou diz a classe e de qual catálogo ela veio: "(catálogo do Ronda)" ou "(catálogo do
+  projeto)". O `fechar` cobra a frase "catálogo do projeto" quando a rodada usou uma classe dele.
 - `attacker`: `sem-login`, o apelido de uma conta do cenário, ou `nova` (quem se cadastra pelo cadastro
   público: o `--como nova`, qualquer que seja o e-mail). A dona do dado nunca ataca o próprio dado.
 - `owner`: a conta dona do dado, quando não é a vítima do cenário (na leitura, o controle é dela).
@@ -169,7 +180,23 @@ Em dúvida entre dois, o de cima, com o porquê no relatório.
   parênteses (`<tabela> (escrita)`), porque `protegido` com o alvo e o atacante de um achado aberto o fecha
   no reteste.
 
-### 1.8 Fechar
+### 1.8 O que esta rodada ensinou?
+
+Antes de fechar, pergunte-se: a rodada achou um jeito de errar deste projeto que uma classe não acharia
+sozinha, ou caiu numa armadilha de prova que custou tempo? Cada candidata passa pelas **quatro condições do
+aprendizado** (`${CLAUDE_PLUGIN_ROOT}/catalogo/_COMO-USAR.md`, "O catálogo do projeto aprende"). Passou: grave
+você mesmo, sem perguntar, no anexo da classe:
+
+```sh
+ronda catalogo aprender --classe <classe> --area <área> --caso "<o que a rodada viu>" \
+  --onde "<o objeto, a função, a tela>" --muda "<o que muda no jeito de achar ou de provar>"
+```
+
+Não passou: fica fora, e o resumo diz por quê em meia linha. O aprendizado aparece no relatório: em "O que não
+foi testado e por quê", a linha **catálogo do projeto:** com a classe e o que se aprendeu (o `fechar` cobra).
+Nunca edite à mão a linha de outra rodada; a que envelheceu ganha no fim " (superado em AAAA-MM-DD: <motivo>)".
+
+### 1.9 Fechar
 
 ```sh
 ronda fechar --area <área>
@@ -177,6 +204,26 @@ ronda fechar --area <área>
 
 Ele não julga: confere a forma e recusa dizendo tudo o que está errado. Corrija o que ele listou e rode de
 novo. Passou: grava o registro e faz o reteste dos achados.
+
+### 1.10 Classe nova?
+
+Um furo que vazou e que nenhuma classe cobre bem (veio da busca além do catálogo, com um `kind`) pode virar
+classe do catálogo do projeto, só se passar pelas **quatro condições da classe nova** do `_COMO-USAR.md`. O
+`fechar` (e o `catalogo lista`) avisa **PROPOSTA DE CLASSE** quando o mesmo `kind` vazou em duas áreas: aí a
+proposta é obrigatória, antes de terminar a inspeção. Escreva a página no formato do
+`${CLAUDE_PLUGIN_ROOT}/catalogo/_MODELO.md`, com exemplos genéricos (os nomes deste projeto só onde ajudam a
+achar), num arquivo fora de `.ronda/catalogo/`, e rode:
+
+```sh
+ronda catalogo propor --id <id-da-classe> --arquivo <página.md> --kind <o kind> --achado F-NNN --achado F-NNN \
+  --por-que "<por que nenhuma classe do Ronda nem do projeto o cobre bem>"
+```
+
+Ele confere a forma e a prova (cada F-NNN com o vazou numa rodada fechada) e deixa a proposta na caixa de
+pendências, com o texto pronto e as opções aprovar, ajustar e recusar. **Nunca grave em `.ronda/catalogo/` à
+mão nem responda a pendência por ela:** só a pessoa aprova, e a classe aprovada vale a partir da próxima
+rodada. Recusada, o mesmo tipo não volta a ser proposto. Ajuste pedido: reescreva e proponha de novo com
+`--substitui P-NNN`.
 
 ## 2. O projeto inteiro
 
@@ -196,7 +243,9 @@ novo. Passou: grava o registro e faz o reteste dos achados.
    outros segredos), o Realtime e as URLs de retorno. Nas classes que são de uma área, a cobertura desta
    rodada diz `não se aplica` com a área que as cobriu.
 5. **O resumo para a pessoa**, numa mensagem: o placar por área (vazou, protegido, inconclusivo), os achados
-   novos (o F-NNN, uma frase, o perigo), o que ficou sem teste e por quê, e o que apareceu fora do catálogo.
+   novos (o F-NNN, uma frase, o perigo, e a classe com o catálogo de onde veio), o que ficou sem teste e por
+   quê, o que apareceu fora do catálogo, e o que a rodada ensinou ao catálogo do projeto (os aprendizados
+   gravados e as propostas na caixa, com o P-NNN; se nenhum, diga "nenhum" e por quê).
    Feche com uma linha: para consertar, a pessoa pede "conserta os achados" (o roteiro do `CONSERTAR.md`, até
    onde o nível de automação do perfil deixa).
 
@@ -213,5 +262,7 @@ novo. Passou: grava o registro e faz o reteste dos achados.
 - Prova fora do `req` (curl à mão, a tela, o banco): ajuda a explorar, não entra no relatório (regra 11).
 - Veredito sem as duas evidências (regra 12), ou `protegido` sem o controle passando (regra 1).
 - Mudar o projeto para a prova passar (policy, grant, função, dado de usuário real): a inspeção só lê o
-  projeto e escreve pelo `req`, desfazendo.
+  projeto e escreve pelo `req`, desfazendo. A única escrita no repositório do projeto é o anexo de aprendizado
+  (`catalogo aprender`); a classe nova só entra pela aprovação da pessoa.
+- Mandar o catálogo do projeto (ou qualquer coisa dele) para fora da máquina, ou sugerir que vá para o plugin.
 - Falar com endereço fora da máquina, ou mandar em lote para Edge que fala com fora sem a aprovação da pessoa.

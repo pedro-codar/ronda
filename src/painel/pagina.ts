@@ -136,6 +136,7 @@ function itemDaCaixa(p: Pendencia): string {
       <div class="topo"><b class="id">${esc(p.id)}</b> <span class="chip ${p.estado === 'respondida' ? 'verde' : p.tipo === 'aviso' ? 'amarelo' : 'cinza'}">${esc(p.estado === 'respondida' ? 'respondida' : ROTULO_DO_TIPO[p.tipo])}</span> <span class="pequeno">${meta.join(' · ')}</span></div>
       <div class="oque">${texto(p.titulo)}</div>
       ${p.detalhe ? `<div class="pequeno">${texto(p.detalhe)}</div>` : ''}
+      ${p.proposta ? `<div class="pequeno">O texto da classe proposta: <a href="${href(p.proposta.arquivo)}"><code>${esc(p.proposta.arquivo)}</code></a>. Aprovada, ela vai para <code>.ronda/catalogo/${esc(p.proposta.classe)}.md</code>, no repositório do projeto; nada sai da máquina.</div>` : ''}
       ${opcoes}
       ${resposta}
       ${comoResponder}
@@ -206,7 +207,8 @@ function linkDaClasse(a: AchadoNoPainel): string {
   if (!c) return '<span class="pequeno">classe ainda não registrada numa rodada</span>';
   if (c.fora !== undefined) return `fora do catálogo${c.fora ? `: ${texto(c.fora)}` : ''}`;
   const nome = texto(c.titulo ?? c.id);
-  return c.arquivo ? `<a href="${esc(pathToFileURL(c.arquivo).href)}">${nome}</a>` : nome;
+  const camada = c.camada === 'projeto' ? ' <span class="pequeno">(do catálogo do projeto)</span>' : c.camada === 'ronda' ? ' <span class="pequeno">(do catálogo do Ronda)</span>' : '';
+  return `${c.arquivo ? `<a href="${esc(pathToFileURL(c.arquivo).href)}">${nome}</a>` : nome}${camada}`;
 }
 
 function evidencias(a: AchadoNoPainel): string {
