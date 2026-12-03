@@ -11,7 +11,7 @@ import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { aprovacaoDoDia, gravarAprovacao, lerAprovacoes, tituloDaPendenciaDoLote } from '../src/aprovacoes.ts';
 import { rodar } from '../src/cli.ts';
 import { runAprovarLote } from '../src/comandos/aprovar.ts';
-import { curlOf, parseCampo, parseHeaders, planReq, runReq, sendReq } from '../src/comandos/req.ts';
+import { curlOf, formaDaResposta, parseCampo, parseHeaders, planReq, runReq, sendReq } from '../src/comandos/req.ts';
 import { UsageError } from '../src/comandos/uso.ts';
 import { lerContasNovas } from '../src/contas-novas.ts';
 import type { Contexto } from '../src/contexto.ts';
@@ -283,7 +283,10 @@ test('a corrida: N cadastros simultâneos, cada um com um e-mail novo, passam do
   const novas = lerContasNovas(ctx.dirs.contasNovas);
   assert.equal(novas.length, 6);
   for (const n of novas) assert.ok(!evidencias().includes(n.senha));
-  assert.ok(sent.ev.repeat!.variantes!.length >= 1);
+  // as respostas se agrupam pela forma: o convite gravado (cada um com o seu e-mail) e a recusa do teto
+  const variantes = sent.ev.repeat!.variantes!;
+  assert.deepEqual(variantes.map((v) => [v.status, v.vezes]).sort(), [[201, convites.length], [403, 6 - convites.length]].filter(([, n]) => n).sort());
+  assert.equal(formaDaResposta('{"id":"aaaa0000-0000-4000-a000-000000000010","em":"2026-12-03T18:20:41.04+00:00","email":"nova-mx7v-d2fa88@nova.ronda.test"}'), '{"id":"<id>","em":"<data>","email":"<e-mail novo>"}');
 });
 
 // ---------------------------------------------------------------------------------------------------------

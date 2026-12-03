@@ -110,7 +110,7 @@ export interface Evidence {
     distinctBodies: number;
     /** Com {{n}} ou {{email_novo}}: o que foi de fato em cada envio (o número, o status e o que mudou). */
     envios?: EnvioDoLote[];
-    /** As respostas diferentes (status e corpo), com os envios de cada uma: a recusa também é prova. */
+    /** As respostas diferentes (status e corpo, fora id, data e e-mail gerado), com os envios de cada uma: a recusa também é prova. */
     variantes?: Array<{ status: number; vezes: number; envios: number[]; body: string }>;
   };
   curl: string;

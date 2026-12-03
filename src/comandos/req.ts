@@ -569,12 +569,23 @@ export async function travaDoServicoDeFora(ctx: Contexto, plan: Pick<ReqPlan, 'm
   );
 }
 
-/** As respostas do lote agrupadas (status e corpo iguais), com os envios de cada uma: a recusa também é prova. */
+/** O corpo sem o que muda a cada envio (ids, datas, os e-mails gerados), para agrupar as respostas do lote. */
+export function formaDaResposta(body: string): string {
+  return body
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<id>')
+    .replace(/\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?/g, '<data>')
+    .replace(/nova-[a-z0-9]+-[a-f0-9]{6}@nova\.ronda\.test/g, '<e-mail novo>');
+}
+
+/**
+ * As respostas do lote agrupadas pela forma (status e corpo iguais, fora o id, a data e o e-mail gerado de cada
+ * uma), com os envios de cada grupo e o corpo do primeiro: a recusa também é prova.
+ */
 export function variantesDasRespostas(responses: readonly ApiResponse[], segredos: ReqPlan['segredos'] = []): NonNullable<NonNullable<Evidence['repeat']>['variantes']> {
   const grupos = new Map<string, { status: number; vezes: number; envios: number[]; body: string }>();
   responses.forEach((r, i) => {
     const body = semSegredos(redact(r.text), segredos);
-    const chave = `${r.status}\n${body}`;
+    const chave = `${r.status}\n${formaDaResposta(body)}`;
     const g = grupos.get(chave);
     if (g) {
       g.vezes++;
