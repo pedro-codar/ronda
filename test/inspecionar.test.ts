@@ -11,7 +11,7 @@ import { RONDA_DIR, rodar, SAIDA } from '../src/cli.ts';
 const SKILL = join(RONDA_DIR, 'skills', 'ronda');
 const NOMES_DO_EXEMPLO = ['organizacoes', 'organização', 'membros', 'projetos', 'tarefas', 'comentarios', 'faturas', 'org_id', 'eh_membro', 'org_atual', 'fatura_detalhe', 'resumo_faturas'];
 
-for (const arquivo of ['INSPECIONAR.md', 'SKILL.md']) {
+for (const arquivo of ['INSPECIONAR.md', 'SKILL.md', 'CONSERTAR.md']) {
   test(`${arquivo} é genérico: nenhum nome do sistema-exemplo`, () => {
     const texto = readFileSync(join(SKILL, arquivo), 'utf8').toLowerCase();
     assert.deepEqual(NOMES_DO_EXEMPLO.filter((n) => texto.includes(n)), []);
@@ -19,7 +19,7 @@ for (const arquivo of ['INSPECIONAR.md', 'SKILL.md']) {
 }
 
 test('o código do mapa e da varredura também não traz nome do exemplo', () => {
-  for (const arquivo of ['mapa.ts', 'varredura.ts', 'comandos/mapa.ts', 'comandos/varredura.ts', 'exclusivo.ts']) {
+  for (const arquivo of ['mapa.ts', 'varredura.ts', 'comandos/mapa.ts', 'comandos/varredura.ts', 'exclusivo.ts', 'conserto.ts', 'comandos/conserto.ts', 'git.ts']) {
     const texto = readFileSync(join(RONDA_DIR, 'src', arquivo), 'utf8').toLowerCase();
     assert.deepEqual(NOMES_DO_EXEMPLO.filter((n) => new RegExp(`\\b${n}\\b`).test(texto)), [], arquivo);
   }

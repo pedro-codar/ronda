@@ -41,8 +41,10 @@ test('atacante fora do cenário, perigo inválido e "fechado" à mão são recus
   addFinding(novo(), f, contas);
   assert.throws(() => changeFinding({ id: 'F-001', note: 'arrumei', status: 'fechado' }, f, contas), /só o reteste/);
   assert.throws(() => changeFinding({ id: 'F-001', note: 'fica', status: 'aceito' }, f, contas), /motivo/);
-  const mudado = changeFinding({ id: 'F-001', note: 'o projeto arrumou', status: 'corrigido' }, f, contas);
-  assert.equal(mudado.status, 'corrigido');
+  // "Corrigido" é só da prova do conserto (conserto provar), nunca à mão.
+  assert.throws(() => changeFinding({ id: 'F-001', note: 'o projeto arrumou', status: 'corrigido' }, f, contas), /só a prova do conserto/);
+  const mudado = changeFinding({ id: 'F-001', note: 'fica aberto por enquanto', status: 'aceito', reason: 'a pessoa decidiu' }, f, contas);
+  assert.equal(mudado.status, 'aceito');
   assert.equal(mudado.history.length, 2);
 });
 

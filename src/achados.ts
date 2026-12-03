@@ -4,21 +4,23 @@
 //
 // Regra principal: achado só FECHA quando uma rodada do `fechar` traz o mesmo alvo, com o mesmo atacante,
 // protegido (controle e ataque gravados pelo `req`). Achado fechado que volta a vazar REABRE sozinho.
-// "Corrigido" (o projeto diz que arrumou, falta o reteste) e "aceito" (aberto de propósito, com o motivo) são
-// marcados à mão. Quem lê, muda e grava segura a trava do estado: duas sessões ao mesmo tempo recebem números
+// "Corrigido" é o conserto provado pelo `conserto provar` (o mesmo ataque recusado, quem tem direito ainda
+// consegue, nenhuma regressão), numa branch que ainda não entrou na base; ele leva as evidências de antes e de
+// depois (src/conserto.ts). "Aceito" (aberto de propósito, com o motivo) se marca à mão. Quem lê, muda e grava segura a trava do estado: duas sessões ao mesmo tempo recebem números
 // diferentes e nenhuma apaga a entrada da outra.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { readFileSettled, withLock, writeFileAtomic } from './lock.ts';
+import type { FixProof } from './conserto.ts';
 import { CONTA_NOVA } from './contas-novas.ts';
 import { SEM_LOGIN } from './perfil.ts';
 
 export const FINDING_STATUSES = ['aberto', 'corrigido', 'fechado', 'aceito'] as const;
 export type FindingStatus = (typeof FINDING_STATUSES)[number];
-/** Os estados que se marcam à mão. "Fechado" nunca: só o reteste do `fechar` fecha. */
-export const MANUAL_STATUSES = ['aberto', 'corrigido', 'aceito'] as const;
+/** Os estados que se marcam à mão. "Corrigido" só a prova do conserto marca; "fechado", só o reteste do `fechar`. */
+export const MANUAL_STATUSES = ['aberto', 'aceito'] as const;
 
 /** O perigo do achado, pela régua do juiz. O código só confere que veio. */
 export const DANGERS = ['critico', 'alto', 'medio', 'baixo'] as const;
@@ -49,6 +51,8 @@ export interface FindingState {
   danger?: Danger;
   /** Obrigatório quando aceito: por que fica aberto de propósito. */
   reason?: string;
+  /** A prova do conserto (corrigido, e o fechado que passou por ela): as evidências de antes e de depois. */
+  fix?: FixProof;
   history: FindingEvent[];
 }
 
@@ -101,6 +105,12 @@ export function parseFindingStates(source: string, file: string): FindingState[]
     if (!FINDING_STATUSES.includes(f.status as FindingStatus)) throw new FindingError(`${where}: "status" precisa ser ${FINDING_STATUSES.join(', ')}.`);
     if (f.danger !== undefined && !DANGERS.includes(f.danger as Danger)) throw new FindingError(`${where}: "danger" precisa ser ${DANGERS.join(', ')}.`);
     if (f.status === 'aceito' && (typeof f.reason !== 'string' || !f.reason.trim())) throw new FindingError(`${where}: achado aceito precisa do motivo em "reason".`);
+    if (f.fix !== undefined) {
+      const fx = f.fix as Partial<FixProof>;
+      if (!fx || typeof fx !== 'object' || typeof fx.date !== 'string' || typeof fx.before?.attack !== 'string' || typeof fx.after?.attack !== 'string') {
+        throw new FindingError(`${where}: "fix" é a prova do conserto (date, before.attack, after.attack): só o conserto provar a grava.`);
+      }
+    }
     if (!Array.isArray(f.history) || f.history.length === 0) throw new FindingError(`${where}: falta "history".`);
     for (const e of f.history as FindingEvent[]) {
       if (!DATE.test(e.date) || !FINDING_STATUSES.includes(e.status)) throw new FindingError(`${where}: evento do histórico com data (AAAA-MM-DD) ou status inválido.`);
@@ -113,6 +123,11 @@ export function parseFindingStates(source: string, file: string): FindingState[]
 export function loadFindingStates(file: string): FindingState[] {
   const text = readFileSettled(file);
   return text === undefined ? [] : parseFindingStates(text, file);
+}
+
+/** Grava o achados.json depois de conferir a forma. Quem chama segura a trava do estado. */
+export function saveFindingStates(findings: FindingState[], file: string): void {
+  checkedSave(findings, file);
 }
 
 function checkedSave(findings: FindingState[], file: string): void {
@@ -184,7 +199,7 @@ export interface FindingChange {
 export function changeFinding(change: FindingChange, files: StateFiles, contas?: readonly string[]): FindingState {
   if (!change.note.trim()) throw new FindingError('a mudança precisa da nota: o que mudou e por quê (vira linha do histórico).');
   if (change.status !== undefined && !(MANUAL_STATUSES as readonly string[]).includes(change.status)) {
-    throw new FindingError(`o estado à mão precisa ser ${MANUAL_STATUSES.join(', ')}: "fechado" só o reteste do fechar marca.`);
+    throw new FindingError(`o estado à mão precisa ser ${MANUAL_STATUSES.join(', ')}: "corrigido" só a prova do conserto marca (conserto provar), e "fechado" só o reteste do fechar.`);
   }
   if (change.danger !== undefined && !DANGERS.includes(change.danger as Danger)) throw new FindingError(`o perigo precisa ser ${DANGERS.join(', ')}.`);
   if (change.attacker !== undefined && !isAttacker(change.attacker, contas)) throw new FindingError('quem explora precisa ser sem-login ou o apelido de uma conta do cenário.');
@@ -200,6 +215,8 @@ export function changeFinding(change: FindingChange, files: StateFiles, contas?:
       if (change.danger !== undefined) f.danger = change.danger as Danger;
       if (change.status !== undefined) f.status = change.status as FindingStatus;
       if (change.reason !== undefined) f.reason = change.reason;
+      // Reaberto à mão (a branch do conserto foi descartada, por exemplo): a prova antiga deixa de valer.
+      if (change.status === 'aberto') delete f.fix;
       if (f.status !== 'aceito') delete f.reason;
       f.history.push({ date: change.date ?? today(), status: f.status, note: change.note.trim() });
       checkedSave(findings, files.findings);
@@ -241,15 +258,20 @@ export function openWithoutDanger(area: string, findings: readonly FindingState[
  * O reteste, no `fechar`. Para cada achado, os resultados da rodada no mesmo alvo e com o MESMO atacante (se
  * algum vazou, conta vazou; senão, protegido conta como recusa): aberto ou corrigido e recusado FECHA;
  * fechado e vazou REABRE. Aceito não muda. O histórico guarda os ids das evidências.
+ *
+ * O corrigido cujo conserto ainda não entrou na base (`merged` diz false para o commit da prova) não fecha: o
+ * banco local tem o conserto, mas o código que vai ao ar ainda não. Fica corrigido, em `waiting`.
  */
 export function applyRoundRetest(
   findings: readonly FindingState[],
   outcomes: readonly RoundOutcome[],
   date: string,
   scope: string,
-): { findings: FindingState[]; closed: string[]; reopened: string[] } {
+  merged?: (commit: string) => boolean,
+): { findings: FindingState[]; closed: string[]; reopened: string[]; waiting: string[] } {
   const closed: string[] = [];
   const reopened: string[] = [];
+  const waiting: string[] = [];
   const day = date.slice(0, 10);
   const ids = (list: readonly RoundOutcome[]) => [...new Set(list.flatMap((o) => o.evidence))].join(', ');
   const next = findings.map((f) => {
@@ -261,13 +283,17 @@ export function applyRoundRetest(
       reopened.push(f.id);
       return { ...f, status: 'aberto' as const, history: [...f.history, { date: day, status: 'aberto' as const, note: `voltou a vazar (${scope}; evidências ${ids(leaked)})` }] };
     }
+    if (f.status === 'corrigido' && f.fix?.commit && merged && !merged(f.fix.commit)) {
+      waiting.push(f.id);
+      return f;
+    }
     if (f.status === 'aberto' || f.status === 'corrigido') {
       closed.push(f.id);
       return { ...f, status: 'fechado' as const, history: [...f.history, { date: day, status: 'fechado' as const, note: `reteste recusou (${scope}; evidências ${ids(mine)})` }] };
     }
     return f;
   });
-  return { findings: next, closed, reopened };
+  return { findings: next, closed, reopened, waiting };
 }
 
 export interface InspectionResult {
@@ -355,11 +381,15 @@ export interface RecordInput {
   report?: string;
   date?: Date;
   files: StateFiles;
+  /** O commit do conserto já entrou na base? (o reteste só fecha o corrigido que entrou) */
+  merged?: (commit: string) => boolean;
 }
 
 export interface RecordedInspection {
   inspection: Inspection;
   file: string;
+  /** Os corrigidos que o reteste recusou de novo, mas cujo conserto ainda não entrou na base. */
+  waiting?: string[];
   /** Os registros da mesma rodada que este substituiu (nome do arquivo). */
   replaced?: string[];
 }
@@ -368,7 +398,7 @@ export interface RecordedInspection {
 export function recordInspection(input: RecordInput): RecordedInspection {
   const date = (input.date ?? new Date()).toISOString();
   const findings = loadFindingStates(input.files.findings);
-  const retest = applyRoundRetest(findings, input.roundOutcomes, date, input.scope);
+  const retest = applyRoundRetest(findings, input.roundOutcomes, date, input.scope, input.merged);
   if (retest.closed.length || retest.reopened.length) checkedSave(retest.findings, input.files.findings);
   const leaked = [...new Set(input.roundOutcomes.filter((o) => o.outcome === 'vazou').map((o) => baseName(o.target)))].sort();
   const commit = commitOf(input.repo);
@@ -393,7 +423,7 @@ export function recordInspection(input: RecordInput): RecordedInspection {
   const replaced = replaceSameRound(dir, inspection);
   const file = join(dir, inspectionFileName(inspection));
   writeFileSync(file, `${JSON.stringify(inspection, null, 2)}\n`, 'utf8');
-  return { inspection, file, ...(replaced.length ? { replaced } : {}) };
+  return { inspection, file, ...(replaced.length ? { replaced } : {}), ...(retest.waiting.length ? { waiting: retest.waiting } : {}) };
 }
 
 /**

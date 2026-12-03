@@ -34,6 +34,8 @@ export interface CloseInput {
   files: StateFiles;
   repo?: string;
   date?: Date;
+  /** O commit do conserto já entrou na base? Sem isto, o reteste fecha o corrigido como antes. */
+  merged?: (commit: string) => boolean;
 }
 
 export type CloseResult = { ok: false; problems: string[] } | { ok: true; round: Round; record: RecordedInspection };
@@ -107,6 +109,7 @@ export function closeRound(input: CloseInput): CloseResult {
     files: input.files,
     ...(input.repo ? { repo: input.repo } : {}),
     ...(input.date ? { date: input.date } : {}),
+    ...(input.merged ? { merged: input.merged } : {}),
   });
   return { ok: true, round, record };
 }
@@ -119,6 +122,7 @@ export function recordLines(r: RecordedInspection): string[] {
   if (r.replaced?.length) lines.push(`  Mesma rodada fechada de novo: substituiu ${r.replaced.join(', ')}.`);
   if (r.inspection.closed.length) lines.push(`  Reteste FECHOU: ${r.inspection.closed.join(', ')} (a requisição agora é recusada).`);
   if (r.inspection.reopened.length) lines.push(`  ATENÇÃO, REABRIU: ${r.inspection.reopened.join(', ')} (voltou a vazar).`);
+  if (r.waiting?.length) lines.push(`  Recusado de novo, mas o conserto ainda não entrou na base: ${r.waiting.join(', ')} seguem corrigidos até a branch ser mesclada.`);
   return lines;
 }
 

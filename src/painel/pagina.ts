@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { DANGER_LABELS, type Danger } from '../achados.ts';
 import { hasToken, redact } from '../evidencia.ts';
 import { SEM_LOGIN } from '../perfil.ts';
-import { abertosPorPerigo, estaAberto, temDados, type AchadoNoPainel, type AreaNoPainel, type Situacao } from './dados.ts';
+import { abertosPorPerigo, estaAberto, temDados, type AchadoNoPainel, type AreaNoPainel, type EvidenciaNoPainel, type Situacao } from './dados.ts';
 
 /** Escapa para HTML (texto e atributo). */
 export const esc = (s: string): string =>
@@ -49,7 +49,7 @@ function quemExplora(atacante: string): string {
 
 const ESTADO_DO_ACHADO: Record<AchadoNoPainel['status'], string> = {
   aberto: 'aberto',
-  corrigido: 'corrigido, falta o reteste',
+  corrigido: 'corrigido numa branch, falta entrar no ar',
   fechado: 'fechado',
   aceito: 'aceito de propósito',
 };
@@ -72,7 +72,7 @@ export function resposta(s: Situacao): { tom: Tom; titulo: string; detalhe: stri
     return {
       tom: grave ? 'perigo' : 'atencao',
       titulo: `Não. ${abertos === 1 ? 'Há 1 furo aberto' : `Há ${abertos} furos abertos`}: ${lista}.`,
-      detalhe: `${faltaReteste ? `${plural(faltaReteste, 'já foi corrigido e espera', 'já foram corrigidos e esperam')} o reteste. ` : ''}Comece pelo de cima: cada um traz o conserto proposto.${nuncaTxt}`,
+      detalhe: `${faltaReteste ? `${plural(faltaReteste, 'já tem o conserto provado numa branch e espera', 'já têm o conserto provado numa branch e esperam')} entrar no ar. ` : ''}Comece pelo de cima: cada um traz o conserto proposto.${nuncaTxt}`,
     };
   }
   if (!inspecionadas.length) {
@@ -169,6 +169,25 @@ function evidencias(a: AchadoNoPainel): string {
   return [...itens, pasta].filter(Boolean).join(' · ');
 }
 
+const linkDaEvidencia = (e: EvidenciaNoPainel, rotulo = e.papel): string =>
+  e.caminho ? `${esc(rotulo)} <a href="${href(e.caminho)}"><code>${esc(e.id)}</code></a>` : `${esc(rotulo)} <code>${esc(e.id)}</code> <span class="pequeno">(o arquivo não está mais na pasta)</span>`;
+
+/** O antes e o depois do conserto: a prova do furo e a mesma requisição refeita depois, lado a lado. */
+export function antesEDepois(a: AchadoNoPainel): string {
+  const p = a.prova;
+  if (!p) return '';
+  const onde = [p.branch ? `branch <code>${esc(p.branch)}</code>` : '', p.commit ? `commit <code>${esc(p.commit)}</code>` : ''].filter(Boolean).join(', ');
+  const depois = p.depois.map((e) => linkDaEvidencia(e, e.papel === 'ataque' ? 'ataque recusado' : e.papel === 'controle' ? 'controle ainda passa' : 'desfazer de quem tem direito passa'));
+  const caminhos = p.caminhos.map((c) => `${texto(c.oQue)}: ${linkDaEvidencia(c, 'passa')}`);
+  const registro = p.registro ? ` · <a href="${href(p.registro)}">registro da prova</a>` : '';
+  return `<div class="antes-depois">
+        <div><b>Antes do conserto</b> <span class="pequeno">(o furo provado)</span>: ${p.antes.map((e) => linkDaEvidencia(e)).join(' · ') || '<span class="pequeno">sem evidência</span>'}</div>
+        <div><b>Depois do conserto</b> <span class="pequeno">(${esc(dataBr(p.data))}${onde ? `, ${onde}` : ''})</span>: ${depois.join(' · ')}</div>
+        ${caminhos.length ? `<div class="pequeno">Caminhos legítimos que o conserto tocou: ${caminhos.join(' · ')}</div>` : ''}
+        <div class="pequeno">Sem regressão: ${plural(p.regressao, 'prova protegido refeita', 'provas protegido refeitas')}${p.migrations.length ? ` · migrations novas: ${p.migrations.map((m) => `<code>${esc(m)}</code>`).join(', ')}` : ''}${registro}</div>
+      </div>`;
+}
+
 function cartaoDoAchado(a: AchadoNoPainel): string {
   const perigo = a.perigo ? `<span class="chip p-${a.perigo}">perigo ${esc(DANGER_LABELS[a.perigo])}</span>` : '<span class="chip cinza">perigo não dito</span>';
   const estado = a.status === 'aberto' ? '' : ` <span class="chip ${a.status === 'fechado' ? 'verde' : a.status === 'corrigido' ? 'amarelo' : 'cinza'}">${esc(ESTADO_DO_ACHADO[a.status])}</span>`;
@@ -179,7 +198,7 @@ function cartaoDoAchado(a: AchadoNoPainel): string {
       <div class="topo"><b class="id">${esc(a.id)}</b> ${perigo}${estado} <span class="pequeno">área <b>${esc(a.area)}</b> · desde ${esc(dataBr(a.desde))}</span></div>
       <div class="oque">${a.oQueE ? texto(a.oQueE) : `<code>${esc(a.alvo)}</code>`}</div>
       <div class="pequeno">Onde: <code>${esc(a.alvo)}</code> · quem consegue: ${quemExplora(a.atacante)} · classe: ${linkDaClasse(a)}</div>
-      ${conserto}
+      ${a.prova ? antesEDepois(a) : conserto}
       <div class="pequeno">Evidências: ${evidencias(a)}</div>
     </li>`;
 }
@@ -187,6 +206,7 @@ function cartaoDoAchado(a: AchadoNoPainel): string {
 function itemFechado(a: AchadoNoPainel): string {
   return `<li><b class="id">${esc(a.id)}</b> ${a.oQueE ? texto(a.oQueE) : `<code>${esc(a.alvo)}</code>`}
       <div class="pequeno">área <b>${esc(a.area)}</b> · <code>${esc(a.alvo)}</code> · ${a.status === 'fechado' ? `fechado pelo reteste em ${esc(dataBr(a.desde))}` : `aceito em ${esc(dataBr(a.desde))}${a.motivo ? `: ${texto(a.motivo)}` : ''}`} · ${evidencias(a)}</div>
+      ${antesEDepois(a)}
     </li>`;
 }
 
@@ -250,6 +270,7 @@ const CSS = `
   .achado .topo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .achado .oque { font-size: 15px; overflow-wrap: anywhere; }
   .conserto { background: var(--fundo); border-radius: 8px; padding: 6px 10px; font-size: 14px; overflow-wrap: anywhere; }
+  .antes-depois { background: var(--fundo); border-radius: 8px; padding: 6px 10px; font-size: 14px; display: grid; gap: 2px; overflow-wrap: anywhere; margin-top: 4px; }
   .id { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
   ul.lista > li { background: var(--cartao); border: 1px solid var(--borda); border-radius: 10px; padding: 8px 14px; overflow-wrap: anywhere; }
   footer { margin-top: 40px; }
@@ -259,7 +280,8 @@ const CSS = `
 export function paginaDaSituacao(s: Situacao, versao = ''): string {
   const r = resposta(s);
   const porPerigo = abertosPorPerigo(s);
-  const abertos = s.achados.filter(estaAberto);
+  const abertos = s.achados.filter((a) => a.status === 'aberto');
+  const corrigidos = s.achados.filter((a) => a.status === 'corrigido');
   const aceitos = s.achados.filter((a) => a.status === 'aceito');
   const fechados = s.achados.filter((a) => a.status === 'fechado').sort((a, b) => b.desde.localeCompare(a.desde));
   const nunca = s.areas.filter((a) => !a.ultimaRodada && !a.foraDoPerfil).length;
@@ -294,6 +316,7 @@ export function paginaDaSituacao(s: Situacao, versao = ''): string {
   ${avisos(s)}
   ${placar(s)}
   ${abertos.length ? `<h2>Furos abertos (${abertos.length}), do mais perigoso ao menos</h2>\n  <ul class="achados">${abertos.map(cartaoDoAchado).join('')}</ul>` : ''}
+  ${corrigidos.length ? `<h2>Corrigidos numa branch, esperando entrar no ar (${corrigidos.length})</h2>\n  <p class="pequeno">O conserto foi aplicado no ambiente local e provado: o mesmo ataque agora é recusado e quem tem direito continua conseguindo. Ainda não está no ar: o achado fecha no reteste depois que a branch for mesclada.</p>\n  <ul class="achados">${corrigidos.map(cartaoDoAchado).join('')}</ul>` : ''}
   ${aceitos.length ? `<h2>Aceitos de propósito (${aceitos.length})</h2>\n  <p class="pequeno">Continuam abertos, por decisão de quem cuida do projeto, com o motivo.</p>\n  <ul class="lista">${aceitos.map(itemFechado).join('')}</ul>` : ''}
   ${fechados.length ? `<h2>Já fechados (${fechados.length})</h2>\n  <p class="pequeno">O mesmo ataque foi repetido depois do conserto e agora é recusado.</p>\n  <ul class="lista">${fechados.map(itemFechado).join('')}</ul>` : ''}
   <footer class="pequeno">

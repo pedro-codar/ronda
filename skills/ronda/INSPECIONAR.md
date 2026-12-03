@@ -194,8 +194,8 @@ novo. Passou: grava o registro e faz o reteste dos achados.
    rodada diz `não se aplica` com a área que as cobriu.
 5. **O resumo para a pessoa**, numa mensagem: o placar por área (vazou, protegido, inconclusivo), os achados
    novos (o F-NNN, uma frase, o perigo), o que ficou sem teste e por quê, e o que apareceu fora do catálogo.
-   Feche com uma linha: o conserto vem na próxima etapa do Ronda; até lá, cada achado traz o conserto da
-   classe adaptado ao código.
+   Feche com uma linha: para consertar, a pessoa pede "conserta os achados" (o roteiro do `CONSERTAR.md`, até
+   onde o nível de automação do perfil deixa).
 
 ## 3. No fim
 

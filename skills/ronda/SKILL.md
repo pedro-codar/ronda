@@ -1,20 +1,23 @@
 ---
 name: ronda
-description: O Ronda inspeciona a segurança de um projeto Supabase no ambiente local, prova cada furo, propõe o conserto no código do projeto e prova de novo que fechou. Use quando pedirem "/ronda", "/ronda iniciar", "inicia o Ronda neste projeto", "monta o perfil do Ronda", "/ronda inspecionar", "inspeciona a segurança", "inspeciona a área X", "inspeciona o projeto inteiro", "o Ronda acha furo nisto?", "versão do Ronda", "o que o Ronda faz".
+description: O Ronda inspeciona a segurança de um projeto Supabase no ambiente local, prova cada furo, propõe o conserto no código do projeto e prova de novo que fechou. Use quando pedirem "/ronda", "/ronda iniciar", "inicia o Ronda neste projeto", "monta o perfil do Ronda", "/ronda inspecionar", "inspeciona a segurança", "inspeciona a área X", "inspeciona o projeto inteiro", "o Ronda acha furo nisto?", "/ronda consertar", "conserta os achados", "aplica o conserto", "versão do Ronda", "o que o Ronda faz".
 ---
 
 # Ronda
 
-O Ronda está na **etapa 3** (inspeção): monta sozinho o perfil e o cenário de teste de um projeto novo e
-inspeciona uma área ou o projeto inteiro, achando sozinho o que testar e provando cada furo com controle e
-ataque. Ainda não conserta: o achado traz o conserto da classe adaptado, e quem aplica é a pessoa. Não invente
-conserto aplicado nem prova sem evidência: diga à pessoa o que já existe e o que vem.
+O Ronda está na **etapa 4** (conserto e prova): monta sozinho o perfil e o cenário de teste de um projeto novo,
+inspeciona uma área ou o projeto inteiro provando cada furo com controle e ataque, e conserta no código do
+projeto até onde o nível de automação do perfil deixa, provando de novo que fechou sem quebrar quem tem
+direito. Não invente conserto aplicado nem prova sem evidência: diga à pessoa o que já existe e o que vem.
 
 **Projeto sem `.ronda/perfil.json`, ou pedido de "iniciar":** siga `${CLAUDE_PLUGIN_ROOT}/skills/ronda/INICIAR.md`
 do começo ao fim, sem pular passo. Nada de prova antes de o perfil e o cenário estarem conferidos.
 
 **Pedido de inspeção (uma área, o projeto inteiro, "procura furo"):** siga
 `${CLAUDE_PLUGIN_ROOT}/skills/ronda/INSPECIONAR.md` do começo ao fim, sem pular passo.
+
+**Pedido de conserto ("conserta os achados", "aplica o conserto do F-NNN"):** siga
+`${CLAUDE_PLUGIN_ROOT}/skills/ronda/CONSERTAR.md` do começo ao fim, sem pular passo. Nenhum nível mescla.
 
 **Antes de julgar qualquer resultado, leia `${CLAUDE_PLUGIN_ROOT}/skills/ronda/JUIZ.md`** (as 12 regras e os
 quatro vereditos). Para saber o que procurar e como consertar, o catálogo está em
@@ -52,15 +55,18 @@ fora do git do projeto.
   classes do projeto inteiro), `varredura --area <área> | --sem-area | --sem-login` (a listagem em massa, só
   por GET: saem candidatos, que o `req` prova) e `exclusivo pegar|soltar|ver` (uma inspeção por projeto de
   cada vez: o cenário é um só).
+- Conserto: o roteiro está em `CONSERTAR.md`. Usa `conserto refazer [F-NNN ...]` (refaz o controle, o ataque e
+  o desfazer de cada achado e toda prova `protegido` que existia, e escreve o rascunho da prova para você
+  julgar) e `conserto provar` (confere a prova julgada e o código do conserto e marca como `corrigido` o que
+  fechou, com o antes e o depois). `corrigido` só o `conserto provar` marca; `fechado`, só o reteste do `fechar`,
+  depois que o conserto entra na base.
 - Situação: `situacao [--abrir]` grava e abre `.ronda/dados/situacao.html`, a página para quem não é especialista (estou seguro?, placar por área, achados abertos com o conserto, fechados, evidências); o conserto de cada achado é o que vem depois de "Conserto:" na nota do `achado novo`.
 
 Precisa do Node 24 ou mais novo. Se o comando falhar por versão, diga isso à pessoa.
 
 ## O que vem, em ordem
 
-1. Conserto e prova: o Claude conserta onde o perfil diz (`conserto` e `automacao`) e o Ronda prova que fechou
-   sem quebrar quem tem direito.
-2. Rodada automática com agenda (o nível 4 de automação do perfil).
+1. Rodada automática com agenda (o nível 4 de automação do perfil).
 
 ## Regras que já valem
 
