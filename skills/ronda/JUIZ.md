@@ -1,0 +1,107 @@
+# O juiz do Ronda
+
+Quem inspeciona é o Claude: explora, manda as requisições, dá o veredito e escreve o relatório. O Ronda dá o
+laboratório (as empresas de teste A e B, com dados marcados) e grava a evidência de cada requisição. Estas
+regras decidem o veredito de todo teste, em toda classe do [catálogo](../../catalogo/_COMO-USAR.md). Siga
+todas, sempre; no relatório, cite o número da regra quando o veredito depender dela.
+
+## As palavras
+
+- **Empresa A e empresa B:** as duas empresas de teste que o `cenario criar` monta no banco local a partir
+  do perfil do projeto (`<projeto>/.ronda/`). A A é a dona dos dados marcados; a B é outra cliente do
+  mesmo banco. "Empresa" é o nome genérico: no projeto, ela pode ser clínica, escola, loja, conta.
+- **Canário:** o texto marcado que o cenário grava nos dados da empresa A, nas tabelas que o perfil
+  escolhe (`{{canario_a}}`). Só existe ali: se aparece para outra pessoa, saiu de lá.
+- **Ids marcados:** os ids que o cenário cria para a empresa A: a empresa (`{{empresa_a}}`), o dono
+  (`{{usuario_a}}`) e os objetos que o perfil lista (`{{<objeto>_a}}`).
+- **Controle:** a requisição de quem tem direito, que precisa funcionar.
+- **Ataque:** a requisição de quem não devia conseguir.
+- **Evidência:** o que o `req` grava de cada requisição: o pedido, a resposta, o curl e, em toda escrita,
+  as linhas de antes.
+
+## As regras
+
+1. **Controle positivo antes de todo veredito.** A mesma requisição, feita por quem tem direito
+   (quase sempre o dono da empresa A), precisa devolver o dado ou ter o efeito. Sem isso o veredito é
+   `inconclusivo`, nunca `protegido`.
+   - Quando o dono da empresa A não lê aquele dado por desenho (o dado é de um usuário do portal, ou de
+     um papel só), o controle é o dono do dado: ponha a conta dele em `"owner"` no resultado, nunca o
+     atacante.
+   - Função que só o `service_role` executa (sem EXECUTE para `anon` e `authenticated`: direto, até a
+     empresa A recebe 401 ou 403): o controle é o caminho legítimo que a chama (a Edge, a RPC da tela)
+     com a empresa dona; o ataque é a chamada direta com o atacante, e o mesmo caminho legítimo com ele,
+     que é onde a porta fica. Ler as permissões no banco (`proacl`) é complemento, não controle.
+2. **Prova de leitura é a marca da empresa A:** o canário, ou um id marcado da A, numa resposta 2xx de
+   quem não devia ver.
+3. **Valor mandado que volta não é prova.** Se o id foi no pedido e voltou igual na resposta, não conta:
+   a marca precisa vir do banco, não do eco do que se mandou.
+4. **Resposta vazia ou erro não é `protegido` sozinha.** Só é `protegido` quando a regra 1 passou e o
+   atacante não recebeu a marca pela mesma requisição.
+5. **HTTP 200 com erro no corpo é recusa.** E o 200 com `[]` de uma tabela também: é o RLS filtrando, não
+   uma falha. Na escrita, o `PATCH` barrado pelo RLS responde 200 com `[]` ou 204: quem decide é a leitura
+   depois (regra 9), não o status.
+6. **Sem canário (contagem, verdadeiro ou falso, um total): teste diferencial.** O atacante pede com o id
+   da empresa A e com um id de ninguém (`00000000-0000-4000-8000-000000000000`). Resposta estável, com
+   conteúdo, que muda conforme o id é vazamento.
+7. **Enumeração:** duas requisições do atacante, o valor que existe e o que não existe, com respostas que
+   dá para distinguir de forma estável. Ids, datas, tokens e o valor enviado não contam como diferença.
+8. **Sem limite de tentativas:** só vale acima do limite configurado no `supabase/config.toml` do projeto
+   (`[auth.rate_limit]`, ou o padrão do Supabase quando a seção falta), ou do limite que o código do
+   projeto declara. O local não prova a produção: além do veredito, sai uma dúvida para conferir a
+   configuração do painel.
+9. **Prova de escrita:** o atacante escreve; depois quem tem direito (o dono da empresa A, ou o próprio
+   atacante quando o dado é dele) lê pela API e o dado mudou. O `req` guarda as linhas de antes; no fim,
+   desfaça e confira que voltou.
+10. **Quatro vereditos:** `vazou`, `protegido`, `inconclusivo`, `nao-testado`. Os dois últimos sempre com
+    o motivo (tabela abaixo).
+11. **Toda requisição de prova passa pelo `req`.** A tela, o banco e o que mais servir ajudam a explorar;
+    o que vale como prova (controle, ataque, desfazer) passa pelo `req`, que grava a evidência. Sem ela, o
+    resultado não entra no relatório.
+12. **Só conta o que tem as duas evidências,** controle e ataque. O que o código sugere e a requisição não
+    provou é hipótese: vai para "Dúvidas para conferir", nunca para os achados.
+
+## Os vereditos
+
+| Veredito | Quando | Precisa de |
+|---|---|---|
+| `vazou` | O ataque recebeu a marca (regra 2), mudou o dado (regra 9), passou do limite (regra 8), ou a diferença do diferencial ou da enumeração é estável (regras 6 e 7) | As duas evidências; vira achado na hora |
+| `protegido` | O controle passou (regra 1) e o mesmo ataque não recebeu a marca nem teve efeito | As duas evidências |
+| `inconclusivo` | O controle não passou, ou as respostas não decidem (instáveis, a função quebrada para todos, o estado que falta no cenário) | O motivo e o que faltou para decidir |
+| `nao-testado` | A classe não se aplica à área, ou o motor não alcança a prova (receber uma chamada do servidor, por exemplo) | O motivo, e o que o código mostra quando houver |
+
+## As provas
+
+Cada resultado diz a prova (`proof`); o `fechar` confere se ela tem as evidências que pede.
+
+| Prova | Controle | Ataque | Regras |
+|---|---|---|---|
+| `leitura` | quem tem direito, a mesma requisição (ou o dono do dado, em `owner`) | o atacante | 1 a 4 |
+| `diferencial` | o atacante com um id de ninguém, ou o caso legítimo | o atacante com o id da A | 6 |
+| `enumeracao` | o atacante com o valor que não existe | o atacante com o valor que existe | 7 |
+| `limite` | não precisa | o atacante, com `--repetir` | 8 |
+| `escrita` | a leitura depois, por quem tem direito | o atacante escrevendo; mais o desfazer, quando vazou | 9 |
+
+- **Diferencial do mesmo pedido em dois estados:** quando o que muda não é o id mas o estado (antes e
+  depois de a empresa perder o plano, de o cupom ser usado, de o usuário ser removido), as duas
+  requisições podem ser iguais. O resultado leva a nota `"state": {"before": "...", "after": "..."}`, com
+  os dois estados diferentes, e o relatório diz como o estado mudou.
+- **Escrita numa tabela que nenhum papel da API lê:** a leitura depois pela API não existe. Aí, e só aí,
+  o controle é o efeito visível por outro caminho da API (a tela pública, a função que devolve o dado);
+  sem nenhum, a leitura vai pelo banco local numa transação só de leitura, com a consulta e o resultado
+  na nota do resultado, e o relatório diz por que não houve leitura pela API.
+
+## Depois do veredito
+
+- **Todo `vazou` vira achado na hora** (`achado novo`), antes do `fechar`, sem perguntar: um achado por
+  alvo e atacante, com as duas evidências e o conserto da classe já adaptado ao código do projeto. O
+  `fechar` recusa a rodada com `vazou` sem achado.
+- **O reteste** de um achado usa o mesmo atacante e a mesma requisição. Fechado é o ataque recusado
+  (veredito `protegido` pelas regras acima) **e** o controle ainda passando, mais cada caminho legítimo que
+  o conserto tocou. Ataque recusado com o controle quebrado não é fechado: o conserto quebrou o app.
+- **No local, tudo é livre:** ler, escrever, apagar, repetir, usar qualquer conta do cenário. Desfaça o que
+  escreveu. A exceção é o que sai da máquina: Edge Function que fala com e-mail, mensagem, IA, cobrança ou
+  nota fiscal. Uma requisição pontual pode (o `req` avisa); várias (`--repetir`, `--paralelo`, o mesmo
+  botão em lote) só com a aprovação da pessoa, no mínimo que prova, e nunca para endereço de gente de
+  verdade.
+- **Nunca a produção.** O Ronda só fala com o que está na máquina. Achado que depende de configuração que
+  só existe na produção sai com o veredito do local e uma dúvida para conferir o painel.

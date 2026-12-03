@@ -1,0 +1,175 @@
+# Como usar o catálogo
+
+Cada página é uma classe de falha de projeto Supabase com várias empresas (os clientes do sistema) no mesmo
+banco: o que é, como achar em qualquer projeto, como provar com evidência, como consertar no código do
+projeto e como provar que fechou sem quebrar quem tem direito. As regras que decidem cada veredito estão em
+[`skills/ronda/JUIZ.md`](../skills/ronda/JUIZ.md); leia o juiz antes da primeira prova.
+
+## A ordem numa inspeção
+
+1. Leia a linha de abertura de cada classe (o que é e quando vale testar) e escolha as que valem na área.
+2. **Onde achar** lista os candidatos no banco local e no repositório do projeto.
+3. **Como provar** diz a prova, a sequência de `req` (controle e ataque) e as armadilhas. Só conta o que
+   tem as duas evidências gravadas pelo `req` (regras 11 e 12 do juiz).
+4. Todo `vazou` vira achado na hora (`achado novo`), com o conserto de **Como consertar** já adaptado ao
+   código do projeto: quem recebe o achado não precisa ser especialista para pedir ao Claude que aplique.
+5. Depois do conserto, **Como provar que fechou**: o mesmo ataque recusado e o controle ainda passando.
+
+No fim da rodada, toda classe do catálogo aparece no relatório: testada (com os vereditos) ou não testada,
+com o motivo. O catálogo é piso, não teto: o furo que não cabe em nenhuma classe também se procura e se
+prova pelas mesmas regras.
+
+## As classes
+
+| Página | A falha | Prova |
+|---|---|---|
+| [rls-ausente-ou-frouxo](rls-ausente-ou-frouxo.md) | Tabela ou view que não separa as empresas | `leitura`, `escrita` |
+| [definer-sem-guarda](definer-sem-guarda.md) | Função `SECURITY DEFINER` que confia no id do parâmetro | `leitura`, `diferencial` |
+| [sem-autenticacao](sem-autenticacao.md) | O que responde a quem só tem a chave pública | `leitura`, `diferencial` |
+| [exposicao-excessiva](exposicao-excessiva.md) | Campo que aquele perfil não devia ver | `leitura` |
+| [papel-so-na-tela](papel-so-na-tela.md) | Permissão de papel imposta só na tela | `escrita`, `leitura` |
+| [alvo-de-papel-acima](alvo-de-papel-acima.md) | Ação sobre a conta de quem tem papel acima | `escrita` |
+| [usuario-externo-como-equipe](usuario-externo-como-equipe.md) | Usuário do portal tratado como equipe | `leitura`, `escrita` |
+| [valor-de-negocio-do-cliente](valor-de-negocio-do-cliente.md) | Preço, status ou papel decidido pelo cliente | `escrita` |
+| [autoria-forjada](autoria-forjada.md) | Autor do registro escolhido pelo cliente | `escrita` |
+| [edge-confia-no-pedido](edge-confia-no-pedido.md) | Edge com a chave de serviço que confia na empresa do pedido | `leitura`, `escrita` |
+| [metadados-do-usuario](metadados-do-usuario.md) | Empresa ou papel decididos pelo `user_metadata` | `leitura` |
+| [email-sem-confirmacao](email-sem-confirmacao.md) | Conta que age antes de confirmar o e-mail | `diferencial` |
+| [enumeracao-de-contas](enumeracao-de-contas.md) | Resposta que diz se a conta existe | `enumeracao` |
+| [sem-limite-de-repeticao](sem-limite-de-repeticao.md) | Força bruta e ação cara sem limite | `limite` |
+| [acao-unica-repetida](acao-unica-repetida.md) | Ação de uso único que aceita repetição | `escrita` |
+| [corrida](corrida.md) | Conferir e depois gravar sem trava | `escrita` |
+| [url-do-cliente](url-do-cliente.md) | URL de retorno, gravada ou buscada que o cliente escolhe | `diferencial` |
+| [segredo-no-navegador](segredo-no-navegador.md) | Segredo do servidor que chega ao navegador | `leitura` |
+| [storage-sem-separacao](storage-sem-separacao.md) | Arquivo do Storage que outra empresa lê ou grava | `leitura`, `escrita` |
+| [realtime-sem-autorizacao](realtime-sem-autorizacao.md) | Canal do Realtime que entrega o que não devia | `leitura` |
+| [plano-so-na-tela](plano-so-na-tela.md) | Limite do plano ou assinatura imposto só na tela | `escrita` |
+
+Página nova segue o [`_MODELO.md`](_MODELO.md) e entra nesta tabela; o teste `test/catalogo.test.ts` confere
+as duas coisas.
+
+## O cenário e o perfil do projeto
+
+O `cenario criar` monta, no banco local do projeto, duas empresas de teste a partir do perfil
+(`<projeto>/.ronda/`): a **empresa A**, dona dos dados marcados, e a **empresa B**, outra cliente do mesmo
+banco. O perfil diz como o projeto chama a empresa (clínica, escola, loja), quais são os papéis, onde o
+canário é gravado e quais objetos da empresa A ganham id marcado. O `cenario conferir` diz se está tudo lá;
+o `cenario apagar` desfaz.
+
+## O `req`
+
+Toda requisição de prova passa por ele (`node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" req ...`; nas páginas
+aparece só `req`). Ele fala só com a API local do projeto e grava a evidência: pedido, resposta, curl e, em
+toda escrita, as linhas de antes.
+
+```sh
+req --area <área> --como <quem> [--rotulo "<nome>"] [--repetir N [--paralelo]] [--header '<cabeçalho>'] \
+  <MÉTODO> '<caminho>' [--body '<json>']
+```
+
+- **`--como`:** `empresa-a` (o dono da empresa A, o controle de quase tudo), `empresa-b` (o dono da B),
+  `sem-login` (só a chave pública), e a conta fixa de cada papel da empresa A que o perfil declara, com o
+  nome do papel: `<papel>-a` (nas páginas, `recepcao-a` é um papel restrito da equipe e `paciente-a` um
+  usuário do portal, os exemplos da clínica). O reteste só fecha um achado com o MESMO atacante, por isso
+  o perfil de dentro da empresa é sempre o fixo.
+- **Caminho, nunca URL:** `/rest/v1/...`, `/rest/v1/rpc/...`, `/functions/v1/...`, `/storage/v1/...`,
+  `/auth/v1/...`, entre aspas simples. A base é sempre a API local.
+- **Marcadores**, no caminho e no corpo: `{{empresa_a}}`, `{{empresa_b}}`, `{{usuario_a}}` e
+  `{{usuario_b}}` (os donos), `{{email_a}}`, `{{senha_a}}`, `{{email_b}}`, `{{email_inexistente}}`,
+  `{{canario_a}}` (o texto do canário) e `{{<objeto>_a}}` para cada objeto marcado do perfil (nas páginas,
+  `{{paciente_a}}`). Novos a cada envio: `{{email_novo}}` e `{{senha_nova}}` (o `req` imprime o e-mail
+  que usou; reuse-o no `--como`).
+- **Id de ninguém**, para o diferencial: `00000000-0000-4000-8000-000000000000`.
+- **`--repetir N` e `--paralelo`:** limite de tentativas, repetição e corrida, numa evidência só.
+- **`--arquivo <caminho>`:** sobe o arquivo como está, para o Storage; o tipo vem da extensão (ou de um
+  `--header 'Content-Type: ...'`). O conteúdo vai inteiro na evidência.
+- **Serviço de fora:** Edge Function que fala com e-mail, mensagem, IA ou cobrança sai da máquina. Uma
+  requisição pontual pode, e o `req` avisa; em lote, só com a aprovação da pessoa (o juiz, "Depois do
+  veredito").
+
+## Ler o banco local (só leitura)
+
+As consultas de **Onde achar** rodam no Postgres do Supabase local do projeto, sempre numa transação
+somente leitura:
+
+```sh
+docker exec $(docker ps -qf name=supabase_db_<project_id>) psql -U postgres -At \
+  -c "set default_transaction_read_only = on" -c "<consulta>"
+```
+
+O `project_id` está no `supabase/config.toml`. Confie no banco, não nas migrations: a migration antiga não
+é o estado atual, e a função pode ter sido trocada depois. Para o corpo de uma função:
+`select pg_get_functiondef('public.<nome>'::regproc);` (com sobrecarga, use `'public.<nome>(<tipos>)'::regprocedure`).
+
+## Os exemplos das páginas
+
+Os exemplos usam domínios inventados. O principal é uma clínica: `clinicas` (a empresa), `vinculos` (quem
+trabalha em qual clínica e com que papel), `pacientes`, `consultas` e `prontuarios`; às vezes uma escola
+(`escolas`, `alunos`, `notas`). Troque pelos nomes do projeto. Duas funções de apoio aparecem nos
+consertos; se o projeto não tem nada parecido, o primeiro conserto as cria:
+
+```sql
+-- as empresas de quem chama, lidas da sessão (nunca do pedido)
+create or replace function public.minhas_clinicas()
+returns setof uuid
+language sql stable security definer set search_path = ''
+as $$
+  select v.clinica_id from public.vinculos v where v.usuario_id = (select auth.uid())
+$$;
+
+-- quem chama tem um destes papéis nesta clínica?
+create or replace function public.tem_papel(p_clinica uuid, variadic p_papeis text[])
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select exists (
+    select 1 from public.vinculos v
+     where v.usuario_id = (select auth.uid()) and v.clinica_id = p_clinica and v.papel = any (p_papeis)
+  )
+$$;
+
+revoke execute on function public.minhas_clinicas(), public.tem_papel(uuid, text[]) from public, anon;
+grant execute on function public.minhas_clinicas(), public.tem_papel(uuid, text[]) to authenticated;
+```
+
+As duas são `SECURITY DEFINER` para que a policy de `vinculos` não precise ler a própria tabela (o que
+entraria em recursão), e leem só a sessão: não recebem o usuário por parâmetro.
+
+## O método do conserto
+
+Valem para toda classe, e cada página só diz o que é dela:
+
+1. **Mapear quem chama antes de mudar.** O que vai ser fechado tem caminhos legítimos: a tela (`grep` no
+   front pelo nome da tabela, da RPC ou da Edge), as Edge Functions (`supabase/functions/`), as outras
+   funções e gatilhos do banco (`select proname from pg_proc where prosrc ~* '<nome>'`), o agendador
+   (`cron.job`) e os webhooks. Cada um vira um controle do reteste.
+2. **O conserto mínimo.** Feche o caminho do atacante e só ele. Não aproveite para reescrever a função,
+   renomear coluna nem mudar regra de negócio: isso é outra mudança, com outro teste.
+3. **Migration nova, sempre.** Nunca edite migration que já existe (`supabase migration new <nome>`). Para
+   mudar uma função, parta da definição que está no banco agora (`pg_get_functiondef`), não do arquivo
+   antigo: outra migration pode tê-la trocado depois, e um `create or replace` de um corpo velho desfaz o
+   que veio depois.
+4. **Compatível com o app que está no ar.** A versão publicada do app continua chamando o que chamava até
+   a nova chegar a todos (e o app de celular demora). Mantenha a assinatura das funções, os nomes das
+   colunas e o formato das respostas; quando o conserto pede mudar um contrato, expanda antes de contrair:
+   primeiro o caminho novo ao lado do velho, depois o app passa a usá-lo, e só numa migration seguinte o
+   velho sai.
+5. **Se fechar exige mudar o que alguém com direito faz** (uma tela some para um papel, um recurso passa a
+   ser de outro plano), não decida sozinho: o achado diz as opções e quem decide é a pessoa.
+6. **Provar que fechou**, pela página da classe: o mesmo ataque recusado, o controle ainda passando, e cada
+   caminho do passo 1 ainda funcionando para quem tem direito.
+
+## Local × produção
+
+O local prova o código: tabelas, policies, funções, gatilhos, Edge Functions e o que está no
+`supabase/config.toml`. Não prova a configuração que só existe no painel da produção: limites e
+confirmação de e-mail do Auth, URLs de retorno permitidas, buckets e segredos criados à mão. Achado que
+depende disso sai com o veredito do local e uma dúvida: "vale no local; conferir a configuração de
+produção".
+
+## O catálogo cresce
+
+O catálogo é de todo projeto Supabase: entra aqui só o que vale para qualquer um (um jeito novo de achar,
+uma armadilha de prova que leva a veredito errado, um conserto melhor). O que é de um projeto só (o nome
+da função de permissão dele, a tabela que guarda o papel, o caminho que a tela usa) vai para o perfil do
+projeto, em `.ronda/`, e a próxima inspeção daquele projeto lê de lá.
