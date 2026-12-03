@@ -122,6 +122,13 @@ export const pastaDasPistas = (dadosDir: string): string => join(dadosDir, 'pist
 const arquivoDaReserva = (dadosDir: string, n: number): string => join(pastaDasPistas(dadosDir), `${n}.json`);
 /** A pasta dos arquivos desta pista (logins, contas novas, enviados, varredura, rascunho). */
 export const pastaDaPista = (dadosDir: string, n: number): string => join(pastaDasPistas(dadosDir), String(n));
+/**
+ * O relatório que quem inspeciona na pista grava ao terminar (no rascunho dela). É o sinal de pronto que o
+ * `pista esperar` olha: quem disparou os subagentes espera por ele, lê e só então fecha a pista (o fechar apaga a
+ * pasta). Um arquivo, e não a volta do subagente, porque sem ninguém olhando (`claude -p`) o subagente corre em
+ * segundo plano e a volta dele pode nunca chegar a quem o disparou.
+ */
+export const relatorioDaPista = (dadosDir: string, n: number): string => join(pastaDaPista(dadosDir, n), 'rascunho', 'relatorio.md');
 
 /** As reservas em vigor (a esquecida não conta), pela pista. */
 export function reservas(dadosDir: string, agora = Date.now()): Reserva[] {

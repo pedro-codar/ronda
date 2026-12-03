@@ -38,7 +38,8 @@ segredo no app, o Realtime) vão numa rodada `projeto-inteiro`.
 **As áreas correm ao mesmo tempo, cada uma na sua pista.** O cenário é escrito uma vez, com o marcador
 `{{pista}}` nos ids, nos e-mails e nos canários, e o `pista abrir` o monta de novo (pista 2, 3... até 9) com
 empresas, contas e canários próprios, sem ninguém reescrever o SQL. O Claude abre uma pista por área (até o
-padrão do perfil, `"pistas"`, e o teto da máquina), dispara um subagente por área ao mesmo tempo e, no fim,
+padrão do perfil, `"pistas"`, e o teto da máquina), dispara um subagente por área ao mesmo tempo, espera
+o relatório de cada uma (`pista esperar`: cada subagente grava o dele na pasta da pista ao terminar) e
 fecha as pistas (`pista fechar` apaga só o que é da pista e confere que nada das outras saiu) e junta os
 relatórios. Os achados de todas as pistas vão para o mesmo `achados.json`, numerados sob trava. O exclusivo
 fica só para o que é do projeto inteiro (a configuração do Auth, a escrita que muda o estado de todos, o lote do
@@ -133,7 +134,7 @@ do git do projeto.
 | `cenario criar\|conferir\|apagar` | o cenário que o perfil declara em `.ronda/cenario.json` (contas de teste, marcas, canários, SQL de criar e apagar). `conferir` prova pela API que a dona de cada canário o lê e, com o `perfil.json`, confere o perfil também |
 | `mapa [--area <área>] [--json]` | o que cada área expõe, por risco (tabelas, policies, funções, grants, gatilhos, Edges, buckets), com os sinais e as classes do catálogo que valem olhar; sem `--area`, todas as áreas, o que nenhuma cobre e as classes do projeto inteiro. Triagem, nunca veredito |
 | `varredura --area <área> \| --sem-area \| --sem-login [--como <conta>]` | a listagem em massa, só por GET: a leitura cruzada da área (a dona da A como controle; sem login, a B e o papel externo da A como atacantes) ou o anon no projeto inteiro. Saem candidatos, que o `req` prova; a lista vai para `.ronda/dados/varredura/` |
-| `pista abrir --para <o quê> [--area <área>] \| lista \| fechar <N>` | as pistas: o cenário montado de novo (2 a 9) para uma inspeção que corre ao mesmo tempo; `abrir` reserva, monta e confere, e confere que o das outras continua no banco; `fechar` apaga só o que é da pista; `lista` diz quem está em cada uma e quantas a máquina aguenta |
+| `pista abrir --para <o quê> [--area <área>] \| lista \| esperar \| fechar <N>` | as pistas: o cenário montado de novo (2 a 9) para uma inspeção que corre ao mesmo tempo; `abrir` reserva, monta e confere, e confere que o das outras continua no banco; `fechar` apaga só o que é da pista; `lista` diz quem está em cada uma e quantas a máquina aguenta; `esperar` segura até alguma pista gravar o relatório dela |
 | `exclusivo pegar --para <o quê> [--pista N] \| soltar \| ver` | a janela do que é do projeto inteiro: enquanto uma pista está com ela, os comandos das outras esperam (até 90 s, depois saem 7); o `req --repetir` a pega sozinho; vence em 60 minutos |
 | `req --area <área> --como <conta\|sem-login\|nova> <MÉTODO> <caminho>` | manda à API local e grava a evidência numerada do dia: pedido, resposta, curl, as linhas de antes de cada PATCH/PUT/DELETE, nenhum token. Aceita `--body`, `--body-arquivo`, `--arquivo` (sobe ao Storage; a evidência guarda nome, tamanho e tipo), `--header`, `--rotulo`, `--sessao-nova`, `--repetir N [--paralelo]` e as marcas do cenário (`{{empresa_a}}`). `{{email_novo}}` cadastra uma conta nova e `--como nova` manda como ela; o `cenario apagar` a tira |
 | `achado novo\|muda\|ver` | o registro dos achados F-NNN, com trava entre processos |

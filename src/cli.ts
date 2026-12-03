@@ -18,7 +18,7 @@ import { descreverExclusivo, esperarExclusivo, exclusivoAtual, ExclusivoOcupado,
 import { runSituacao } from './comandos/situacao.ts';
 import { parseBody, runReq, undoGitBashPath } from './comandos/req.ts';
 import { runToken } from './comandos/token.ts';
-import { runPistaAbrir, runPistaFechar, runPistaLista } from './comandos/pista.ts';
+import { runPistaAbrir, runPistaEsperar, runPistaFechar, runPistaLista } from './comandos/pista.ts';
 import { conferirReserva, MAX_PISTA, parsePista, PistaNaoReservada } from './pista.ts';
 import { runLabParar, runLabReteste, runLabSituacao, runLabSubir } from './comandos/laboratorio.ts';
 import { UsageError } from './comandos/uso.ts';
@@ -75,11 +75,12 @@ Comandos:
              a listagem em massa, só por GET: a leitura cruzada (a dona da empresa A como controle;
              sem login, a empresa B e o papel externo da A como atacantes) ou o anon no projeto
              inteiro. Saem CANDIDATOS, que o Claude prova pelo req
-  pista abrir --para <o quê> [--area <área>[,<área>]] [--pista N] | lista | fechar <N>
+  pista abrir --para <o quê> [--area <área>[,<área>]] [--pista N] | lista | esperar [--max-min N] | fechar <N>
              as pistas: o cenário do perfil montado de novo (de 2 a 9) para uma inspeção que corre ao
              mesmo tempo que outras, com empresas, contas e canários próprios (o marcador {{pista}} do
              cenário). "abrir" reserva a menor livre com as áreas dela, monta e confere; "fechar" apaga
-             só o que é dela; "lista" diz quem está em cada uma e quantas a máquina aguenta
+             só o que é dela; "lista" diz quem está em cada uma e quantas a máquina aguenta; "esperar"
+             segura até cada pista aberta ter o relatório dela (até 9 min por chamada)
   exclusivo pegar --para <o quê> [--minutos N] [--pista N] | soltar [--pista N] | ver
              a janela do que é do projeto inteiro (a configuração do Auth, a escrita que muda o estado
              de todos, o lote): enquanto uma pista está com ela, os comandos das outras esperam (até
@@ -440,7 +441,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
       throw new UsageError('use: pendencia nova --titulo <pergunta> [...] | pendencia lista [--todas] | pendencia responder P-NNN --resposta <texto> | pendencia resolver P-NNN --nota <texto>.');
     }
     case 'pista': {
-      const { values, positionals } = opcoes(resto, { para: { type: 'string' }, area: { type: 'string', multiple: true } });
+      const { values, positionals } = opcoes(resto, { para: { type: 'string' }, area: { type: 'string', multiple: true }, 'max-min': { type: 'string' } });
       const [sub, numero] = positionals;
       const areas = (values.area ?? []).flatMap((a) => a.split(',')).map((a) => a.trim()).filter(Boolean);
       if (sub === 'abrir') {
@@ -453,8 +454,13 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
         if (n === undefined) throw new UsageError(`use: pista fechar <2 a ${MAX_PISTA}>.`);
         return runPistaFechar(values.projeto, n, { ...(values.lab ? { lab: true } : {}) }, escrever);
       }
+      if (sub === 'esperar') {
+        const max = values['max-min'] === undefined ? undefined : Number(values['max-min']);
+        if (max !== undefined && !(max > 0 && max <= 60)) throw new UsageError('--max-min vai de 1 a 60 (minutos).');
+        return runPistaEsperar(abrirContexto(values.projeto, undefined, { lab: values.lab === true }), max !== undefined ? { maxMs: max * 60_000 } : {}, escrever);
+      }
       if (sub === 'lista' || sub === 'ver') return runPistaLista(abrirContexto(values.projeto, undefined, { lab: values.lab === true }), escrever);
-      throw new UsageError('use: pista abrir --para "<o quê>" [--area <área>] | pista lista | pista fechar <N>.');
+      throw new UsageError('use: pista abrir --para "<o quê>" [--area <área>] | pista lista | pista esperar [--max-min N] | pista fechar <N>.');
     }
     case 'token': {
       const { values } = opcoes(resto, {});

@@ -16,13 +16,14 @@ import {
   pastaDaPista,
   pedidoNaPista,
   PistaNaoReservada,
+  relatorioDaPista,
   reservarPista,
   reservas,
   soltarPista,
   sqlDaPista,
   tetoDaMaquina,
 } from '../src/pista.ts';
-import { oQueSumiu } from '../src/comandos/pista.ts';
+import { oQueSumiu, runPistaEsperar } from '../src/comandos/pista.ts';
 
 const raiz = mkdtempSync(join(tmpdir(), 'ronda-pista-'));
 after(() => rmSync(raiz, { recursive: true, force: true }));
@@ -230,4 +231,30 @@ test('o painel mostra o que corre agora: a área em inspeção na sua pista e o 
   const s = lerSituacao({ raiz: dir, rondaDir: join(dir, '.ronda'), dadosDir: dados } as never, new Map());
   assert.deepEqual(s.agora?.pistas.map((p) => p.pista), [2]);
   assert.equal(s.agora?.exclusivo?.pista, 1);
+});
+
+test('pista esperar: volta quando ao menos uma pista tem o relatório, e sai "ocupado" se o tempo acaba antes', async () => {
+  const dir = projeto();
+  const dados = dadosDe(dir);
+  const ctx = { projeto: { raiz: dir, rondaDir: join(dir, '.ronda'), dadosDir: dados } } as never;
+  const saida: string[] = [];
+  const out = (t: string): void => void saida.push(t);
+  assert.equal(await runPistaEsperar(ctx, {}, out), 0, 'sem pista aberta não há o que esperar');
+  reservarPista(dados, travasDe(dir), 'inspeção da área tarefas', { areas: ['tarefas'] });
+  reservarPista(dados, travasDe(dir), 'inspeção da área cobranca', { areas: ['cobranca'] });
+  let t = 0;
+  const relogio = { agora: () => t, dormir: async (ms: number) => void (t += ms), maxMs: 20_000, intervaloMs: 5_000 };
+  saida.length = 0;
+  assert.equal(await runPistaEsperar(ctx, relogio, out), SAIDA.ocupado, 'nenhuma gravou o relatório');
+  assert.match(saida.join('\n'), /Ainda correndo: pista 2.*pista 3/);
+  t = 0;
+  saida.length = 0;
+  const dormirEGravar = async (ms: number): Promise<void> => {
+    t += ms;
+    if (t >= 10_000) writeFileSync(relatorioDaPista(dados, 3), '# cobranca\n');
+  };
+  assert.equal(await runPistaEsperar(ctx, { ...relogio, dormir: dormirEGravar }, out), 0);
+  assert.equal(t, 10_000, 'volta na primeira volta em que a pista 3 ficou pronta');
+  assert.match(saida.join('\n'), /Pronta: pista 3/);
+  assert.match(saida.join('\n'), /Ainda correndo: pista 2/);
 });

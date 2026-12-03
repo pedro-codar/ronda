@@ -217,11 +217,18 @@ novo. Passou: grava o registro e faz o reteste dos achados.
       vez (cada uma monta e confere o cenário dela, em segundos). Anote o N de cada uma.
    3. **Disparar.** Um subagente por área, **todos na mesma mensagem** (vários usos da ferramenta de agente de uma
       vez, para correrem ao mesmo tempo), cada um com o brief abaixo. Você não inspeciona área nenhuma enquanto
-      eles correm: espera a volta.
-   4. **Girar.** Sobrando área: quando um subagente volta, confira o que ele fez (o `fechar` passou: o registro
-      da área está em `.ronda/dados/inspecoes/`), `ronda pista fechar N`, abra a pista da próxima área e dispare o
-      subagente dela. Até acabar.
-   5. **Juntar.** Com todas de volta: `ronda pista lista` sem pista aberta (feche a que ficou), `ronda achado ver`
+      eles correm.
+   4. **Esperar, sem terminar a sua vez.** Logo depois de disparar, `ronda pista esperar`: ele segura até alguma
+      pista gravar o relatório dela (o último passo do brief) e diz qual. Segura no máximo 9 minutos por chamada
+      (rode com o tempo máximo da ferramenta de shell, 10 minutos; se ela corta antes, `--max-min` menor) e
+      sai com "Ainda correndo" (saída 7): chame de novo. Não confie na volta do subagente nem
+      encerre a mensagem esperando por ela: sem ninguém olhando (`claude -p`, a rodada automática), o subagente
+      corre em segundo plano e a sua vez acabar derruba todos no meio do trabalho.
+   5. **Girar.** Para cada pista pronta: leia o relatório dela, confira o que o subagente fez (o `fechar` passou:
+      o registro da área está em `.ronda/dados/inspecoes/`) e `ronda pista fechar N` (o fechar apaga a pasta da
+      pista, com o relatório: leia antes). Sobrando área, abra a pista da próxima e dispare o subagente dela.
+      Com pista correndo, `ronda pista esperar` de novo. Até acabar.
+   6. **Juntar.** Com todas de volta: `ronda pista lista` sem pista aberta (feche a que ficou), `ronda achado ver`
       (os F-NNN de todas as áreas, numerados sem colisão) e o relatório de cada área.
 
    **O brief de cada subagente** (troque os `<...>`):
@@ -234,11 +241,14 @@ novo. Passou: grava o registro e faz o reteste dos achados.
    > `--area <X>`. Scripts e arquivos de trabalho só em `<rascunho da pista>`. Nunca rode `pista abrir`,
    > `pista fechar`, `cenario criar` nem `cenario apagar`: a pista é da coordenação. O exclusivo
    > (`exclusivo pegar --pista <N>`) só para o que é do projeto inteiro (0.2), e solte logo depois. Faça a seção
-   > 1 inteira: mapa, o que é certo, varredura, cada objeto e classe, os achados (`achado novo`), o relatório em
+   > 1 inteira (os candidatos da sua área na varredura sem login, em `<arquivo da varredura --sem-login>`, também
+   > são seus): mapa, o que é certo, varredura, cada objeto e classe, os achados (`achado novo`), o relatório em
    > `.ronda/dados/relatorios/<AAAA-MM-DD>-<X>.md`, a rodada em `.ronda/dados/evidencias/<X>/<AAAA-MM-DD>/_rodada.json` e
-   > `fechar --area <X> --pista <N>` até passar. Desfaça o que escreveu. **Devolva, curto:** o placar (vazou,
+   > `fechar --area <X> --pista <N>` até passar. Desfaça o que escreveu. **Por último**, grave em
+   > `<relatório da pista, o que o pista abrir disse>` e devolva o mesmo texto, curto: o placar (vazou,
    > protegido, inconclusivo), cada achado novo (F-NNN, perigo, uma frase), o que ficou sem teste e por quê, o
-   > que apareceu fora do catálogo, e qualquer canário de outra pista que tenha visto num controle.
+   > que apareceu fora do catálogo, e qualquer canário de outra pista que tenha visto num controle. Esse arquivo
+   > é o sinal de que você terminou: grave só no fim, depois do `fechar` passar.
 
    **Sem o marcador** (perfil de antes das pistas): cada área, uma de cada vez, pela seção 1, com o exclusivo da
    inspeção inteira. Projeto grande: uma área por subagente, **um de cada vez** (o cenário é um só e a escrita de

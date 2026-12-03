@@ -98,7 +98,9 @@ também), mas só para as **áreas que o gatilho listou**, cada uma com a sua ro
 - **as áreas ao mesmo tempo**, como na seção 2, passo 3, do `INSPECIONAR.md`: quantas pistas (`pista lista`: o
   padrão do perfil e o teto da máquina), uma pista por área (`pista abrir --para "rodada automática: área <X>"
   --area <X>`), um subagente por área, todos na mesma mensagem, com o brief de lá (acrescente: "é a rodada
-  automática; a dúvida vira pendência, nunca pergunta"), girando as pistas até acabar as áreas. Uma área só, ou
+  automática; a dúvida vira pendência, nunca pergunta"), e logo depois `pista esperar` (de novo a cada "Ainda
+  correndo"), sem encerrar a mensagem: a rodada roda sem ninguém olhando, e a sua vez acabar derruba os
+  subagentes no meio. Girando as pistas até acabar as áreas. Uma área só, ou
   cenário sem o marcador `{{pista}}`: você mesmo, na pista 1;
 - uma área do perfil: a seção 1 inteira (mapa, o que é certo, varredura, cada classe, fechar). O `fechar` faz o
   reteste dos achados dela, inclusive o dos consertos que entraram na base;

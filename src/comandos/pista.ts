@@ -6,6 +6,7 @@
 //   lista   quem está em cada pista, o exclusivo, o teto da máquina e o padrão do perfil
 //   fechar  apaga o cenário da pista (as contas, as linhas, as contas novas e os arquivos que o req subiu nela),
 //           confere que nada dela ficou e que nada das outras saiu, solta o exclusivo se era dela e a reserva
+import { existsSync } from 'node:fs';
 import { withReadOnly } from '../db.ts';
 import { abrirContexto, type Contexto } from '../contexto.ts';
 import { descreverExclusivo, esperarExclusivo, exclusivoAtual, pistaDoExclusivo, soltarExclusivo } from '../exclusivo.ts';
@@ -17,6 +18,7 @@ import {
   linhaDasPistas,
   MAX_PISTA,
   pistasNoBanco,
+  relatorioDaPista,
   reservarPista,
   reservas,
   soltarPista,
@@ -132,7 +134,8 @@ export async function runPistaAbrir(raiz: string | undefined, o: OpcoesDeAbrir, 
     out(`Cenário da pista ${n} de pé: ${c.contas.length} contas entram, ${c.canarios.length} canários lidos pela dona; o das outras pistas continua no banco (${depois.map(linhaDoBanco).join('; ') || 'nenhuma outra'}).`);
     out(`Em todo comando desta inspeção: --pista ${n} (req, varredura, token, fechar, cenario conferir; também nos subagentes).`);
     out(`Rascunho desta pista (scripts e arquivos de trabalho, nunca no scratchpad, que é de todos): ${ctx.dirs.rascunho}`);
-    out(`No fim: pista fechar ${n}.`);
+    out(`Quem inspeciona nesta pista termina gravando o relatório em ${relatorioDaPista(dados, n)} (é o sinal de pronto do pista esperar).`);
+    out(`No fim: pista esperar, ler o relatório, pista fechar ${n}.`);
     return 0;
   } catch (err) {
     soltarPista(dados, base.dirs.travas, n);
@@ -164,6 +167,51 @@ export async function runPistaFechar(raiz: string | undefined, n: number, o: { l
   if (sumiu.length) out(`COLISÃO: ao fechar a pista ${n}, sumiu o que era de outra: ${sumiu.join('; ')}. O apagar.sql alcança o que não é da pista (confira o {{pista}}).`);
   else if (outras.length) out(`As outras pistas não foram tocadas (${depois.map(linhaDoBanco).join('; ')}).`);
   return apagou !== 0 || ficou || sumiu.length ? 1 : 0;
+}
+
+/** Até quando o `pista esperar` segura, por chamada: abaixo dos 10 minutos que uma ferramenta de shell aguenta. */
+export const ESPERA_PADRAO_MIN = 9;
+
+export interface OpcoesDeEsperar {
+  maxMs?: number;
+  intervaloMs?: number;
+  /** Para os testes: o relógio e o sono. */
+  agora?: () => number;
+  dormir?: (ms: number) => Promise<void>;
+}
+
+/**
+ * Espera o relatório das pistas abertas (src/pista.ts, relatorioDaPista) e volta assim que ao menos uma tem o
+ * dela: quem coordena lê, fecha a pronta, abre a próxima área se sobrar e chama de novo. Sai 0 com alguma pronta,
+ * ou sem pista aberta; sai "ocupado" quando o tempo acaba com todas ainda correndo (chame de novo).
+ */
+export async function runPistaEsperar(ctx: Pick<Contexto, 'projeto'>, o: OpcoesDeEsperar = {}, out: (t: string) => void = console.log): Promise<number> {
+  const dados = ctx.projeto.dadosDir;
+  const agora = o.agora ?? Date.now;
+  const dormir = o.dormir ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const ate = agora() + (o.maxMs ?? ESPERA_PADRAO_MIN * 60_000);
+  const intervalo = o.intervaloMs ?? 5_000;
+  for (;;) {
+    const abertas = reservas(dados, agora());
+    if (!abertas.length) {
+      out('Nenhuma pista aberta: nada a esperar.');
+      return 0;
+    }
+    const prontas = abertas.filter((r) => existsSync(relatorioDaPista(dados, r.pista)));
+    const correndo = abertas.filter((r) => !prontas.includes(r));
+    if (prontas.length) {
+      for (const r of prontas) out(`Pronta: ${descreverReserva(r)}. Relatório: ${relatorioDaPista(dados, r.pista)}`);
+      if (correndo.length) out(`Ainda correndo: ${correndo.map(descreverReserva).join('; ')}.`);
+      out('Leia cada relatório pronto e só então feche a pista dele (o fechar apaga a pasta da pista); sobrando área, abra a próxima e dispare; com pista correndo, chame pista esperar de novo.');
+      return 0;
+    }
+    if (agora() >= ate) {
+      out(`Ainda correndo: ${correndo.map(descreverReserva).join('; ')}.`);
+      out('Chame pista esperar de novo (cada chamada segura no máximo alguns minutos). Pista que não anda: pista lista mostra desde quando ela está aberta.');
+      return 7;
+    }
+    await dormir(Math.min(intervalo, Math.max(0, ate - agora())));
+  }
 }
 
 export function runPistaLista(ctx: Pick<Contexto, 'projeto' | 'lab'>, out: (t: string) => void = console.log, agora = Date.now()): number {
