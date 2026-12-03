@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { baseName, DANGERS, loadFindingStates, loadInspections, type Danger, type FindingState, type Inspection, type InspectionResult } from '../achados.ts';
 import { evidenceFile } from '../evidencia.ts';
+import { lerEstadoDoLab, type EstadoDoLab } from '../laboratorio.ts';
 import { carregarPerfil, PerfilInvalido, temPerfil, type Area } from '../perfil-projeto.ts';
 import type { Projeto } from '../projeto.ts';
 import { ConfigError } from '../projeto.ts';
@@ -46,6 +47,12 @@ export interface AchadoNoPainel {
   pasta?: string;
   /** A prova do conserto (corrigido, ou fechado depois dela): o antes e o depois, ligados. */
   prova?: ProvaNoPainel;
+  /** O que a última rodada contra o laboratório do ar disse (sem isto, nunca testado no ar). */
+  noAr?: { estado: 'vazou' | 'protegido'; commit: string; desde?: string; data: string };
+  /** Onde o furo está, em palavras (no código, no ar, nos dois), quando o projeto usa o laboratório ou há rodada do ar. */
+  onde?: string;
+  /** Ainda expõe alguém: aberto ou corrigido no código, ou fechado no código mas ainda no ar. */
+  exposto: boolean;
 }
 
 export interface ProvaNoPainel {
@@ -80,6 +87,8 @@ export interface AreaNoPainel {
 
 export interface Situacao {
   geradoEm: Date;
+  /** O laboratório do ar: se o perfil o usa e, de pé, com que commit. */
+  laboratorio?: { usar: boolean; commit?: string; origem?: string };
   projeto: string;
   perfil: EstadoDoPerfil;
   areas: AreaNoPainel[];
@@ -88,6 +97,28 @@ export interface Situacao {
 }
 
 const ABERTO = (s: FindingState['status']) => s === 'aberto' || s === 'corrigido';
+/** Ainda expõe: aberto ou corrigido no código, ou fechado no código e ainda no ar. Aceito fica de fora. */
+const EXPOSTO = (s: FindingState['status'], live?: FindingState['live']) => ABERTO(s) || (s === 'fechado' && live?.verdict === 'vazou');
+
+/**
+ * Onde está o furo, em palavras: o estado do código e o que o laboratório do ar disse. `testadoNoCodigo` é falso
+ * quando o achado nasceu numa rodada do ar e nenhuma rodada do desenvolvimento passou pelo mesmo alvo e atacante.
+ */
+export function ondeEsta(f: Pick<FindingState, 'status' | 'live'>, testadoNoCodigo: boolean, usaLab: boolean): string | undefined {
+  const l = f.live;
+  if (!l) return usaLab && f.status !== 'aceito' ? 'No ar: ainda não testado no laboratório.' : undefined;
+  if (l.verdict === 'vazou') {
+    const desde = `no ar desde ${l.since ?? l.commit}`;
+    if (f.status === 'aberto') return testadoNoCodigo ? `No código e ${desde}.` : `Está ${desde}; no código de desenvolvimento ainda não foi testado.`;
+    if (f.status === 'corrigido') return `Corrigido numa branch, mas ainda ${desde} (o ar está no commit ${l.commit}).`;
+    if (f.status === 'fechado') return `Fechado no código, mas ainda ${desde} (o ar está no commit ${l.commit}): falta publicar.`;
+    return `Aceito, e ${desde}.`;
+  }
+  if (f.status === 'aberto') return `Só no código de desenvolvimento: o que está no ar (commit ${l.commit}) recusa.`;
+  if (f.status === 'corrigido') return `Corrigido numa branch; o que está no ar (commit ${l.commit}) também já recusa.`;
+  if (f.status === 'fechado') return `Fechado no código e fora do ar (o commit ${l.commit} recusa).`;
+  return `Aceito; o que está no ar (commit ${l.commit}) recusa.`;
+}
 const ID_DE_EVIDENCIA = /\b\d{4}-\d{2}-\d{2}\/\d{3,}\b/g;
 const PREFIXO_DO_REGISTRO = /^Registrado na inspeção\.\s*/;
 const CONSERTO = /\bconserto(?: proposto)?\s*:\s*/i;
@@ -114,6 +145,7 @@ function consertoDaClasse(ficha: FichaDaClasse | undefined): string | undefined 
 
 /** O resultado de rodada mais novo para o alvo e o atacante do achado (vazou primeiro, para as evidências da prova). */
 function resultadosDoAchado(f: FindingState, inspecoes: readonly Inspection[]): Array<{ i: Inspection; r: InspectionResult }> {
+  // Mais novo primeiro; a rodada do ar entra também (as evidências dela estão na pasta do laboratório).
   const out: Array<{ i: Inspection; r: InspectionResult }> = [];
   for (const i of [...inspecoes].sort((a, b) => b.date.localeCompare(a.date))) {
     if (i.area !== f.area) continue;
@@ -122,7 +154,8 @@ function resultadosDoAchado(f: FindingState, inspecoes: readonly Inspection[]): 
   return out;
 }
 
-function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalogo: ReadonlyMap<string, FichaDaClasse>, dados: string, evidencias: string): AchadoNoPainel {
+function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalogo: ReadonlyMap<string, FichaDaClasse>, dados: string, evidencias: string, usaLab: boolean): AchadoNoPainel {
+  const evidenciasDoAr = join(dados, 'laboratorio', 'evidencias');
   const registro = separarNota(f.history[0]?.note ?? '');
   // Conserto: o mais novo da história que diz "Conserto:" (um `achado muda` pode ter ajustado).
   const consertoDoAchado = [...f.history].reverse().map((e) => separarNota(e.note).conserto).find(Boolean);
@@ -139,23 +172,32 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
   // As evidências: a prova (o vazou mais novo) e, no fechado, o reteste (o protegido mais novo). Sem rodada, as
   // citadas nas notas do histórico.
   const evs: EvidenciaNoPainel[] = [];
-  const add = (id: string | undefined, papel: string) => {
-    if (!id || evs.some((e) => e.id === id)) return;
-    const arquivo = evidenceFile(f.area, id, evidencias);
-    evs.push({ id, papel, ...(arquivo ? { caminho: rel(dados, arquivo) } : {}) });
+  const add = (id: string | undefined, papel: string, doAr = false) => {
+    if (!id || evs.some((e) => e.id === id && e.papel.endsWith('no ar') === doAr)) return;
+    const arquivo = evidenceFile(f.area, id, doAr ? evidenciasDoAr : evidencias);
+    evs.push({ id, papel: doAr ? `${papel} no ar` : papel, ...(arquivo ? { caminho: rel(dados, arquivo) } : {}) });
   };
-  const prova = resultados.find(({ r }) => r.verdict === 'vazou')?.r;
+  const doCodigo = resultados.filter(({ i }) => !i.live);
+  const doAr = resultados.filter(({ i }) => i.live);
+  const prova = (doCodigo.find(({ r }) => r.verdict === 'vazou') ?? doAr.find(({ r }) => r.verdict === 'vazou'))?.r;
+  const provaDoAr = prova !== undefined && !doCodigo.some(({ r }) => r === prova);
   if (prova) {
-    add(prova.control, 'controle');
-    add(prova.attack, 'ataque');
-    add(prova.undo, 'desfazer');
+    add(prova.control, 'controle', provaDoAr);
+    add(prova.attack, 'ataque', provaDoAr);
+    add(prova.undo, 'desfazer', provaDoAr);
   }
   if (f.status === 'fechado') {
-    const reteste = resultados.find(({ r }) => r.verdict === 'protegido')?.r;
+    const reteste = doCodigo.find(({ r }) => r.verdict === 'protegido')?.r;
     if (reteste) {
       add(reteste.control, 'controle do reteste');
       add(reteste.attack, 'ataque do reteste');
     }
+  }
+  // A rodada do ar mais nova (a que gravou o "no ar"), quando não é a própria prova.
+  const ultimaDoAr = doAr.find(({ r }) => r.verdict === 'vazou' || r.verdict === 'protegido')?.r;
+  if (ultimaDoAr && ultimaDoAr !== prova) {
+    add(ultimaDoAr.control, 'controle', true);
+    add(ultimaDoAr.attack, 'ataque', true);
   }
   if (!evs.length) for (const e of f.history) for (const id of e.note.match(ID_DE_EVIDENCIA) ?? []) add(id, 'citada');
 
@@ -181,6 +223,7 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
     };
   }
 
+  const onde = ondeEsta(f, f.status !== 'aberto' || doCodigo.length > 0, usaLab);
   const pastaDaArea = join(evidencias, f.area);
   const desde = [...f.history].reverse().find((e) => e.status === f.status)?.date ?? f.history[0]?.date ?? '';
   return {
@@ -198,14 +241,17 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
     evidencias: evs,
     ...(existsSync(pastaDaArea) ? { pasta: rel(dados, pastaDaArea) } : {}),
     ...(provaDoConserto ? { prova: provaDoConserto } : {}),
+    ...(f.live ? { noAr: { estado: f.live.verdict, commit: f.live.commit, ...(f.live.since ? { desde: f.live.since } : {}), data: f.live.date } } : {}),
+    ...(onde ? { onde } : {}),
+    exposto: EXPOSTO(f.status, f.live),
   };
 }
 
-function lerEstadoDoPerfil(p: Pick<Projeto, 'rondaDir'>): EstadoDoPerfil {
+function lerEstadoDoPerfil(p: Pick<Projeto, 'rondaDir'>): EstadoDoPerfil & { usaLab?: boolean } {
   if (!temPerfil(p)) return { estado: 'falta' };
   try {
     const perfil = carregarPerfil(p);
-    return { estado: 'ok', empresa: perfil.empresa.nome, areas: perfil.areas };
+    return { estado: 'ok', empresa: perfil.empresa.nome, areas: perfil.areas, usaLab: perfil.laboratorio.usar };
   } catch (err) {
     if (err instanceof PerfilInvalido) return { estado: 'invalido', problemas: err.problemas };
     if (err instanceof ConfigError) return { estado: 'invalido', problemas: [err.message] };
@@ -224,12 +270,19 @@ export function lerSituacao(
   const dados = p.dadosDir;
   const evidencias = join(dados, 'evidencias');
   const relatorios = join(dados, 'relatorios');
-  const perfil = lerEstadoDoPerfil(p);
+  const { usaLab, ...perfil } = lerEstadoDoPerfil(p);
   const estados = loadFindingStates(join(dados, 'achados.json'));
   const inspecoes = loadInspections(join(dados, 'inspecoes'));
+  let lab: EstadoDoLab | undefined;
+  try {
+    lab = lerEstadoDoLab(p);
+  } catch {
+    lab = undefined;
+  }
+  const usa = Boolean(usaLab) || inspecoes.some((i) => i.live);
 
   const achados = estados
-    .map((f) => montarAchado(f, inspecoes, catalogo, dados, evidencias))
+    .map((f) => montarAchado(f, inspecoes, catalogo, dados, evidencias, usa))
     .sort((a, b) => ordemDoPerigo(a.perigo) - ordemDoPerigo(b.perigo) || a.id.localeCompare(b.id, 'pt-BR', { numeric: true }));
 
   const doPerfil = perfil.estado === 'ok' ? perfil.areas : [];
@@ -237,15 +290,15 @@ export function lerSituacao(
   const deFora = [...new Set([...estados.map((f) => f.area), ...inspecoes.map((i) => i.area)])].filter((n) => !nomes.includes(n)).sort();
   const areas: AreaNoPainel[] = [...nomes, ...deFora].map((nome) => {
     const daArea = estados.filter((f) => f.area === nome);
-    const ultima = inspecoes.filter((i) => i.area === nome).at(-1);
+    const ultima = inspecoes.filter((i) => i.area === nome && !i.live).at(-1);
     const descricao = doPerfil.find((a) => a.nome === nome)?.descricao;
     const relatorio = ultima?.report && /^[^/\\]+\.md$/.test(ultima.report) ? ultima.report : undefined;
     return {
       nome,
       ...(descricao ? { descricao } : {}),
       foraDoPerfil: !nomes.includes(nome),
-      abertos: daArea.filter((f) => ABERTO(f.status)).length,
-      fechados: daArea.filter((f) => f.status === 'fechado').length,
+      abertos: daArea.filter((f) => EXPOSTO(f.status, f.live)).length,
+      fechados: daArea.filter((f) => f.status === 'fechado' && !EXPOSTO(f.status, f.live)).length,
       aceitos: daArea.filter((f) => f.status === 'aceito').length,
       ...(ultima
         ? {
@@ -259,7 +312,15 @@ export function lerSituacao(
     };
   });
 
-  return { geradoEm, projeto: p.raiz, perfil, areas, achados, rodadas: inspecoes.length };
+  return {
+    geradoEm,
+    ...(usa || lab ? { laboratorio: { usar: Boolean(usaLab), ...(lab ? { commit: lab.curto, origem: lab.origem } : {}) } } : {}),
+    projeto: p.raiz,
+    perfil,
+    areas,
+    achados,
+    rodadas: inspecoes.length,
+  };
 }
 
 /** Há alguma coisa em .ronda/dados/ que o painel mostra? */
@@ -267,10 +328,12 @@ export const temDados = (s: Situacao) => s.achados.length > 0 || s.rodadas > 0;
 
 /** Abertos (aberto e corrigido) por perigo, na ordem da régua; "sem" é o achado sem perigo dito. */
 export function abertosPorPerigo(s: Situacao): Array<{ perigo: Danger | 'sem'; n: number }> {
-  const abertos = s.achados.filter((a) => ABERTO(a.status));
+  const abertos = s.achados.filter((a) => a.exposto);
   return [...DANGERS, 'sem' as const]
     .map((perigo) => ({ perigo, n: abertos.filter((a) => (a.perigo ?? 'sem') === perigo).length }))
     .filter((x) => x.n > 0);
 }
 
 export const estaAberto = (a: Pick<AchadoNoPainel, 'status'>) => ABERTO(a.status);
+/** Fechado no código, mas o laboratório do ar ainda o vê vazar: falta publicar o conserto. */
+export const aindaNoAr = (a: Pick<AchadoNoPainel, 'status' | 'noAr'>) => a.status === 'fechado' && a.noAr?.estado === 'vazou';

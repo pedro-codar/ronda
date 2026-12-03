@@ -114,7 +114,8 @@ const ok2xx = (s: number) => s >= 200 && s < 300;
 /** A prova original do achado: o vazou mais novo com o mesmo alvo e o mesmo atacante, na área do achado. */
 export function originalProof(f: Pick<FindingState, 'area' | 'target' | 'attacker'>, inspections: readonly Inspection[]): InspectionResult | undefined {
   for (const i of [...inspections].sort((a, b) => b.date.localeCompare(a.date))) {
-    if (i.area !== f.area) continue;
+    // A rodada do ar tem as evidências na pasta do laboratório: o conserto se prova no desenvolvimento.
+    if (i.area !== f.area || i.live) continue;
     const found = [...(i.results ?? [])].reverse().find((r) => r.verdict === 'vazou' && baseName(r.target) === f.target && r.attacker === f.attacker && r.attack);
     if (found) return found;
   }
@@ -130,6 +131,7 @@ const pairKey = (area: string, target: string, attacker: string) => `${area}\u00
 export function regressionCandidates(inspections: readonly Inspection[], exclude: ReadonlyArray<Pick<FindingState, 'area' | 'target' | 'attacker'>> = []): Array<RegressionEntry & { before: { control?: string; attack: string } }> {
   const latest = new Map<string, { r: InspectionResult; area: string }>();
   for (const i of [...inspections].sort((a, b) => a.date.localeCompare(b.date))) {
+    if (i.live) continue;
     for (const r of i.results ?? []) latest.set(pairKey(i.area, r.target, r.attacker), { r, area: i.area });
   }
   const skip = new Set(exclude.map((f) => pairKey(f.area, f.target, f.attacker)));
