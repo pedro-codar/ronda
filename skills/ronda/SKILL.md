@@ -65,8 +65,11 @@ fora do git do projeto.
 - Inspeção: o roteiro está em `INSPECIONAR.md`. Usa `mapa [--area <área>]` (o que cada área expõe, por risco,
   com os sinais e as classes do catálogo que valem olhar; sem `--area`, todas, o que nenhuma área cobre e as
   classes do projeto inteiro), `varredura --area <área> | --sem-area | --sem-login` (a listagem em massa, só
-  por GET: saem candidatos, que o `req` prova) e `exclusivo pegar|soltar|ver` (uma inspeção por projeto de
-  cada vez: o cenário é um só).
+  por GET: saem candidatos, que o `req` prova), `pista abrir|lista|fechar` (o cenário montado de novo para
+  cada inspeção que corre ao mesmo tempo, com empresas, contas e canários próprios; `--pista N` em `req`,
+  `varredura`, `token`, `cenario`, `exclusivo` e `fechar`) e `exclusivo pegar|soltar|ver [--pista N]` (a janela
+  do que é do projeto inteiro: enquanto uma pista está com ela, as outras esperam). O projeto inteiro roda as
+  áreas ao mesmo tempo, um subagente por pista.
 - Conserto: o roteiro está em `CONSERTAR.md`. Usa `conserto refazer [F-NNN ...]` (refaz o controle, o ataque e
   o desfazer de cada achado e toda prova `protegido` que existia, e escreve o rascunho da prova para você
   julgar) e `conserto provar` (confere a prova julgada e o código do conserto e marca como `corrigido` o que
@@ -83,6 +86,9 @@ fora do git do projeto.
   o commit, as migrations, o config.toml, um conserto que entrou na base, uma resposta na caixa; diz as áreas
   para olhar; sem mudança sai 9 em segundos), `agenda fim --resumo` (guarda o que a rodada viu) e `agenda ver`
   (a agenda do perfil e como registrá-la: tarefa do app Claude, `/loop` ou o agendador do sistema).
+- Pistas: o cenário nasce no `iniciar` com o marcador `{{pista}}` nos ids, nos e-mails e nos canários; o
+  motor o troca pelo número da pista. Perfil sem o marcador segue com uma pista só (a inspeção pega o exclusivo
+  inteira, como antes).
 - Caixa de pendências: `pendencia nova --titulo <pergunta> [--tipo decisao|duvida|revisar|aviso] [--opcao]...
   [--padrao] [--area] [--achado F-NNN]...`, `pendencia lista`, `pendencia responder P-NNN --resposta`,
   `pendencia resolver P-NNN --nota`. Nunca edite o `pendencias.json` à mão.

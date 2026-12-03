@@ -15,17 +15,34 @@ código do commit publicado num 2º Supabase local). Antes, siga o `LABORATORIO.
 1. **O perfil e o cenário.** Sem `.ronda/perfil.json`, siga primeiro o `INICIAR.md`. Com ele, rode
    `ronda cenario conferir`. Se não sair verde, `ronda cenario criar` e confira de novo; se ainda não sair,
    pare e diga à pessoa o que falta. Sem cenário verde não há controle positivo, e sem controle não há veredito.
-2. **O exclusivo.** `ronda exclusivo pegar --para "inspeção <da área X | do projeto inteiro>"`. O cenário é um
-   só por projeto: duas inspeções ao mesmo tempo se sujam (a escrita de uma muda o controle da outra). Saída 7
-   é outra inspeção com ele: pare e diga quem está. No fim, `ronda exclusivo soltar` (vence sozinho em 60 min;
-   pegar de novo com o mesmo `--para` renova; inspeção longa, renove).
+2. **A pista.** O `cenario conferir` diz, na linha `Pistas:`, se o cenário está pronto para pistas.
+   - **Pronto** (o normal): cada inspeção corre na sua pista, com empresas, contas e canários próprios, sem
+     travar as outras. Para uma área: `ronda pista abrir --para "inspeção da área X" --area X`; ele diz o número
+     N. Daí em diante, **todo** `req`, `varredura`, `token`, `fechar` e `cenario conferir` leva `--pista N` (o `req`
+     recusa a pista que não está aberta e a área que não é dela). Scripts e arquivos de trabalho vão na pasta de
+     rascunho que o `pista abrir` diz, nunca no scratchpad. No fim, `ronda pista fechar N`. O projeto inteiro
+     abre uma pista por área (seção 2).
+   - **Sem o marcador** (perfil de antes das pistas): o cenário é um só, na pista 1. A inspeção inteira pega o
+     exclusivo, `ronda exclusivo pegar --para "inspeção <da área X | do projeto inteiro>"` (saída 7 é outra
+     inspeção com ele: pare e diga quem está), roda sem `--pista`, uma área de cada vez, e solta no fim
+     (`ronda exclusivo soltar`; vence em 60 min; pegar de novo com o mesmo `--para` renova). Diga à pessoa, no
+     resumo, que com o marcador no cenário (`INICIAR.md`, seção 4) as áreas rodariam ao mesmo tempo.
+   - **O exclusivo é só para o que é do projeto inteiro**, que mexe com todas as pistas: mudar a configuração do
+     Auth ou do projeto, escrever numa tabela comum a todas as empresas (sem a coluna da empresa) ou chamar a
+     função que muda o estado de todos, e a rodada `projeto-inteiro`. Antes desses passos,
+     `ronda exclusivo pegar --para "<o quê>" --pista N`; depois, `ronda exclusivo soltar --pista N`. Enquanto
+     uma pista está com ele, os comandos das outras esperam até 90 s e saem 7: espere um pouco e repita. O
+     `req --repetir` pega o exclusivo sozinho enquanto manda.
 3. **As regras.** Leia `${CLAUDE_PLUGIN_ROOT}/skills/ronda/JUIZ.md` inteiro e
    `${CLAUDE_PLUGIN_ROOT}/catalogo/_COMO-USAR.md`, e a linha de abertura de cada classe em
    `${CLAUDE_PLUGIN_ROOT}/catalogo/` (o que é e quando vale). Leia as classes inteiras quando forem provar.
 4. **O projeto.** Leia `.ronda/PERFIL.md` (o que o sistema é, os papéis e as regras da casa), o `perfil.json`
    (a empresa, os papéis e as áreas) e o `.ronda/cenario.json` (as contas e as marcas).
 
-**As contas do cenário são os `--como`.** As páginas do catálogo dizem `--como empresa-a` (a dona dos dados da
+**As contas do cenário são os `--como`.** O apelido é o mesmo em toda pista; o e-mail, os ids e os canários
+são os da pista (`ronda token --pista N` e o `cenario.json` com o marcador trocado). Escreva o caminho e o corpo
+sempre com as marcas (`{{tarefa_a}}`), nunca com o id copiado de uma resposta: a prova refeita no reteste
+troca as marcas pelos valores de onde ela for refeita. As páginas do catálogo dizem `--como empresa-a` (a dona dos dados da
 empresa A: a `vitima` do cenário) e `--como empresa-b` (a conta do mesmo papel na empresa B); no projeto, use
 os apelidos do `cenario.json`. Cada papel tem uma conta de cada lado. As marcas (`{{empresa_a}}`,
 `{{<tabela>_a}}`, `{{canario_a}}`, `{{id_de_ninguem}}`) são as do `cenario.json`.
@@ -89,6 +106,14 @@ classe, siga **Onde achar** e **Como provar** da página dela. O mínimo, por ti
 | Gatilho | o que ele lê da linha nova (o pai de outra empresa, o `user_metadata`) e o que grava em outra tabela |
 | Edge Function | `edge-confia-no-pedido` e `sem-autenticacao`; uma chamada pontual pode, em lote só com a aprovação da pessoa (juiz, "Depois do veredito") |
 | Bucket | `storage-sem-separacao` |
+
+**Escrita só na sua pista:** toda escrita (`PATCH`, `DELETE`, `POST` de uma linha que aponta para outra) leva
+filtro por uma marca da sua pista (`id=eq.{{tarefa_a}}`, `empresa_id=eq.{{empresa_a}}`), nunca filtro aberto
+(`id=neq.x`, sem filtro): o filtro aberto alcança as linhas das outras pistas e suja o controle delas. A escrita
+que só existe sem filtro, ou numa tabela comum a todas as empresas, é do projeto inteiro: com o exclusivo. Na
+resposta, o `req` aponta à parte o **canário de outra pista** (a leitura sem filtro que vaza mostra a linha da A
+de todas): quem prova é o canário da sua pista; o de outra no controle (a dona lendo o próprio dado) é colisão
+entre pistas, e vai para o relatório.
 
 Escreveu, desfaça: o `req` guardou as linhas de antes; desfaça como quem tem direito e leia de novo para
 conferir que voltou. Linha que você criou, apague. O `undo` do resultado é a evidência do desfazer.
@@ -184,29 +209,62 @@ novo. Passou: grava o registro e faz o reteste dos achados.
    valem para o projeto inteiro (o Auth, o Realtime, o segredo no app).
 2. `ronda varredura --sem-login`: todo objeto que o anon alcança, no projeto inteiro. Cada candidato entra na
    área do objeto.
-3. **Cada área do perfil, uma de cada vez**, pelo roteiro da seção 1, cada uma com a sua rodada e o seu
-   `fechar`. Projeto grande (mais de quatro áreas, ou o contexto apertando): uma área por subagente, **um de
-   cada vez**, cada um com este roteiro e as mesmas regras, devolvendo o placar e os F-NNN. Nunca dois ao
-   mesmo tempo: o cenário é um só e a escrita de um suja o controle do outro. Ler (código, mapa, banco em
-   leitura) pode correr em paralelo; escrever, não.
-4. **A rodada `projeto-inteiro`**, com `--area projeto-inteiro` em todo `req` e no `fechar`: os objetos que
+3. **As áreas, ao mesmo tempo, uma por pista** (cenário pronto para pistas; sem o marcador, veja abaixo):
+   1. **Quantas.** `ronda pista lista` diz o padrão do perfil e o teto da máquina. Abra
+      `P = o menor entre o padrão, o teto e o número de áreas`. Mais pistas que isso não anda mais rápido: todas
+      batem no mesmo Supabase local.
+   2. **Abrir.** Para as P primeiras áreas: `ronda pista abrir --para "inspeção da área <X>" --area <X>`, uma por
+      vez (cada uma monta e confere o cenário dela, em segundos). Anote o N de cada uma.
+   3. **Disparar.** Um subagente por área, **todos na mesma mensagem** (vários usos da ferramenta de agente de uma
+      vez, para correrem ao mesmo tempo), cada um com o brief abaixo. Você não inspeciona área nenhuma enquanto
+      eles correm: espera a volta.
+   4. **Girar.** Sobrando área: quando um subagente volta, confira o que ele fez (o `fechar` passou: o registro
+      da área está em `.ronda/dados/inspecoes/`), `ronda pista fechar N`, abra a pista da próxima área e dispare o
+      subagente dela. Até acabar.
+   5. **Juntar.** Com todas de volta: `ronda pista lista` sem pista aberta (feche a que ficou), `ronda achado ver`
+      (os F-NNN de todas as áreas, numerados sem colisão) e o relatório de cada área.
+
+   **O brief de cada subagente** (troque os `<...>`):
+
+   > Você vai inspecionar sozinho, sem perguntar nada a ninguém, a segurança da área **<X>** do projeto em
+   > `<pasta do projeto>`, com o Ronda (`node "<pasta do Ronda>/src/cli.ts" <comando> --projeto <pasta do projeto>`).
+   > Leia antes `<pasta do Ronda>/skills/ronda/INSPECIONAR.md` (seções 0.3, 0.4 e 1 inteiras, e 0.2 sobre a pista
+   > e o exclusivo), o `JUIZ.md` inteiro e o `catalogo/_COMO-USAR.md`. **Sua pista é a <N>**: todo `req`,
+   > `varredura`, `token`, `fechar` e `cenario conferir` leva `--pista <N> `, e todo `req` e o `fechar` levam
+   > `--area <X>`. Scripts e arquivos de trabalho só em `<rascunho da pista>`. Nunca rode `pista abrir`,
+   > `pista fechar`, `cenario criar` nem `cenario apagar`: a pista é da coordenação. O exclusivo
+   > (`exclusivo pegar --pista <N>`) só para o que é do projeto inteiro (0.2), e solte logo depois. Faça a seção
+   > 1 inteira: mapa, o que é certo, varredura, cada objeto e classe, os achados (`achado novo`), o relatório em
+   > `.ronda/dados/relatorios/<AAAA-MM-DD>-<X>.md`, a rodada em `.ronda/dados/evidencias/<X>/<AAAA-MM-DD>/_rodada.json` e
+   > `fechar --area <X> --pista <N>` até passar. Desfaça o que escreveu. **Devolva, curto:** o placar (vazou,
+   > protegido, inconclusivo), cada achado novo (F-NNN, perigo, uma frase), o que ficou sem teste e por quê, o
+   > que apareceu fora do catálogo, e qualquer canário de outra pista que tenha visto num controle.
+
+   **Sem o marcador** (perfil de antes das pistas): cada área, uma de cada vez, pela seção 1, com o exclusivo da
+   inspeção inteira. Projeto grande: uma área por subagente, **um de cada vez** (o cenário é um só e a escrita de
+   um suja o controle do outro).
+4. **A rodada `projeto-inteiro`**, depois das áreas (com as pistas fechadas), na pista 1 e com o exclusivo
+   (`ronda exclusivo pegar --para "rodada projeto-inteiro"`: o Auth e o limite de tentativas são de todas as
+   pistas), com `--area projeto-inteiro` em todo `req` e no `fechar`: os objetos que
    nenhuma área cobre (`ronda varredura --sem-area` e o mapa) e as classes do projeto inteiro: a enumeração
    de contas e o limite de tentativas no Auth (`/auth/v1/token`, `/signup`, `/recover`), a conta que age antes
    de confirmar o e-mail, o segredo que chega ao navegador (procure no código do app a chave de serviço e
    outros segredos), o Realtime e as URLs de retorno. Nas classes que são de uma área, a cobertura desta
    rodada diz `não se aplica` com a área que as cobriu.
 5. **O resumo para a pessoa**, numa mensagem: o placar por área (vazou, protegido, inconclusivo), os achados
-   novos (o F-NNN, uma frase, o perigo), o que ficou sem teste e por quê, e o que apareceu fora do catálogo.
+   novos (o F-NNN, uma frase, o perigo), o que ficou sem teste e por quê, o que apareceu fora do catálogo e
+   quantas pistas correram ao mesmo tempo.
    Feche com uma linha: para consertar, a pessoa pede "conserta os achados" (o roteiro do `CONSERTAR.md`, até
    onde o nível de automação do perfil deixa).
 
 ## 3. No fim
 
-- Desfaça o que escreveu e confira. O cenário fica de pé para o reteste; quem quiser tirá-lo roda
+- Desfaça o que escreveu e confira. Feche toda pista que você abriu (`ronda pista fechar N`; `ronda pista lista`
+  sem nenhuma aberta). O cenário da pista 1 fica de pé para o reteste; quem quiser tirá-lo roda
   `ronda cenario apagar`.
 - `ronda situacao` grava a página da situação (o placar por área, os achados com o conserto) para a pessoa
   abrir; o conserto de cada achado é o que vem depois de "Conserto:" na nota do `achado novo`.
-- `ronda exclusivo soltar`.
+- `ronda exclusivo soltar`, se você pegou (`ronda exclusivo ver`).
 
 ## O que nunca fazer
 
@@ -215,3 +273,5 @@ novo. Passou: grava o registro e faz o reteste dos achados.
 - Mudar o projeto para a prova passar (policy, grant, função, dado de usuário real): a inspeção só lê o
   projeto e escreve pelo `req`, desfazendo.
 - Falar com endereço fora da máquina, ou mandar em lote para Edge que fala com fora sem a aprovação da pessoa.
+- Usar a pista de outra sessão, escrever com filtro aberto, ou rodar `cenario criar`/`apagar` sem `--pista` com
+  pistas abertas (o da pista 1 é o cenário de sempre, que o reteste usa).

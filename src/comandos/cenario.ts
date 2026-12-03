@@ -9,7 +9,7 @@
 //
 // Só aqui o Ronda escreve no banco. A inspeção (o `req`) só lê o banco, e escreve só pela API, como o app.
 import { withWrite } from '../db.ts';
-import { sqlDaPista } from '../pista.ts';
+import { conferirPistas, linhaDasPistas, sqlDaPista } from '../pista.ts';
 import { apiRequest } from '../http.ts';
 import { preencher, valoresDasMarcas, type Cenario } from '../perfil.ts';
 import { PERFIL_JSON, temPerfil } from '../perfil-projeto.ts';
@@ -153,6 +153,11 @@ export async function runCenarioConferir(ctx: Contexto, out: (t: string) => void
     out(`  ${k.ok ? 'lê      ' : 'NÃO LÊ  '} ${k.tabela} como ${k.dono}: HTTP ${k.status}, ${k.linhas} linha(s)${k.marca ? ', com a marca' : ', sem a marca'}`);
   }
   const ok = r.contas.every((c) => c.ok) && r.canarios.every((k) => k.ok);
+  try {
+    out(linhaDasPistas(conferirPistas(ctx.lab?.dev ?? ctx.projeto)));
+  } catch {
+    // sem o cenário em disco, o conferir já disse
+  }
   out(ok ? 'Cenário de pé: toda conta entra e toda dona lê o próprio canário.' : 'Cenário com problema: sem o controle positivo, nenhum "protegido" prova nada. Rode "cenario criar".');
   if (ok && !perfilOk) out('O cenário está de pé, mas o perfil tem problema: corrija o perfil e confira de novo.');
   return ok && perfilOk ? 0 : 1;
