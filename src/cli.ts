@@ -5,9 +5,11 @@ import { parseArgs, type ParseArgsConfig } from 'node:util';
 import { FindingError } from './achados.ts';
 import { classesDoCatalogo } from './catalogo.ts';
 import { runAchadoMuda, runAchadoNovo, runAchadoVer } from './comandos/achado.ts';
+import { runAgendaFim, runAgendaGatilho, runAgendaVer } from './comandos/agenda.ts';
 import { runCenarioApagar, runCenarioConferir, runCenarioCriar } from './comandos/cenario.ts';
 import { runConsertoProvar, runConsertoRefazer } from './comandos/conserto.ts';
 import { runDescobrir } from './comandos/descobrir.ts';
+import { runPendenciaLista, runPendenciaNova, runPendenciaResolver, runPendenciaResponder } from './comandos/pendencia.ts';
 import { runPerfilConferir, runPerfilVer } from './comandos/perfil.ts';
 import { runFechar } from './comandos/fechar.ts';
 import { runMapa } from './comandos/mapa.ts';
@@ -21,6 +23,7 @@ import { abrirContexto, type Contexto } from './contexto.ts';
 import { isMergedInto } from './git.ts';
 import { carregarPerfil, temPerfil } from './perfil-projeto.ts';
 import { NotLocalError, RefusedError } from './guard.ts';
+import { PendenciaError } from './pendencias.ts';
 import { ConfigError } from './projeto.ts';
 
 /** A pasta do Ronda (a cópia instalada do plugin ou o repositório clonado). */
@@ -28,9 +31,10 @@ export const RONDA_DIR = join(import.meta.dirname, '..');
 
 /**
  * Códigos de saída: 0 ok, 1 erro, 2 erro de uso, 3 recusado pela trava, 4 falta configuração, 6 rodada (ou prova
- * do conserto) recusada, 7 exclusivo de outra inspeção, 8 prova do conserto gravada mas nem todo conserto fechou.
+ * do conserto) recusada, 7 exclusivo de outra inspeção, 8 prova do conserto gravada mas nem todo conserto fechou,
+ * 9 a rodada automática termina ali (nada mudou, ou o Supabase local não está de pé).
  */
-export const SAIDA = { ok: 0, erro: 1, uso: 2, recusado: 3, configuracao: 4, rodadaRecusada: 6, ocupado: 7, consertoIncompleto: 8 } as const;
+export const SAIDA = { ok: 0, erro: 1, uso: 2, recusado: 3, configuracao: 4, rodadaRecusada: 6, ocupado: 7, consertoIncompleto: 8, semTrabalho: 9 } as const;
 
 interface Pacote {
   name: string;
@@ -91,8 +95,20 @@ Comandos:
              confere a prova julgada e o código do conserto (migration nova, commitada, aplicada, numa
              branch que não é a base) e marca como corrigido o que fechou, com o antes e o depois
   situacao [--abrir]
-             a página da situação (.ronda/dados/situacao.html): estou seguro?, o placar por área, os
-             achados abertos com o conserto, os fechados e o caminho das evidências
+             a página da situação (.ronda/dados/situacao.html): a caixa de pendências no topo, estou
+             seguro?, o placar por área, os achados abertos com o conserto, os fechados e as evidências
+  agenda gatilho [--so-olhar] [--json] | fim --resumo <texto> [--parou <motivo>] | ver
+             a rodada automática (nível 4): o gatilho só abre a rodada se algo mudou desde a última (o
+             commit, as migrations, o config.toml, um conserto na base, uma resposta na caixa) e diz as
+             áreas para olhar; sem mudança, sai 9 em segundos. "fim" guarda o que a rodada viu; "ver"
+             mostra a agenda do perfil e como registrá-la (app Claude, /loop ou o agendador do sistema)
+  pendencia nova --titulo <pergunta> [--tipo decisao|duvida|revisar|aviso] [--detalhe <texto>]
+                 [--opcao <texto>]... [--padrao <o que a rodada faz sem resposta>] [--area <área>]
+                 [--achado F-NNN]... [--onde <branch ou PR>] [--origem <quem deixou>]
+  pendencia lista [--todas] [--json] | responder P-NNN --resposta <texto ou nº da opção>
+  pendencia resolver P-NNN --nota <o que a rodada fez>
+             a caixa de pendências: a rodada guarda a dúvida e segue; a pessoa responde quando puder; a
+             rodada seguinte lê a resposta, age e resolve
   token      as chaves e os logins do cenário, para refazer os curls das evidências (eval)
   versao     mostra a versão instalada
   ajuda      esta mensagem
@@ -100,7 +116,7 @@ Comandos:
 O perfil nasce com o "iniciar" da skill do Ronda (descobrir, perguntas, cenário, conferir).
 A inspeção completa segue o roteiro da skill (skills/ronda/INSPECIONAR.md): mapa, varredura, req, achado, fechar.
 O conserto segue skills/ronda/CONSERTAR.md: conserto refazer, o julgamento, conserto provar.
-O que vem na próxima etapa: a rodada automática.`;
+A rodada automática (nível 4) segue skills/ronda/AUTOMATICO.md: agenda gatilho, o que mudou, agenda fim.`;
 
 const PROJETO = { projeto: { type: 'string' } } as const;
 
@@ -315,6 +331,54 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
       const { values } = opcoes(resto, { abrir: { type: 'boolean' } });
       return runSituacao(abrirContexto(values.projeto), { abrir: values.abrir === true, catalogo: join(RONDA_DIR, 'catalogo'), versao: versao() }, escrever);
     }
+    case 'agenda': {
+      const { values, positionals } = opcoes(resto, { 'so-olhar': { type: 'boolean' }, json: { type: 'boolean' }, resumo: { type: 'string' }, parou: { type: 'string' } });
+      const ctx = abrirContexto(values.projeto);
+      if (positionals[0] === 'gatilho') return runAgendaGatilho(ctx, { soOlhar: values['so-olhar'] === true, json: values.json === true }, escrever);
+      if (positionals[0] === 'fim') return runAgendaFim(ctx, { resumo: exige(values.resumo, 'resumo'), ...(values.parou ? { parou: values.parou } : {}) }, escrever);
+      if (positionals[0] === 'ver') return runAgendaVer(ctx, { cli: join(RONDA_DIR, 'src', 'cli.ts') }, escrever);
+      throw new UsageError('use: agenda gatilho [--so-olhar] [--json] | agenda fim --resumo <texto> [--parou <motivo>] | agenda ver.');
+    }
+    case 'pendencia': {
+      const { values, positionals } = opcoes(resto, {
+        titulo: { type: 'string' },
+        tipo: { type: 'string' },
+        detalhe: { type: 'string' },
+        opcao: { type: 'string', multiple: true },
+        padrao: { type: 'string' },
+        area: { type: 'string' },
+        achado: { type: 'string', multiple: true },
+        onde: { type: 'string' },
+        origem: { type: 'string' },
+        todas: { type: 'boolean' },
+        json: { type: 'boolean' },
+        resposta: { type: 'string' },
+        nota: { type: 'string' },
+      });
+      const ctx = abrirContexto(values.projeto);
+      const [sub, id] = positionals;
+      if (sub === 'nova') {
+        return runPendenciaNova(
+          ctx,
+          {
+            titulo: exige(values.titulo, 'titulo'),
+            ...(values.tipo !== undefined ? { tipo: values.tipo } : {}),
+            ...(values.detalhe !== undefined ? { detalhe: values.detalhe } : {}),
+            ...(values.opcao ? { opcoes: values.opcao } : {}),
+            ...(values.padrao !== undefined ? { padrao: values.padrao } : {}),
+            ...(values.area !== undefined ? { area: values.area } : {}),
+            ...(values.achado ? { achados: values.achado } : {}),
+            ...(values.onde !== undefined ? { onde: values.onde } : {}),
+            ...(values.origem !== undefined ? { origem: values.origem } : {}),
+          },
+          escrever,
+        );
+      }
+      if (sub === 'lista') return runPendenciaLista(ctx, { todas: values.todas === true, json: values.json === true }, escrever);
+      if (sub === 'responder' && id) return runPendenciaResponder(ctx, id, exige(values.resposta, 'resposta'), escrever);
+      if (sub === 'resolver' && id) return runPendenciaResolver(ctx, id, exige(values.nota, 'nota'), escrever);
+      throw new UsageError('use: pendencia nova --titulo <pergunta> [...] | pendencia lista [--todas] | pendencia responder P-NNN --resposta <texto> | pendencia resolver P-NNN --nota <texto>.');
+    }
     case 'token': {
       const { values } = opcoes(resto, {});
       return runToken(abrirContexto(values.projeto), escrever);
@@ -331,7 +395,7 @@ export async function rodar(args: string[], escrever: (texto: string) => void = 
     return await executar(args, escrever);
   } catch (err) {
     const msg = (err as Error).message;
-    if (err instanceof UsageError || err instanceof FindingError) {
+    if (err instanceof UsageError || err instanceof FindingError || err instanceof PendenciaError) {
       escrever(`Erro: ${msg}`);
       return SAIDA.uso;
     }

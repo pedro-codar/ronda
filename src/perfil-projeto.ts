@@ -13,6 +13,7 @@
 //     "sem_canario": [ { "tabela": "feriados", "motivo": "tabela comum a todas as clínicas" } ],
 //     "no_ar": { "fonte": "branch", "ref": "main" },
 //     "automacao": 2,
+//     "agenda": { "via": "sistema", "intervalo": 60 },
 //     "conserto": { "base": "main", "prefixo": "ronda/", "migrations": "supabase/migrations" },
 //     "dados": { "schemas": ["public"], "buckets": ["exames"] },
 //     "servicos_de_fora": [ { "nome": "e-mail", "edges": ["enviar-convite"], "hosts": ["api.email.exemplo"], "variaveis": ["EMAIL_API_KEY"], "no_local": "chama de verdade" } ],
@@ -35,6 +36,17 @@ export const NIVEIS_DE_AUTOMACAO: Record<number, string> = {
   4: 'rodada sozinha: roda pela agenda, sem ninguém pedir, e entrega como o 3; nunca mescla',
 };
 export const AUTOMACAO_PADRAO = 2;
+
+/**
+ * Onde a agenda do nível 4 roda, na ordem de preferência: a tarefa agendada do app Claude (local), o `/loop`
+ * numa sessão aberta e, por último, o agendador do sistema. Agenda na nuvem não serve: a rodada precisa do
+ * Supabase local.
+ */
+export const VIAS_DA_AGENDA = ['app', 'loop', 'sistema'] as const;
+export type ViaDaAgenda = (typeof VIAS_DA_AGENDA)[number];
+export const INTERVALO_PADRAO = 60;
+export const INTERVALO_MIN = 15;
+export const INTERVALO_MAX = 7 * 24 * 60;
 
 export const TIPOS_DE_PAPEL = ['equipe', 'externo'] as const;
 export type TipoDePapel = (typeof TIPOS_DE_PAPEL)[number];
@@ -82,6 +94,8 @@ export interface Perfil {
   sem_canario: Array<{ tabela: string; motivo: string }>;
   no_ar: { fonte: FonteDoNoAr; ref?: string; nota?: string };
   automacao: 1 | 2 | 3 | 4;
+  /** A agenda da rodada automática (nível 4): onde roda e de quantos em quantos minutos. */
+  agenda?: { via: ViaDaAgenda; intervalo: number };
   conserto: { base: string; prefixo: string; migrations: string };
   dados: { schemas: string[]; buckets: string[] };
   servicos_de_fora: Array<{ nome: string; edges: string[]; hosts: string[]; variaveis: string[]; no_local: string }>;
@@ -242,6 +256,20 @@ export function conferirPerfilCru(raw: unknown): { perfil?: Perfil; problemas: s
     else p(`"automacao" é um número de 1 a 4 (padrão ${AUTOMACAO_PADRAO}): ${Object.entries(NIVEIS_DE_AUTOMACAO).map(([k, v]) => `${k} = ${v.split(':')[0]}`).join('; ')}.`);
   }
 
+  // agenda
+  let agenda: Perfil['agenda'];
+  if (raw.agenda !== undefined && raw.agenda !== null) {
+    const a = raw.agenda;
+    if (!isObj(a) || !VIAS_DA_AGENDA.includes(a.via as ViaDaAgenda)) {
+      p(`"agenda" é { "via": ${VIAS_DA_AGENDA.map((v) => `"${v}"`).join(' | ')}, "intervalo": <minutos> } (a tarefa do app Claude, o /loop numa sessão aberta, ou o agendador do sistema; nuvem não serve).`);
+    } else {
+      const intervalo = a.intervalo === undefined ? INTERVALO_PADRAO : a.intervalo;
+      if (typeof intervalo !== 'number' || !Number.isInteger(intervalo) || intervalo < INTERVALO_MIN || intervalo > INTERVALO_MAX) {
+        p(`"agenda.intervalo" é em minutos, de ${INTERVALO_MIN} a ${INTERVALO_MAX} (padrão ${INTERVALO_PADRAO}).`);
+      } else agenda = { via: a.via as ViaDaAgenda, intervalo };
+    }
+  }
+
   // conserto
   const conserto: Perfil['conserto'] = { base: 'main', prefixo: 'ronda/', migrations: 'supabase/migrations' };
   if (raw.conserto !== undefined) {
@@ -307,12 +335,12 @@ export function conferirPerfilCru(raw: unknown): { perfil?: Perfil; problemas: s
       }
   }
 
-  const conhecidos = new Set(['versao', 'empresa', 'papeis', 'areas', 'sem_canario', 'no_ar', 'automacao', 'conserto', 'dados', 'servicos_de_fora', 'origem', '$comentario']);
+  const conhecidos = new Set(['versao', 'empresa', 'papeis', 'areas', 'sem_canario', 'no_ar', 'automacao', 'agenda', 'conserto', 'dados', 'servicos_de_fora', 'origem', '$comentario']);
   for (const k of Object.keys(raw)) if (!conhecidos.has(k)) p(`campo desconhecido "${k}" (os campos são: ${[...conhecidos].filter((c) => c !== '$comentario').join(', ')}).`);
 
   if (problemas.length || !empresa) return { problemas };
   return {
-    perfil: { versao: VERSAO_DO_PERFIL, empresa, papeis, areas, sem_canario: semCanario, no_ar: noAr, automacao, conserto, dados, servicos_de_fora: servicos, origem },
+    perfil: { versao: VERSAO_DO_PERFIL, empresa, papeis, areas, sem_canario: semCanario, no_ar: noAr, automacao, ...(agenda ? { agenda } : {}), conserto, dados, servicos_de_fora: servicos, origem },
     problemas,
   };
 }
@@ -386,6 +414,20 @@ export function perfilComCenario(perfil: Perfil, cenario: Cenario): string[] {
   return problemas;
 }
 
+export const DESCRICAO_DA_VIA: Record<ViaDaAgenda, string> = {
+  app: 'tarefa agendada do app Claude',
+  loop: '/loop numa sessão aberta do Claude Code',
+  sistema: 'agendador do sistema',
+};
+
+/** 90 → "1 h 30 min"; 60 → "1 h"; 30 → "30 min". */
+export function intervaloEmTexto(min: number): string {
+  if (min < 60) return `${min} min`;
+  if (min % 1440 === 0) return min === 1440 ? '1 dia' : `${min / 1440} dias`;
+  const h = Math.floor(min / 60);
+  return min % 60 ? `${h} h ${min % 60} min` : `${h} h`;
+}
+
 /** O perfil em texto, para a pessoa aprovar. */
 export function perfilEmTexto(perfil: Perfil, regrasDaCasa?: string): string[] {
   const o = (k: string) => (perfil.origem[k] === 'padrao' ? ' (padrão: ninguém respondeu)' : perfil.origem[k] === 'pessoa' ? ' (resposta da pessoa)' : '');
@@ -415,6 +457,13 @@ export function perfilEmTexto(perfil: Perfil, regrasDaCasa?: string): string[] {
     `No ar: ${noAr.fonte === 'branch' ? `a branch ${noAr.ref}` : noAr.fonte === 'tag' ? `as tags ${noAr.ref}` : noAr.fonte === 'manual' ? noAr.nota : 'não se sabe'}${o('no_ar')}.`,
   );
   out.push(`Automação: nível ${perfil.automacao}, ${NIVEIS_DE_AUTOMACAO[perfil.automacao]}${o('automacao')}.`);
+  if (perfil.agenda || perfil.automacao === 4) {
+    out.push(
+      perfil.agenda
+        ? `Agenda: ${DESCRICAO_DA_VIA[perfil.agenda.via]}, a cada ${intervaloEmTexto(perfil.agenda.intervalo)}; só trabalha se algo mudou${o('agenda')}.`
+        : 'Agenda: nenhuma ainda (o nível 4 precisa de uma; "liga a agenda do Ronda").',
+    );
+  }
   out.push(`Conserto: branch ${perfil.conserto.prefixo}conserto-<dia> (ou ${perfil.conserto.prefixo}<achado>) a partir de ${perfil.conserto.base}; migrations novas em ${perfil.conserto.migrations}${o('conserto')}.`);
   out.push(`Dados: schemas ${perfil.dados.schemas.join(', ')}; buckets: ${perfil.dados.buckets.length ? perfil.dados.buckets.join(', ') : 'nenhum'}.`);
   out.push(

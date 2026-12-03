@@ -8,6 +8,8 @@
 import { pathToFileURL } from 'node:url';
 import { DANGER_LABELS, type Danger } from '../achados.ts';
 import { hasToken, redact } from '../evidencia.ts';
+import { ROTULO_DO_TIPO, type Pendencia } from '../pendencias.ts';
+import { DESCRICAO_DA_VIA, intervaloEmTexto, type ViaDaAgenda } from '../perfil-projeto.ts';
 import { SEM_LOGIN } from '../perfil.ts';
 import { abertosPorPerigo, estaAberto, temDados, type AchadoNoPainel, type AreaNoPainel, type EvidenciaNoPainel, type Situacao } from './dados.ts';
 
@@ -114,9 +116,57 @@ function avisos(s: Situacao): string {
   return out.join('\n  ');
 }
 
-/** O lugar da caixa de pendências (o que espera uma decisão de quem cuida do projeto). Chega na etapa 5. */
-function caixaDePendencias(): string {
-  return '<section id="pendencias" class="pendencias" aria-label="Pendências"></section>';
+function itemDaCaixa(p: Pendencia): string {
+  const meta = [
+    p.area ? `área <b>${esc(p.area)}</b>` : '',
+    p.achados?.length ? p.achados.map((a) => `<code>${esc(a)}</code>`).join(', ') : '',
+    p.onde ? `em ${texto(p.onde)}` : '',
+    p.origem ? `de: ${texto(p.origem)}` : '',
+    `desde ${esc(dataBr(p.criada))}`,
+  ].filter(Boolean);
+  const opcoes = p.opcoes?.length ? `<ol class="opcoes">${p.opcoes.map((o) => `<li>${texto(o)}</li>`).join('')}</ol>` : '';
+  const resposta = p.resposta
+    ? `<div class="resposta-dada"><b>Sua resposta</b> <span class="pequeno">(${esc(dataBr(p.resposta.quando))})</span>: ${texto(p.resposta.texto)}. <span class="pequeno">A próxima rodada lê e age.</span></div>`
+    : p.padrao
+      ? `<div class="pequeno">Enquanto ninguém responde: ${texto(p.padrao)}</div>`
+      : '';
+  const comoResponder = p.estado === 'aberta' ? `<div class="pequeno">Para responder: <code>pendencia responder ${esc(p.id)} --resposta "${p.opcoes?.length ? 'o número da opção, ou o texto' : 'sua resposta'}"</code>, ou peça ao Claude.</div>` : '';
+  return `<li class="pendencia tipo-${p.tipo}">
+      <div class="topo"><b class="id">${esc(p.id)}</b> <span class="chip ${p.estado === 'respondida' ? 'verde' : p.tipo === 'aviso' ? 'amarelo' : 'cinza'}">${esc(p.estado === 'respondida' ? 'respondida' : ROTULO_DO_TIPO[p.tipo])}</span> <span class="pequeno">${meta.join(' · ')}</span></div>
+      <div class="oque">${texto(p.titulo)}</div>
+      ${p.detalhe ? `<div class="pequeno">${texto(p.detalhe)}</div>` : ''}
+      ${opcoes}
+      ${resposta}
+      ${comoResponder}
+    </li>`;
+}
+
+/**
+ * A caixa de pendências, no topo: o que espera uma decisão de quem cuida do projeto. Vazia, a seção fica sem
+ * nada dentro e some (o CSS esconde a vazia).
+ */
+export function caixaDePendencias(lista: readonly Pendencia[]): string {
+  if (!lista.length) return '<section id="pendencias" class="pendencias" aria-label="Pendências"></section>';
+  const abertas = lista.filter((p) => p.estado === 'aberta');
+  const respondidas = lista.filter((p) => p.estado === 'respondida');
+  return `<section id="pendencias" class="pendencias" aria-label="Pendências">
+    <h2>Esperando você${abertas.length ? ` (${abertas.length})` : ''}</h2>
+    <p class="pequeno">A rodada não para para perguntar: faz o que pode e deixa aqui o que só você decide. Responda quando puder; a rodada seguinte lê a resposta.</p>
+    ${abertas.length ? `<ul class="lista caixa">${abertas.map(itemDaCaixa).join('')}</ul>` : ''}
+    ${respondidas.length ? `<h3>Respondidas, a próxima rodada lê (${respondidas.length})</h3>\n    <ul class="lista caixa">${respondidas.map(itemDaCaixa).join('')}</ul>` : ''}
+  </section>`;
+}
+
+/** A linha da rodada automática no cabeçalho (só quando o perfil está no nível 4 ou já houve rodada). */
+function linhaDaAgenda(s: Situacao): string {
+  const nivel4 = s.perfil.estado === 'ok' && s.perfil.automacao === 4;
+  if (!nivel4 && !s.ultimaAutomatica) return '';
+  const agenda = s.perfil.estado === 'ok' && s.perfil.agenda;
+  const onde = agenda ? `pela agenda (${esc(DESCRICAO_DA_VIA[agenda.via as ViaDaAgenda] ?? agenda.via)}, a cada ${esc(intervaloEmTexto(agenda.intervalo))})` : nivel4 ? 'sem agenda registrada ainda' : 'fora do nível 4';
+  const u = s.ultimaAutomatica;
+  const RESULTADO: Record<string, string> = { 'sem-mudanca': 'nada mudou', trabalhou: 'trabalhou', parou: 'parou', ocupado: 'outra inspeção estava rodando' };
+  const ultima = u ? ` · última rodada em ${esc(dataBr(u.inicio))}: ${esc(RESULTADO[u.resultado] ?? u.resultado)}${u.motivo ? ` (${texto(u.motivo)})` : ''}` : ' · nenhuma rodada ainda';
+  return `<p class="meta agenda">Rodada automática ${onde}${ultima}.</p>`;
 }
 
 function linhaDaArea(a: AreaNoPainel): string {
@@ -234,6 +284,15 @@ const CSS = `
   .pequeno, .meta { color: var(--apagado); font-size: 13px; }
   .meta { margin: 0 0 16px; }
   .pendencias:empty { display: none; }
+  .pendencias { background: var(--amarelo-f); border: 1px solid var(--aviso-borda); border-radius: 12px; padding: 4px 16px 14px; margin: 8px 0 16px; }
+  .pendencias h2 { margin: 12px 0 4px; } .pendencias h3 { font-size: 15px; margin: 14px 0 6px; }
+  .pendencias > p { margin: 0 0 10px; }
+  ul.caixa > li { display: grid; gap: 4px; }
+  .pendencia .topo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .pendencia .oque { font-weight: 600; overflow-wrap: anywhere; }
+  .pendencia ol.opcoes { margin: 2px 0; padding-left: 22px; }
+  .resposta-dada { background: var(--verde-f); border-radius: 8px; padding: 4px 10px; font-size: 14px; }
+  .meta.agenda { margin-top: -10px; }
   .resposta { border-radius: 12px; padding: 16px 20px; margin: 8px 0 12px; border: 1px solid var(--borda); background: var(--cartao); }
   .resposta .titulo { font-size: 22px; font-weight: 700; line-height: 1.3; }
   .resposta p { margin: 6px 0 0; }
@@ -310,7 +369,8 @@ export function paginaDaSituacao(s: Situacao, versao = ''): string {
 <main>
   <h1>Segurança de ${esc(nomeDoProjeto)}</h1>
   <p class="meta">Gerado em ${esc(dataBr(s.geradoEm.toISOString()))}${s.perfil.estado === 'ok' ? ` · ${plural(s.areas.filter((a) => !a.foraDoPerfil).length, 'área', 'áreas')} no perfil` : ''} · ${plural(s.rodadas, 'inspeção registrada', 'inspeções registradas')} · página local, não se publica (mostra furos abertos).</p>
-  ${caixaDePendencias()}
+  ${linhaDaAgenda(s)}
+  ${caixaDePendencias(s.pendencias)}
   <div class="resposta ${r.tom}"><div class="titulo">${esc(r.titulo)}</div><p>${esc(r.detalhe)}</p></div>
   ${numeros}
   ${avisos(s)}
