@@ -6,6 +6,8 @@ import { FindingError } from './achados.ts';
 import { classesDoCatalogo } from './catalogo.ts';
 import { runAchadoMuda, runAchadoNovo, runAchadoVer } from './comandos/achado.ts';
 import { runCenarioApagar, runCenarioConferir, runCenarioCriar } from './comandos/cenario.ts';
+import { runDescobrir } from './comandos/descobrir.ts';
+import { runPerfilConferir, runPerfilVer } from './comandos/perfil.ts';
 import { runFechar } from './comandos/fechar.ts';
 import { parseBody, runReq, undoGitBashPath } from './comandos/req.ts';
 import { runToken } from './comandos/token.ts';
@@ -38,9 +40,16 @@ A pasta do projeto (com supabase/config.toml) vem de --projeto ou é a pasta atu
 config.toml, as chaves do "supabase status", e tudo o que o Ronda grava fica em <projeto>/.ronda/dados/.
 
 Comandos:
+  descobrir [--json]
+             os fatos do projeto para o perfil (só leitura): config.toml, tabelas, chaves, policies,
+             funções, buckets, Edges e as pastas do app. Grava .ronda/dados/descoberta.json
+  perfil conferir|ver
+             o perfil do projeto (.ronda/perfil.json e PERFIL.md): a forma, a coerência com o cenário
+             e os nomes no banco local; "ver" mostra o perfil em texto para aprovar
   cenario criar|conferir|apagar
              o cenário que o perfil declara (.ronda/cenario.json): contas de teste e canários.
-             "conferir" é o controle positivo: cada dona lê o próprio canário pela API
+             "conferir" é o controle positivo: cada dona lê o próprio canário pela API (e, com o
+             perfil, confere o perfil também)
   req --area <área> --como <conta|sem-login> <MÉTODO> <caminho>
       [--body <json>] [--body-arquivo <arquivo>] [--header "Nome: valor"]... [--rotulo <texto>]
       [--sessao-nova] [--repetir N [--paralelo]]
@@ -56,7 +65,8 @@ Comandos:
   versao     mostra a versão instalada
   ajuda      esta mensagem
 
-O que vem nas próximas etapas: iniciar (o perfil do projeto), a inspeção completa, o conserto e a rodada automática.`;
+O perfil nasce com o "iniciar" da skill do Ronda (descobrir, perguntas, cenário, conferir).
+O que vem nas próximas etapas: a inspeção completa, o conserto e a rodada automática.`;
 
 const PROJETO = { projeto: { type: 'string' } } as const;
 
@@ -89,6 +99,17 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
     case '--help':
       escrever(AJUDA);
       return SAIDA.ok;
+    case 'descobrir': {
+      const { values } = opcoes(resto, { json: { type: 'boolean' } });
+      return runDescobrir(abrirContexto(values.projeto), versao(), { json: values.json === true }, escrever);
+    }
+    case 'perfil': {
+      const { values, positionals } = opcoes(resto, {});
+      const ctx = abrirContexto(values.projeto);
+      if (positionals[0] === 'conferir') return runPerfilConferir(ctx, escrever);
+      if (positionals[0] === 'ver') return runPerfilVer(ctx, escrever);
+      throw new UsageError('use: perfil conferir | perfil ver.');
+    }
     case 'cenario': {
       const { values, positionals } = opcoes(resto, {});
       const ctx = abrirContexto(values.projeto);

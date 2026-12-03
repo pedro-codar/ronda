@@ -1,13 +1,16 @@
 ---
 name: ronda
-description: O Ronda inspeciona a segurança de um projeto Supabase no ambiente local, prova cada furo, propõe o conserto no código do projeto e prova de novo que fechou. Use quando pedirem "/ronda", "inspeciona a segurança", "o Ronda acha furo nisto?", "versão do Ronda", "o que o Ronda faz".
+description: O Ronda inspeciona a segurança de um projeto Supabase no ambiente local, prova cada furo, propõe o conserto no código do projeto e prova de novo que fechou. Use quando pedirem "/ronda", "/ronda iniciar", "inicia o Ronda neste projeto", "monta o perfil do Ronda", "inspeciona a segurança", "o Ronda acha furo nisto?", "versão do Ronda", "o que o Ronda faz".
 ---
 
 # Ronda
 
-O Ronda está na **etapa 1** (núcleo): prova um ponto que a pessoa apontar, com controle e ataque, e registra o
-achado; ainda não monta o perfil sozinho nem inspeciona o projeto inteiro. Não invente inspeção, achado ou conserto:
-diga à pessoa o que já existe e o que vem.
+O Ronda está na **etapa 2** (iniciar): monta sozinho o perfil e o cenário de teste de um projeto novo, e prova um
+ponto que a pessoa apontar, com controle e ataque; ainda não inspeciona o projeto inteiro. Não invente inspeção,
+achado ou conserto: diga à pessoa o que já existe e o que vem.
+
+**Projeto sem `.ronda/perfil.json`, ou pedido de "iniciar":** siga `${CLAUDE_PLUGIN_ROOT}/skills/ronda/INICIAR.md`
+do começo ao fim, sem pular passo. Nada de prova antes de o perfil e o cenário estarem conferidos.
 
 **Antes de julgar qualquer resultado, leia `${CLAUDE_PLUGIN_ROOT}/skills/ronda/JUIZ.md`** (as 12 regras e os
 quatro vereditos). Para saber o que procurar e como consertar, o catálogo está em
@@ -22,12 +25,17 @@ vêm do config.toml e as chaves do `supabase status`. Tudo o que o Ronda grava f
 fora do git do projeto.
 
 - Versão e ajuda: `versao`, `ajuda`.
-- Cenário: `cenario criar|conferir|apagar`. Só roda se o projeto já tem o perfil `.ronda/cenario.json` (contas
-  de teste, marcas, canários e o SQL de criar e apagar). `conferir` é o controle positivo: cada conta entra e a
-  dona de cada canário o lê pela API. Sem o perfil, diga que ele chega com o `iniciar` (etapa 2); não o invente.
+- Iniciar: o roteiro está em `INICIAR.md`. Usa `descobrir` (os fatos do projeto, só leitura, gravados em
+  `.ronda/dados/descoberta.json`: config.toml, tabelas, chaves, policies, funções, gatilhos, buckets, Edges,
+  pastas do app e git) e `perfil conferir|ver` (a forma do perfil, a coerência com o cenário e os nomes no
+  banco local; `ver` mostra o perfil em texto para a pessoa aprovar).
+- Cenário: `cenario criar|conferir|apagar`. Roda o que o perfil declara em `.ronda/cenario.json` (contas de
+  teste, marcas, canários e o SQL de criar e apagar). `conferir` é o controle positivo: cada conta entra e a
+  dona de cada canário o lê pela API; com `.ronda/perfil.json`, confere o perfil também. Sem o cenário, rode o
+  `iniciar`; não escreva cenário fora dele.
 - Prova: `req --area <área> --como <conta|sem-login> <MÉTODO> <caminho>` manda à API local e grava a evidência
   (pedido, resposta, curl, as linhas de antes de cada PATCH/PUT/DELETE; nenhum token). O caminho aceita as
-  marcas do cenário (`{{tarefa_a}}`). Toda requisição de prova passa por aqui; nunca curl à mão.
+  marcas do cenário (`{{empresa_a}}`). Toda requisição de prova passa por aqui; nunca curl à mão.
 - Achados: `achado novo --area --alvo --atacante --perigo --nota`, `achado muda F-NNN --nota [...]`,
   `achado ver [F-NNN]`. Nunca edite o `achados.json` à mão.
 - Fechar: `fechar --area <área> [--dia AAAA-MM-DD]` confere a forma da rodada (`_rodada.json` na pasta das
@@ -41,10 +49,10 @@ por versão, diga isso à pessoa.
 
 ## O que vem, em ordem
 
-1. `iniciar`: descobre o projeto Supabase, pergunta o mínimo e monta duas empresas de teste com dados marcados.
-2. Inspeção completa do projeto, por área.
-3. Conserto e prova: o Claude conserta numa branch e o Ronda prova que fechou sem quebrar quem tem direito.
-4. Rodada automática com agenda.
+1. Inspeção completa do projeto, por área do perfil, achando sozinho o que testar.
+2. Conserto e prova: o Claude conserta onde o perfil diz (`conserto` e `automacao`) e o Ronda prova que fechou
+   sem quebrar quem tem direito.
+3. Rodada automática com agenda (o nível 4 de automação do perfil).
 
 ## Regras que já valem
 

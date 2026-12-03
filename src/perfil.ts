@@ -8,7 +8,7 @@
 //     "senha": "<a senha das contas de teste, só do banco local>",
 //     "vitima": "dono-a",
 //     "contas": { "dono-a": { "email": "dono-a@exemplo.test", "lado": "A" }, ... },
-//     "marcas": { "org_a": "<uuid>", ... },
+//     "marcas": { "empresa_a": "<uuid>", ... },
 //     "canarios": [ { "tabela": "tarefas", "filtro": "id=eq.{{tarefa_a}}", "texto": "CANARIO-...", "dono": "dono-a" } ],
 //     "sql": { "criar": "cenario/criar.sql", "apagar": "cenario/apagar.sql" }
 //   }

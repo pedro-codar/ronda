@@ -1,0 +1,235 @@
+# O `iniciar` do Ronda
+
+O `iniciar` monta o perfil de um projeto Supabase que o Ronda ainda não conhece: lê os fatos do projeto, propõe
+como ele se organiza, pergunta à pessoa só o que o código não responde, escreve o cenário de teste (duas empresas,
+uma conta de cada papel em cada, dados marcados) e só termina com tudo conferido. No fim, o projeto tem:
+
+| Arquivo | O que é |
+|---|---|
+| `.ronda/perfil.json` | empresa, papéis, áreas, como saber o que está no ar, nível de automação, onde o conserto chega, onde ficam os dados, serviços de fora |
+| `.ronda/PERFIL.md` | as regras da casa, em texto |
+| `.ronda/cenario.json` | as contas de teste, as marcas e os canários (o contrato que o motor executa) |
+| `.ronda/cenario/criar.sql` e `apagar.sql` | o SQL que monta e desmonta as duas empresas no banco local |
+
+Todo comando é `node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" <comando> --projeto <pasta do projeto>` (abaixo,
+`ronda <comando>`). A pasta do projeto é a que tem `supabase/config.toml`.
+
+## Regras do `iniciar`
+
+1. **Só escreve em `.ronda/`.** Nunca mude migration, policy, função, Edge, seed nem código do app do projeto,
+   nem para o cenário "funcionar": o cenário se adapta ao projeto, nunca o contrário.
+2. **Só o banco local**, pelo `ronda`. Nada de chave de serviço, painel da produção ou endereço de fora.
+3. **Só fato, nenhum veredito.** O `iniciar` não diz se algo é furo, nem testa ataque: isso é a inspeção, com
+   prova. O que chamar a atenção fica para ela, sem nome de furo.
+4. **Nada à mão da pessoa.** O `iniciar` escreve todos os arquivos; a pessoa só responde às perguntas e aprova.
+5. Se o projeto já tem `.ronda/perfil.json`, pergunte se é para refazer. Sem resposta, não refaça: rode
+   `ronda cenario conferir` e mostre o perfil (`ronda perfil ver`).
+
+## 1. Descobrir
+
+```sh
+ronda descobrir
+```
+
+Precisa do Supabase local do projeto de pé (sem ele, diga à pessoa para rodar `supabase start` e pare). O
+comando imprime um resumo e grava tudo em `.ronda/dados/descoberta.json`. **Leia o arquivo inteiro**: tabelas
+com colunas, chaves, `CHECK`s, grants e policies; funções com o corpo; gatilhos (inclusive os de `auth.users`);
+buckets; as colunas de `auth.users` e `auth.identities`; extensões; Edges (variáveis, hosts, pacotes,
+`verify_jwt`); pastas do app que chamam o banco; o git (branch atual, branch padrão, remotos, tags).
+
+## 2. Propor empresa, papéis e áreas
+
+- **Empresa:** a primeira de `empresa.candidatas`, a tabela raiz dos dados de cada cliente, e a coluna que
+  diz de qual empresa é a linha nas outras tabelas. Confira a evidência (`referenciada_por`, `por_cadeia`,
+  `sem_ligacao`) e o nome das tabelas; se a segunda candidata explica melhor o projeto, fique com ela e diga
+  por quê. `empresa.nome` é como o projeto chama a empresa (no singular, na língua do projeto).
+- **Vínculo:** o primeiro de `vinculo.candidatos`: a tabela que liga o usuário à empresa, e a coluna do papel
+  (a de `colunas_restritas` que guarda o papel). Sem tabela de vínculo, `"vinculo": null`, e os papéis vêm de
+  onde o projeto os guarda (um claim do JWT lido nas policies, uma coluna numa tabela de perfis).
+- **Papéis:** os valores que a coluna de papel aceita, **na ordem do mais poderoso ao menos**. `tipo`:
+  `equipe` (trabalha na empresa) ou `externo` (usuário de fora: cliente da empresa, paciente, aluno). Leia as
+  policies e funções que comparam o papel para entender cada um.
+- **Áreas:** 3 a 8 partes do sistema, com nome curto minúsculo com hífen (é o `--area` da inspeção). Junte cada
+  tabela com as que dependem dela (`por_cadeia`, chaves estrangeiras), as funções que as leem ou escrevem (o
+  corpo cita a tabela), as Edges que as chamam, os buckets e as pastas do app. **Toda tabela e view** dos
+  schemas do perfil entra em uma área; o `perfil conferir` cobra isso.
+- **Onde ficam os dados:** `dados.schemas` são os schemas da API sem o `graphql_public` (quase sempre
+  `["public"]`); `dados.buckets`, os buckets do Storage.
+- **Serviços de fora:** de cada Edge com `hosts` ou pacotes de serviço (e-mail, mensagem, cobrança, IA, mapa),
+  um item com o nome do serviço, as Edges, os hosts e os **nomes** das variáveis (nunca o valor), e `no_local`:
+  `"chama de verdade"` quando a Edge chama o host sem desvio para o ambiente local, `"desligado"` quando a
+  variável não existe no local, `"não sei"` quando não dá para dizer pelo código.
+
+## 3. Perguntar o que o código não responde
+
+Faça de 3 a 6 perguntas, **todas numa mensagem só**, cada uma com o padrão que vale se ninguém responder.
+Sempre estas três:
+
+1. **Nível de automação** (padrão 2):
+   1. só relatório: inspeciona quando pedem e entrega o relatório com o conserto proposto; não toca no código;
+   2. conserto na branch: aplica o conserto numa branch local e prova que fechou; a pessoa revisa e sobe;
+   3. PR pronta: como o 2, e sobe a branch e abre a PR em rascunho; nunca mescla;
+   4. rodada sozinha: roda pela agenda, sem ninguém pedir, e entrega como o 3; nunca mescla.
+2. **Onde o conserto chega:** a branch de onde o conserto sai e para onde a PR aponta. Padrão: a
+   `git.branch_padrao`; sem ela, a `git.branch_atual`; sem git, `main`. O prefixo da branch do conserto é
+   `ronda/` e as migrations novas vão para `supabase/migrations`, salvo resposta diferente.
+3. **Como saber o que está no ar:** a branch que está publicada (`"fonte": "branch"`), um padrão de tag
+   (`"tag"`), um jeito que a pessoa descreve (`"manual"`, com `nota`), ou não se sabe (`"desconhecido"`).
+   Padrão: com `git.branch_padrao`, a branch padrão; sem ela, `"desconhecido"`.
+
+E só se a descoberta deixou dúvida (cada uma também com o padrão):
+
+4. a empresa ou os papéis, quando as candidatas empatam ou um papel não se explica pelo código (padrão: a
+   proposta do passo 2);
+5. os serviços de fora em que o `no_local` ficou `"não sei"` (padrão: `"não sei"`, e a inspeção não os chama
+   em lote sem aprovação);
+6. regras da casa: o que a inspeção nunca deve tocar ou sempre deve saber (padrão: nenhuma).
+
+Se a pessoa não pode responder agora (rodada sem conversa, ou ela pediu para seguir com os padrões), **siga
+com os padrões** e marque em `origem` cada pergunta: `"pessoa"` ou `"padrao"`. No fim, liste as perguntas com
+o padrão usado, para ela poder mudar depois.
+
+## 4. Escrever o cenário
+
+O cenário são duas empresas de teste no banco local: a **A**, dona dos dados marcados, e a **B**, outra
+cliente. Leia `descoberta.json` de novo para cada tabela que for preencher: colunas obrigatórias sem padrão,
+`CHECK`s, únicos, chaves estrangeiras e gatilhos.
+
+### As contas
+
+- Uma conta de **cada papel em cada empresa**: apelido `<papel>-a` e `<papel>-b` (minúsculo, sem acento, com
+  hífen), e-mail `<apelido>@ronda.test` (só domínio `.test` loga), a mesma senha para todas (escreva uma
+  nova, só do banco local, ex.: `ronda-local-` mais 6 dígitos).
+- `vitima` é a conta do papel mais poderoso da A. `lado` é `"A"` ou `"B"`; `papel` é o valor do perfil.
+- Cada conta fica ligada à empresa **do mesmo jeito que o app liga um usuário real daquele papel**: a linha
+  do vínculo com o papel, a tabela de perfil, e os claims que as policies ou funções leem (`jwt` na
+  descoberta: um campo `user_metadata.<x>` ou `app_metadata.<x>` vira a chave `<x>` em
+  `raw_user_meta_data` ou `raw_app_meta_data` da conta, com o valor que o app gravaria para ela).
+- As contas entram direto em `auth.users` e `auth.identities` (o cadastro pela API mandaria e-mail). O
+  modelo, para conferir com as colunas de `banco.auth` na descoberta (coluna obrigatória sem padrão que não
+  está aqui entra com `''` ou o valor do tipo; a que não existe sai), e com o schema do `pgcrypto` em
+  `banco.extensoes`:
+
+```sql
+insert into auth.users (
+  instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+  raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+  confirmation_token, email_change, email_change_token_new, email_change_token_current,
+  recovery_token, phone_change, phone_change_token, reauthentication_token
+)
+select
+  '00000000-0000-0000-0000-000000000000', u.id, 'authenticated', 'authenticated', u.email,
+  extensions.crypt('<senha>', extensions.gen_salt('bf')), now(),
+  '{"provider": "email", "providers": ["email"]}'::jsonb || u.app_meta, u.user_meta, now(), now(),
+  '', '', '', '', '', '', '', ''
+from (values
+  ('aaaa0000-0000-4000-a000-000000000001'::uuid, '<papel1>-a@ronda.test', '{}'::jsonb, '{}'::jsonb)
+  -- uma linha por conta, A e B
+) as u (id, email, app_meta, user_meta);
+
+insert into auth.identities (id, provider_id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+select gen_random_uuid(), u.id::text, u.id,
+  jsonb_build_object('sub', u.id::text, 'email', u.email, 'email_verified', true), 'email', now(), now(), now()
+from auth.users u
+where u.email like '%@ronda.test';
+```
+
+- **Gatilho em `auth.users`** (em `banco.gatilhos`): ele cria linhas sozinho quando a conta nasce. Leia a
+  função dele; o cenário não insere essas linhas de novo: atualiza (`update`) ou usa
+  `insert ... on conflict (...) do update`.
+
+### Os ids e as marcas
+
+- Ids com prefixo reconhecível: empresa A `aaaa0000-0000-4000-a000-0000000000NN`, empresa B
+  `bbbb0000-0000-4000-b000-0000000000NN`. Contas de 01 a 09; a empresa 10; depois 20, 30, 40... por tabela.
+  Chave numérica: `9100NN` (A) e `9200NN` (B); chave de texto: `ronda-a-<tabela>` e `ronda-b-<tabela>`.
+- Marcas obrigatórias (o catálogo e o juiz as usam): `empresa_a`, `empresa_b`, `usuario_a` (o id da vítima),
+  `usuario_b` (o id da conta do mesmo papel na B), `id_de_ninguem` (`00000000-0000-4000-8000-000000000000`),
+  `canario_a` (`CANARIO-RONDA-A`). E também: `email_a` e `email_b` (os e-mails dessas duas contas),
+  `senha_a` (a senha), `email_inexistente` (`ninguem@ronda.test`), `usuario_<papel>_a` e `usuario_<papel>_b`
+  de cada conta, e `<tabela>_a` e `<tabela>_b` de cada linha marcada (sublinhado no lugar do hífen).
+
+### As linhas e os canários
+
+- Em **cada tabela de cada área**, uma linha da A e uma da B, na ordem das chaves estrangeiras (a empresa
+  primeiro, depois quem aponta para ela). View não recebe linha: ela leva canário com o filtro que acha a
+  linha marcada nela, se mostra a coluna do canário, ou vai para `sem_canario`. Toda coluna obrigatória sem padrão recebe valor que passa nos
+  `CHECK`s; as colunas que apontam para usuário recebem a conta certa da mesma empresa (o autor, o dono, o
+  responsável).
+- O **canário** da linha da A: uma coluna de texto livre (nome, título, descrição; não chave, não valor de
+  lista fechada) recebe `CANARIO-RONDA-A-<tabela>`. Sem coluna de texto livre, o texto do canário é um id
+  marcado que está na linha. A linha da B leva um texto comum (`linha da empresa B`).
+- No `cenario.json`, um canário por tabela: `tabela`, `filtro` do PostgREST que acha a linha (`id=eq.{{<tabela>_a}}`;
+  sem coluna `id`, pela chave da tabela), `texto` e `dono`: a conta da A que lê aquela linha **pelo desenho do
+  app** (quase sempre a vítima; se só um papel lê aquele dado, a conta desse papel).
+- Tabela que não leva canário (comum a todas as empresas, sem linha por empresa, ou que nenhuma conta lê pela
+  API por desenho) vai para `sem_canario` no perfil, com o motivo. Ela continua na área.
+- `sql.criar` e `sql.apagar` apontam para `cenario/criar.sql` e `cenario/apagar.sql`.
+
+### O `apagar.sql`
+
+O `cenario criar` roda o apagar antes do criar, na mesma transação: o apagar precisa funcionar com o cenário
+inteiro, pela metade ou ausente. Apague só o que o criar cria, pelos ids marcados (A e B) e pelos e-mails
+`@ronda.test`: primeiro as linhas que apontam para as outras (filhas antes das mães, as que apontam para
+`auth.users` antes das contas), depois as empresas, por último `auth.users` (as identidades saem em cascata).
+
+## 5. Criar e conferir até ficar verde
+
+```sh
+ronda cenario criar
+ronda cenario conferir
+```
+
+Corrija **os arquivos do cenário** (nunca o projeto) e rode os dois de novo até o `conferir` sair verde:
+
+| O que deu | O que olhar |
+|---|---|
+| `cenario criar` com erro de SQL | a mensagem diz a tabela e a coluna: ordem das chaves estrangeiras, coluna obrigatória, `CHECK`, único repetido, linha que um gatilho já criou |
+| `NÃO ENTRA` | a conta em `auth.users` e `auth.identities`: e-mail confirmado, senha com `crypt(..., gen_salt('bf'))`, as colunas do modelo |
+| `NÃO LÊ`, HTTP 401 ou 403 | o grant da tabela para `authenticated` (`grants`) e se o schema está na API |
+| `NÃO LÊ`, HTTP 200 e 0 linha | a policy de `select` da tabela (e as funções que ela chama) decide; a linha ou a conta não cumpre a condição que um usuário real cumpre: a linha do vínculo, o papel, o claim do JWT, a coluna que aponta para o usuário, um estado da linha. Ajuste os dados do cenário. Se por desenho só outro papel lê, o `dono` do canário é a conta desse papel; se nenhuma conta da A lê pela API, a tabela vai para `sem_canario` |
+| `NÃO LÊ`, linhas mas `sem a marca` | o `filtro` acha outra linha, ou o `texto` não está na linha |
+| `Perfil com problema` | cada linha diz o campo; corrija o `perfil.json`, o `PERFIL.md` ou o cenário |
+
+O que **não** vale para ficar verde: mudar policy, grant ou função do projeto; tirar tabela de área; dar à
+conta um papel que um usuário real daquele papel não teria. Se depois de 5 rodadas ainda não ficou verde,
+pare e mostre à pessoa o que falta e por quê.
+
+## 6. Escrever o perfil
+
+`.ronda/perfil.json` (o formato completo está no começo de `src/perfil-projeto.ts` do Ronda):
+
+```json
+{
+  "versao": 1,
+  "empresa": { "nome": "<como o projeto chama>", "tabela": "<tabela>", "chave": "id", "coluna": "<coluna nas outras tabelas>",
+               "vinculo": { "tabela": "<tabela>", "usuario": "<coluna>", "empresa": "<coluna>", "papel": "<coluna>" } },
+  "papeis": [ { "nome": "<valor no banco>", "tipo": "equipe", "descricao": "<o que faz>" } ],
+  "areas": [ { "nome": "<area>", "descricao": "<o que é>", "tabelas": [], "funcoes": [], "edges": [], "buckets": [], "app": [] } ],
+  "sem_canario": [ { "tabela": "<tabela>", "motivo": "<por quê>" } ],
+  "no_ar": { "fonte": "branch", "ref": "<branch>" },
+  "automacao": 2,
+  "conserto": { "base": "<branch>", "prefixo": "ronda/", "migrations": "supabase/migrations" },
+  "dados": { "schemas": ["public"], "buckets": [] },
+  "servicos_de_fora": [ { "nome": "<serviço>", "edges": [], "hosts": [], "variaveis": [], "no_local": "<o que acontece no local>" } ],
+  "origem": { "automacao": "padrao", "conserto": "padrao", "no_ar": "padrao" }
+}
+```
+
+`.ronda/PERFIL.md`: um parágrafo sobre o que o sistema é e como a empresa e os papéis funcionam, e a seção
+`## Regras da casa` com as respostas da pessoa (ou "nenhuma por enquanto").
+
+Confira com `ronda cenario conferir` (ele confere o perfil também; `ronda perfil conferir` confere só o
+perfil) até sair verde.
+
+## 7. Mostrar para aprovar
+
+Rode `ronda perfil ver` e mostre à pessoa, numa mensagem só:
+
+- o perfil em texto (a saída do `perfil ver`);
+- o placar do `cenario conferir` (contas que entram, canários lidos);
+- as perguntas com o padrão usado em cada uma, para ela mudar o que quiser;
+- quantas rodadas o cenário levou até ficar verde.
+
+Pergunte se aprova. Se ela pedir mudança, mude, confira de novo e mostre de novo. O cenário fica de pé no
+banco local para a inspeção; quem quiser tirá-lo roda `ronda cenario apagar`.

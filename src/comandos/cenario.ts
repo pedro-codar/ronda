@@ -2,7 +2,8 @@
 //
 //   criar     roda o SQL de apagar e depois o de criar, numa transação só (rodar de novo não estraga nada), e
 //             esquece os logins guardados (as contas foram refeitas)
-//   conferir  o controle positivo, pela API: cada conta entra, e a dona de cada canário o lê
+//   conferir  o controle positivo, pela API: cada conta entra, e a dona de cada canário o lê; com o perfil
+//             (.ronda/perfil.json), confere também o perfil e a coerência dele com o cenário
 //   apagar    roda o SQL de apagar
 //
 // Só aqui o Ronda escreve no banco. A inspeção (o `req`) só lê o banco, e escreve só pela API, como o app.
@@ -11,6 +12,8 @@ import { join } from 'node:path';
 import { withWrite } from '../db.ts';
 import { apiRequest, loginSession } from '../http.ts';
 import { preencher, valoresDasMarcas, type Cenario } from '../perfil.ts';
+import { PERFIL_JSON, temPerfil } from '../perfil-projeto.ts';
+import { conferirPerfil, linhasDaConferencia } from './perfil.ts';
 import { forgetAllSessions } from '../sessoes.ts';
 import type { Contexto } from '../contexto.ts';
 
@@ -81,6 +84,14 @@ export async function conferir(ctx: Contexto, cenario: Cenario = ctx.cenario()):
 }
 
 export async function runCenarioConferir(ctx: Contexto, out: (t: string) => void = console.log): Promise<number> {
+  let perfilOk = true;
+  if (temPerfil(ctx.projeto)) {
+    const p = await conferirPerfil(ctx);
+    for (const l of linhasDaConferencia(p)) out(l);
+    perfilOk = p.problemas.length === 0;
+  } else {
+    out(`Perfil: o projeto ainda não tem ${PERFIL_JSON} (quem o escreve é o "iniciar"); conferindo só o cenário.`);
+  }
   const r = await conferir(ctx);
   out('Contas do cenário:');
   for (const c of r.contas) out(`  ${c.ok ? 'entra   ' : 'NÃO ENTRA'} ${c.apelido}${c.erro ? ` (${c.erro})` : ''}`);
@@ -90,5 +101,6 @@ export async function runCenarioConferir(ctx: Contexto, out: (t: string) => void
   }
   const ok = r.contas.every((c) => c.ok) && r.canarios.every((k) => k.ok);
   out(ok ? 'Cenário de pé: toda conta entra e toda dona lê o próprio canário.' : 'Cenário com problema: sem o controle positivo, nenhum "protegido" prova nada. Rode "cenario criar".');
-  return ok ? 0 : 1;
+  if (ok && !perfilOk) out('O cenário está de pé, mas o perfil tem problema: corrija o perfil e confira de novo.');
+  return ok && perfilOk ? 0 : 1;
 }

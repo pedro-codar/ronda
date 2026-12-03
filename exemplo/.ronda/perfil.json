@@ -1,0 +1,25 @@
+{
+  "versao": 1,
+  "empresa": {
+    "nome": "organização",
+    "tabela": "organizacoes",
+    "chave": "id",
+    "coluna": "org_id",
+    "vinculo": { "tabela": "membros", "usuario": "user_id", "empresa": "org_id", "papel": "papel" }
+  },
+  "papeis": [
+    { "nome": "dono", "tipo": "equipe", "descricao": "quem criou a organização e cuida da cobrança" },
+    { "nome": "membro", "tipo": "equipe", "descricao": "trabalha nos projetos e nas tarefas" }
+  ],
+  "areas": [
+    { "nome": "organizacao", "descricao": "a organização e quem é membro dela", "tabelas": ["organizacoes", "membros"], "funcoes": ["eh_membro", "org_atual"] },
+    { "nome": "tarefas", "descricao": "projetos, tarefas e comentários", "tabelas": ["projetos", "tarefas", "comentarios"] },
+    { "nome": "cobranca", "descricao": "as faturas da organização", "tabelas": ["faturas"], "funcoes": ["fatura_detalhe", "resumo_faturas"] }
+  ],
+  "no_ar": { "fonte": "branch", "ref": "main" },
+  "automacao": 2,
+  "conserto": { "base": "main", "prefixo": "ronda/", "migrations": "supabase/migrations" },
+  "dados": { "schemas": ["public"], "buckets": [] },
+  "servicos_de_fora": [],
+  "origem": { "automacao": "padrao", "conserto": "padrao", "no_ar": "padrao" }
+}
