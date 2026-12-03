@@ -156,7 +156,8 @@ Em dúvida entre dois, o de cima, com o porquê no relatório.
 
 - Toda classe do catálogo (os arquivos de `${CLAUDE_PLUGIN_ROOT}/catalogo/` que não começam com `_`) aparece
   em `results` ou em `coverage`. Monte a lista pelos arquivos, nunca de memória.
-- `attacker`: `sem-login` ou o apelido de uma conta do cenário. A dona do dado nunca ataca o próprio dado.
+- `attacker`: `sem-login`, o apelido de uma conta do cenário, ou `nova` (quem se cadastra pelo cadastro
+  público: o `--como nova`, qualquer que seja o e-mail). A dona do dado nunca ataca o próprio dado.
 - `owner`: a conta dona do dado, quando não é a vítima do cenário (na leitura, o controle é dela).
 - Prova `escrita`: `attack` é a escrita do atacante, `control` a leitura depois (pela dona do dado), e no
   vazou `undo` é o desfazer. Prova `diferencial`: as duas requisições do atacante (o id da A × o de

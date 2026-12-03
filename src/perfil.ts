@@ -14,6 +14,7 @@
 //   }
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join, normalize, relative } from 'node:path';
+import { CONTA_NOVA, MARCAS_DA_CONTA_NOVA } from './contas-novas.ts';
 import { ConfigError, type Projeto } from './projeto.ts';
 
 export const PERFIL_CENARIO = 'cenario.json';
@@ -81,7 +82,9 @@ export function lerCenario(source: string, rondaDir: string): Cenario {
   if (!contasRaw || typeof contasRaw !== 'object' || !Object.keys(contasRaw).length) p('falta "contas".');
   const contas: Record<string, Conta> = {};
   for (const [apelido, c] of Object.entries(contasRaw!)) {
-    if (!APELIDO.test(apelido) || apelido === SEM_LOGIN) p(`o apelido "${apelido}" precisa ser minúsculo com hífen (e não pode ser ${SEM_LOGIN}).`);
+    if (!APELIDO.test(apelido) || apelido === SEM_LOGIN || apelido === CONTA_NOVA) {
+      p(`o apelido "${apelido}" precisa ser minúsculo com hífen (e não pode ser ${SEM_LOGIN} nem ${CONTA_NOVA}).`);
+    }
     if (!c || typeof c !== 'object') p(`a conta ${apelido} não é um objeto.`);
     if (!texto(c.email) || !EMAIL.test(c.email)) p(`a conta ${apelido} precisa de "email" num domínio .test (só conta de teste loga).`);
     if (c.lado !== 'A' && c.lado !== 'B') p(`a conta ${apelido} precisa de "lado": "A" (dona dos canários) ou "B".`);
@@ -97,6 +100,7 @@ export function lerCenario(source: string, rondaDir: string): Cenario {
   if (typeof marcasRaw !== 'object') p('"marcas" precisa ser um objeto { "nome": "valor" }.');
   for (const [nome, valor] of Object.entries(marcasRaw)) {
     if (!MARCA.test(nome)) p(`a marca "${nome}" precisa ser minúscula com sublinhado.`);
+    if ((MARCAS_DA_CONTA_NOVA as readonly string[]).includes(nome)) p(`a marca "${nome}" é do req (a conta nova): escolha outro nome.`);
     if (typeof valor !== 'string') p(`a marca "${nome}" precisa ser texto.`);
     marcas[nome] = valor as string;
   }

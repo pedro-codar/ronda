@@ -73,6 +73,8 @@ export function caminhos(p: Pick<Projeto, 'dadosDir'>) {
     consertos: join(p.dadosDir, 'consertos'),
     achados: join(p.dadosDir, 'achados.json'),
     sessoes: join(p.dadosDir, 'sessoes.json'),
+    contasNovas: join(p.dadosDir, 'contas-novas.json'),
+    enviados: join(p.dadosDir, 'arquivos-enviados.json'),
     travas: join(p.dadosDir, 'travas'),
   };
 }

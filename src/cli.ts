@@ -71,9 +71,9 @@ Comandos:
   exclusivo pegar --para <o quê> [--minutos N] | soltar | ver
              uma inspeção por projeto de cada vez (o cenário é um só): pegar recusa se outra
              inspeção está com ele; vence sozinho em 60 minutos, pegar de novo renova
-  req --area <área> --como <conta|sem-login> <MÉTODO> <caminho>
-      [--body <json>] [--body-arquivo <arquivo>] [--header "Nome: valor"]... [--rotulo <texto>]
-      [--sessao-nova] [--repetir N [--paralelo]]
+  req --area <área> --como <conta|sem-login|nova> <MÉTODO> <caminho>
+      [--body <json>] [--body-arquivo <arquivo>] [--arquivo <arquivo>] [--header "Nome: valor"]...
+      [--rotulo <texto>] [--sessao-nova] [--repetir N [--paralelo]]
              manda uma requisição à API local e grava a evidência (sem token nenhum).
              O caminho aceita as marcas do cenário: /rest/v1/tarefas?id=eq.{{tarefa_a}}
   achado novo --area <área> --alvo <objeto> --atacante <conta|sem-login> --perigo <critico|alto|medio|baixo> --nota <texto>
@@ -158,6 +158,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
         como: { type: 'string' },
         body: { type: 'string' },
         'body-arquivo': { type: 'string' },
+        arquivo: { type: 'string' },
         header: { type: 'string', multiple: true },
         rotulo: { type: 'string' },
         'sessao-nova': { type: 'boolean' },
@@ -165,7 +166,9 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
         paralelo: { type: 'boolean' },
       });
       if (positionals.length !== 2) throw new UsageError('use: req --area <área> --como <conta> <MÉTODO> <caminho>.');
-      if (values.body !== undefined && values['body-arquivo'] !== undefined) throw new UsageError('use --body ou --body-arquivo, não os dois.');
+      if ([values.body, values['body-arquivo'], values.arquivo].filter((v) => v !== undefined).length > 1) {
+        throw new UsageError('use só um de --body, --body-arquivo e --arquivo.');
+      }
       const body =
         values['body-arquivo'] !== undefined
           ? parseBody(readFileSync(values['body-arquivo'], 'utf8'), values['body-arquivo'])
@@ -179,6 +182,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
           method: positionals[0]!,
           path: undoGitBashPath(positionals[1]!),
           ...(body !== undefined ? { body } : {}),
+          ...(values.arquivo !== undefined ? { arquivo: { caminho: values.arquivo, dados: readFileSync(values.arquivo) } } : {}),
           ...(values.header ? { headers: values.header } : {}),
           ...(values.rotulo ? { rotulo: values.rotulo } : {}),
           ...(values['sessao-nova'] ? { sessaoNova: true } : {}),

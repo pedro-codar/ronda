@@ -14,6 +14,7 @@ import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { readFileSettled, withLock, writeFileAtomic } from './lock.ts';
 import type { FixProof } from './conserto.ts';
+import { CONTA_NOVA } from './contas-novas.ts';
 import { SEM_LOGIN } from './perfil.ts';
 
 export const FINDING_STATUSES = ['aberto', 'corrigido', 'fechado', 'aceito'] as const;
@@ -78,10 +79,10 @@ export const baseName = (name: string): string => name.trim().replace(/^([^\s(]+
 export const today = (d = new Date()): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-/** O atacante é sem-login ou uma conta do cenário (quando a lista de contas é dada). */
+/** O atacante é sem-login, uma conta nova (o cadastro público) ou uma conta do cenário (quando a lista é dada). */
 export function isAttacker(s: unknown, contas?: readonly string[]): s is string {
   if (typeof s !== 'string' || !ATTACKER.test(s)) return false;
-  return s === SEM_LOGIN || !contas || contas.includes(s);
+  return s === SEM_LOGIN || s === CONTA_NOVA || !contas || contas.includes(s);
 }
 
 export function parseFindingStates(source: string, file: string): FindingState[] {
@@ -158,7 +159,7 @@ export function addFinding(input: NewFinding, files: StateFiles, contas?: readon
   if (!DANGERS.includes(input.danger as Danger)) throw new FindingError(`o perigo precisa ser ${DANGERS.join(', ')}.`);
   if (!AREA.test(input.area)) throw new FindingError(`a área "${input.area}": use minúsculas, números e hífen.`);
   if (!isAttacker(input.attacker, contas)) {
-    throw new FindingError(`quem explora precisa ser ${[SEM_LOGIN, ...(contas ?? ['o apelido de uma conta do cenário'])].join(', ')}.`);
+    throw new FindingError(`quem explora precisa ser ${[SEM_LOGIN, ...(contas ?? ['o apelido de uma conta do cenário']), CONTA_NOVA].join(', ')}.`);
   }
   return withLock(
     STATE_LOCK,

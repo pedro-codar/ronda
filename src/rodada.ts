@@ -25,6 +25,7 @@
 import type { Evidence } from './evidencia.ts';
 import { isAttacker } from './achados.ts';
 import { KEBAB } from './catalogo.ts';
+import { CONTA_NOVA } from './contas-novas.ts';
 import { SEM_LOGIN } from './perfil.ts';
 
 export const ROUND_FILE = '_rodada.json';
@@ -144,7 +145,7 @@ export function checkRound(source: string, ctx: RoundContext): { round?: Round; 
     } else if (!classOk(r.class)) {
       p(`${where}: a classe "${String(r.class)}" não existe no catálogo (o que não cabe em nenhuma é "${OUTSIDE_CATALOG}").`);
     }
-    if (!isAttacker(r.attacker, ctx.contas)) p(`${where}: "attacker" precisa ser ${[SEM_LOGIN, ...ctx.contas].join(', ')}.`);
+    if (!isAttacker(r.attacker, ctx.contas)) p(`${where}: "attacker" precisa ser ${[SEM_LOGIN, ...ctx.contas, CONTA_NOVA].join(', ')}.`);
     if (!(VERDICTS as readonly string[]).includes(r.verdict)) return p(`${where}: "verdict" precisa ser ${VERDICTS.join(', ')}.`);
 
     const ev: Partial<Record<'control' | 'attack' | 'undo', Evidence>> = {};

@@ -15,6 +15,20 @@ export const BODY_LIMIT = 20_000;
 /** Os cabeçalhos da resposta que ajudam a julgar; o resto (cookies, servidor...) não vai. */
 export const KEPT_HEADERS = ['content-type', 'content-range', 'location', 'preference-applied', 'retry-after', 'x-ratelimit-limit', 'x-ratelimit-remaining', 'www-authenticate'];
 
+export interface ArquivoEnviado {
+  nome: string;
+  /** O caminho como foi passado no --arquivo. */
+  caminho: string;
+  tipo: string;
+  bytes: number;
+  sha256: string;
+  /** Só quando é texto de até ARQUIVO_TEXTO_LIMITE bytes; arquivo maior ou binário nunca vai inteiro. */
+  conteudo?: string;
+}
+
+/** Até quantos bytes um arquivo de texto vai inteiro para a evidência. */
+export const ARQUIVO_TEXTO_LIMITE = 2_000;
+
 export interface Before {
   table: string;
   rows: unknown[];
@@ -44,7 +58,11 @@ export interface Evidence {
     pathSent: string;
     bodySent?: unknown;
     headers?: Record<string, string>;
+    /** Com --arquivo: o que subiu (o conteúdo só se for texto curto). */
+    arquivo?: ArquivoEnviado;
   };
+  /** A conta nova do envio: a que ele cadastrou ({{email_novo}}) ou a que mandou (--como nova). */
+  contaNova?: { email: string; uso: 'cadastrada neste envio' | 'mandou'; confirmacao?: string };
   /** Antes de escrever: as linhas que o filtro pegava, lidas do banco (só leitura), para desfazer. */
   before?: Before;
   response: {
