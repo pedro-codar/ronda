@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { addFinding, loadFindingStates, loadInspections } from '../src/achados.ts';
 import { idsDoCatalogo, lerCatalogo, problemasDaPagina } from '../src/catalogo.ts';
-import { aprender, CatalogoError, proporClasse, tiposDeFuro, tiposParaPropor, type DirsDoCatalogo } from '../src/catalogo-do-projeto.ts';
+import { aprendizadosDaRodada, aprender, CatalogoError, proporClasse, tiposDeFuro, tiposParaPropor, type DirsDoCatalogo } from '../src/catalogo-do-projeto.ts';
 import { RONDA_DIR, rodar, SAIDA } from '../src/cli.ts';
 import { closeRound } from '../src/comandos/fechar.ts';
 import { writeEvidence, type Evidence } from '../src/evidencia.ts';
@@ -120,7 +120,7 @@ function rodada(
     classIds: ids,
     projectCatalog: {
       classes: catalogo.classes.filter((c) => c.camada === 'projeto').map((c) => ({ id: c.id, ...(c.frente.aprovada ? { approved: c.frente.aprovada } : {}) })),
-      learned: (day, a) => catalogo.classes.flatMap((c) => (c.aprendizado?.linhas ?? []).filter((l) => l.dia === day && l.area === a).map((l) => ({ classe: c.id, texto: l.texto }))),
+      learned: (day, a) => aprendizadosDaRodada(catalogo, day, a, loadInspections(p.files.inspections)),
     },
     contas,
     vitima: 'dono-a',
@@ -280,6 +280,10 @@ test('aprender: a linha datada entra direto no anexo, não se repete, e o relat�
   const com = rodada(p, 'tarefas', { target: 'reservar', class: 'fora-do-catalogo', kind: 'qualquer-tipo', date: hoje, extra: 'O catálogo do projeto aprendeu em corrida.' });
   assert.equal(com.ok, true, !com.ok ? com.problems.join('\n') : '');
   assert.equal(com.ok && com.record.inspection.learned?.[0]?.class, 'corrida');
+  // A rodada seguinte, no mesmo dia e na mesma área, não ensinou nada: a lição já registrada não é cobrada de novo.
+  const depois = rodada(p, 'tarefas', { target: 'reservar', class: 'fora-do-catalogo', kind: 'qualquer-tipo', date: hoje });
+  assert.equal(depois.ok, true, !depois.ok ? depois.problems.join('\n') : '');
+  assert.equal(depois.ok && depois.record.inspection.learned, undefined);
 });
 
 test('o mapa marca a classe do projeto nos objetos do tipo dela que têm o sinal no código', () => {

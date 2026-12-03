@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
-import { FindingError } from './achados.ts';
+import { FindingError, loadInspections } from './achados.ts';
 import { idsDoCatalogo, lerCatalogo, type Catalogo } from './catalogo.ts';
 import { aprendizadosDaRodada, CatalogoError } from './catalogo-do-projeto.ts';
 import { avisosDoCatalogo, responderComCatalogo, runCatalogoAprender, runCatalogoLista, runCatalogoPropor, runCatalogoVer } from './comandos/catalogo.ts';
@@ -312,7 +312,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
           classIds: idsDoCatalogo(catalogo),
           projectCatalog: {
             classes: catalogo.classes.filter((c) => c.camada === 'projeto').map((c) => ({ id: c.id, ...(c.frente.aprovada ? { approved: c.frente.aprovada } : {}) })),
-            learned: (day, area) => aprendizadosDaRodada(catalogo, day, area),
+            learned: (day, area) => aprendizadosDaRodada(catalogo, day, area, loadInspections(ctx.dirs.inspecoes)),
           },
           contas: Object.keys(cenario.contas),
           vitima: cenario.vitima,

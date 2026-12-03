@@ -346,8 +346,14 @@ export function aprender(dirs: Pick<DirsDoCatalogo, 'pluginDir' | 'rondaDir' | '
 }
 
 /** Os aprendizados de um dia e uma área (o que a rodada ensinou), com a classe de cada um. */
-export function aprendizadosDaRodada(catalogo: Catalogo, dia: string, area: string): Array<{ classe: string; texto: string }> {
-  return catalogo.classes.flatMap((c) => (c.aprendizado?.linhas ?? []).filter((l) => l.dia === dia && l.area === area).map((l) => ({ classe: c.id, texto: l.texto })));
+export function aprendizadosDaRodada(catalogo: Catalogo, dia: string, area: string, inspecoes: readonly Inspection[] = []): Array<{ classe: string; texto: string }> {
+  // A linha só diz o dia e a área: a lição que uma rodada anterior do mesmo dia já registrou não é desta rodada.
+  const jaRegistradas = new Set(inspecoes.flatMap((i) => (i.learned ?? []).map((l) => `${l.class}\n${l.line}`)));
+  return catalogo.classes.flatMap((c) =>
+    (c.aprendizado?.linhas ?? [])
+      .filter((l) => l.dia === dia && l.area === area && !jaRegistradas.has(`${c.id}\n${l.texto}`))
+      .map((l) => ({ classe: c.id, texto: l.texto })),
+  );
 }
 
 /** O caminho para mostrar (relativo à raiz do projeto, com /). */
