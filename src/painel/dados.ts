@@ -1,0 +1,232 @@
+// O que o painel da situação lê, e só lê: o perfil (.ronda/perfil.json), os achados (dados/achados.json), os
+// registros das rodadas (dados/inspecoes/) e os NOMES dos arquivos de evidência (nunca o conteúdo: a página
+// não leva resposta da API). Daqui sai um retrato pronto para a página, sem HTML.
+import { existsSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { baseName, DANGERS, loadFindingStates, loadInspections, type Danger, type FindingState, type Inspection, type InspectionResult } from '../achados.ts';
+import { evidenceFile } from '../evidencia.ts';
+import { carregarPerfil, PerfilInvalido, temPerfil, type Area } from '../perfil-projeto.ts';
+import type { Projeto } from '../projeto.ts';
+import { ConfigError } from '../projeto.ts';
+import { OUTSIDE_CATALOG } from '../rodada.ts';
+import type { FichaDaClasse } from './catalogo.ts';
+
+export type EstadoDoPerfil =
+  | { estado: 'ok'; empresa: string; areas: Area[] }
+  | { estado: 'falta' }
+  | { estado: 'invalido'; problemas: string[] };
+
+export interface EvidenciaNoPainel {
+  /** "<AAAA-MM-DD>/<NNN>" */
+  id: string;
+  /** controle, ataque, desfazer, ou "citada" (só na nota). */
+  papel: string;
+  /** O arquivo, relativo a .ronda/dados/ (com /). Undefined: não está mais na pasta. */
+  caminho?: string;
+}
+
+export interface AchadoNoPainel {
+  id: string;
+  area: string;
+  alvo: string;
+  atacante: string;
+  status: FindingState['status'];
+  perigo?: Danger;
+  /** O que é, na frase de quem registrou (a nota do registro, sem a parte do conserto). */
+  oQueE: string;
+  /** O conserto proposto para este achado (o que vem depois de "Conserto:" na nota), ou o padrão da classe. */
+  conserto?: { texto: string; deOnde: 'achado' | 'classe' };
+  classe?: { id: string; titulo?: string; arquivo?: string; fora?: string };
+  /** Desde quando está no estado de agora. */
+  desde: string;
+  /** Aceito: o motivo. */
+  motivo?: string;
+  evidencias: EvidenciaNoPainel[];
+  /** A pasta das evidências da área (relativa a .ronda/dados/, com /), se existe. */
+  pasta?: string;
+}
+
+export interface AreaNoPainel {
+  nome: string;
+  descricao?: string;
+  /** A área não está no perfil (achado ou rodada de uma área que saiu ou de antes do perfil). */
+  foraDoPerfil: boolean;
+  abertos: number;
+  fechados: number;
+  aceitos: number;
+  ultimaRodada?: { data: string; relatorio?: string; caminhoDoRelatorio?: string; escopo: string };
+}
+
+export interface Situacao {
+  geradoEm: Date;
+  projeto: string;
+  perfil: EstadoDoPerfil;
+  areas: AreaNoPainel[];
+  achados: AchadoNoPainel[];
+  rodadas: number;
+}
+
+const ABERTO = (s: FindingState['status']) => s === 'aberto' || s === 'corrigido';
+const ID_DE_EVIDENCIA = /\b\d{4}-\d{2}-\d{2}\/\d{3,}\b/g;
+const PREFIXO_DO_REGISTRO = /^Registrado na inspeção\.\s*/;
+const CONSERTO = /\bconserto(?: proposto)?\s*:\s*/i;
+
+/** Caminho relativo a .ronda/dados/, com barras para a frente (é o href da página). */
+const rel = (dados: string, caminho: string) => relative(dados, caminho).split(/[\\/]/).join('/');
+
+/** Separa a nota em "o que é" e o conserto (o que vem depois de "Conserto:"). */
+export function separarNota(nota: string): { oQueE: string; conserto?: string } {
+  const limpa = nota.replace(PREFIXO_DO_REGISTRO, '').trim();
+  const m = CONSERTO.exec(limpa);
+  if (!m) return { oQueE: limpa };
+  const antes = limpa.slice(0, m.index).trim().replace(/[\s.;,]+$/, '');
+  const conserto = limpa.slice(m.index + m[0].length).trim();
+  return { oQueE: antes ? `${antes}.` : '', ...(conserto ? { conserto } : {}) };
+}
+
+/** O conserto padrão da classe só entra quando a frase se sustenta sozinha (e não só abre uma lista ou um código). */
+function consertoDaClasse(ficha: FichaDaClasse | undefined): string | undefined {
+  const t = ficha?.conserto;
+  if (!t || t.length < 40 || /^\S+ (partes|formas|passos)\b/i.test(t)) return undefined;
+  return t;
+}
+
+/** O resultado de rodada mais novo para o alvo e o atacante do achado (vazou primeiro, para as evidências da prova). */
+function resultadosDoAchado(f: FindingState, inspecoes: readonly Inspection[]): Array<{ i: Inspection; r: InspectionResult }> {
+  const out: Array<{ i: Inspection; r: InspectionResult }> = [];
+  for (const i of [...inspecoes].sort((a, b) => b.date.localeCompare(a.date))) {
+    if (i.area !== f.area) continue;
+    for (const r of i.results ?? []) if (baseName(r.target) === f.target && r.attacker === f.attacker) out.push({ i, r });
+  }
+  return out;
+}
+
+function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalogo: ReadonlyMap<string, FichaDaClasse>, dados: string, evidencias: string): AchadoNoPainel {
+  const registro = separarNota(f.history[0]?.note ?? '');
+  // Conserto: o mais novo da história que diz "Conserto:" (um `achado muda` pode ter ajustado).
+  const consertoDoAchado = [...f.history].reverse().map((e) => separarNota(e.note).conserto).find(Boolean);
+  const resultados = resultadosDoAchado(f, inspecoes);
+  const comClasse = resultados.find(({ r }) => r.class)?.r;
+  let classe: AchadoNoPainel['classe'];
+  if (comClasse?.class === OUTSIDE_CATALOG) classe = { id: OUTSIDE_CATALOG, fora: comClasse.kind ?? '' };
+  else if (comClasse) {
+    const ficha = catalogo.get(comClasse.class);
+    classe = { id: comClasse.class, ...(ficha ? { titulo: ficha.titulo, arquivo: ficha.arquivo } : {}) };
+  }
+  const daClasse = classe && !classe.fora ? consertoDaClasse(catalogo.get(classe.id)) : undefined;
+
+  // As evidências: a prova (o vazou mais novo) e, no fechado, o reteste (o protegido mais novo). Sem rodada, as
+  // citadas nas notas do histórico.
+  const evs: EvidenciaNoPainel[] = [];
+  const add = (id: string | undefined, papel: string) => {
+    if (!id || evs.some((e) => e.id === id)) return;
+    const arquivo = evidenceFile(f.area, id, evidencias);
+    evs.push({ id, papel, ...(arquivo ? { caminho: rel(dados, arquivo) } : {}) });
+  };
+  const prova = resultados.find(({ r }) => r.verdict === 'vazou')?.r;
+  if (prova) {
+    add(prova.control, 'controle');
+    add(prova.attack, 'ataque');
+    add(prova.undo, 'desfazer');
+  }
+  if (f.status === 'fechado') {
+    const reteste = resultados.find(({ r }) => r.verdict === 'protegido')?.r;
+    if (reteste) {
+      add(reteste.control, 'controle do reteste');
+      add(reteste.attack, 'ataque do reteste');
+    }
+  }
+  if (!evs.length) for (const e of f.history) for (const id of e.note.match(ID_DE_EVIDENCIA) ?? []) add(id, 'citada');
+
+  const pastaDaArea = join(evidencias, f.area);
+  const desde = [...f.history].reverse().find((e) => e.status === f.status)?.date ?? f.history[0]?.date ?? '';
+  return {
+    id: f.id,
+    area: f.area,
+    alvo: f.target,
+    atacante: f.attacker,
+    status: f.status,
+    ...(f.danger ? { perigo: f.danger } : {}),
+    oQueE: registro.oQueE,
+    ...(consertoDoAchado ? { conserto: { texto: consertoDoAchado, deOnde: 'achado' as const } } : daClasse ? { conserto: { texto: daClasse, deOnde: 'classe' as const } } : {}),
+    ...(classe ? { classe } : {}),
+    desde,
+    ...(f.status === 'aceito' && f.reason ? { motivo: f.reason } : {}),
+    evidencias: evs,
+    ...(existsSync(pastaDaArea) ? { pasta: rel(dados, pastaDaArea) } : {}),
+  };
+}
+
+function lerEstadoDoPerfil(p: Pick<Projeto, 'rondaDir'>): EstadoDoPerfil {
+  if (!temPerfil(p)) return { estado: 'falta' };
+  try {
+    const perfil = carregarPerfil(p);
+    return { estado: 'ok', empresa: perfil.empresa.nome, areas: perfil.areas };
+  } catch (err) {
+    if (err instanceof PerfilInvalido) return { estado: 'invalido', problemas: err.problemas };
+    if (err instanceof ConfigError) return { estado: 'invalido', problemas: [err.message] };
+    throw err;
+  }
+}
+
+const ordemDoPerigo = (p?: Danger) => (p ? DANGERS.indexOf(p) : DANGERS.length);
+
+/** Junta o perfil e os dados num retrato para a página. Só lê. */
+export function lerSituacao(
+  p: Pick<Projeto, 'raiz' | 'rondaDir' | 'dadosDir'>,
+  catalogo: ReadonlyMap<string, FichaDaClasse>,
+  geradoEm = new Date(),
+): Situacao {
+  const dados = p.dadosDir;
+  const evidencias = join(dados, 'evidencias');
+  const relatorios = join(dados, 'relatorios');
+  const perfil = lerEstadoDoPerfil(p);
+  const estados = loadFindingStates(join(dados, 'achados.json'));
+  const inspecoes = loadInspections(join(dados, 'inspecoes'));
+
+  const achados = estados
+    .map((f) => montarAchado(f, inspecoes, catalogo, dados, evidencias))
+    .sort((a, b) => ordemDoPerigo(a.perigo) - ordemDoPerigo(b.perigo) || a.id.localeCompare(b.id, 'pt-BR', { numeric: true }));
+
+  const doPerfil = perfil.estado === 'ok' ? perfil.areas : [];
+  const nomes = [...doPerfil.map((a) => a.nome)];
+  const deFora = [...new Set([...estados.map((f) => f.area), ...inspecoes.map((i) => i.area)])].filter((n) => !nomes.includes(n)).sort();
+  const areas: AreaNoPainel[] = [...nomes, ...deFora].map((nome) => {
+    const daArea = estados.filter((f) => f.area === nome);
+    const ultima = inspecoes.filter((i) => i.area === nome).at(-1);
+    const descricao = doPerfil.find((a) => a.nome === nome)?.descricao;
+    const relatorio = ultima?.report && /^[^/\\]+\.md$/.test(ultima.report) ? ultima.report : undefined;
+    return {
+      nome,
+      ...(descricao ? { descricao } : {}),
+      foraDoPerfil: !nomes.includes(nome),
+      abertos: daArea.filter((f) => ABERTO(f.status)).length,
+      fechados: daArea.filter((f) => f.status === 'fechado').length,
+      aceitos: daArea.filter((f) => f.status === 'aceito').length,
+      ...(ultima
+        ? {
+            ultimaRodada: {
+              data: ultima.date,
+              escopo: ultima.scope,
+              ...(relatorio ? { relatorio, ...(existsSync(join(relatorios, relatorio)) ? { caminhoDoRelatorio: rel(dados, join(relatorios, relatorio)) } : {}) } : {}),
+            },
+          }
+        : {}),
+    };
+  });
+
+  return { geradoEm, projeto: p.raiz, perfil, areas, achados, rodadas: inspecoes.length };
+}
+
+/** Há alguma coisa em .ronda/dados/ que o painel mostra? */
+export const temDados = (s: Situacao) => s.achados.length > 0 || s.rodadas > 0;
+
+/** Abertos (aberto e corrigido) por perigo, na ordem da régua; "sem" é o achado sem perigo dito. */
+export function abertosPorPerigo(s: Situacao): Array<{ perigo: Danger | 'sem'; n: number }> {
+  const abertos = s.achados.filter((a) => ABERTO(a.status));
+  return [...DANGERS, 'sem' as const]
+    .map((perigo) => ({ perigo, n: abertos.filter((a) => (a.perigo ?? 'sem') === perigo).length }))
+    .filter((x) => x.n > 0);
+}
+
+export const estaAberto = (a: Pick<AchadoNoPainel, 'status'>) => ABERTO(a.status);

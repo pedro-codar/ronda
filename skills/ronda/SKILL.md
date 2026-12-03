@@ -42,6 +42,7 @@ fora do git do projeto.
   evidências do dia e o relatório em `.ronda/dados/relatorios/`), recusa vazou sem achado, grava o registro e faz
   o reteste. As regras de julgar estão em `JUIZ.md`.
 - `token`: as chaves e os logins do cenário, para a pessoa refazer os curls das evidências no terminal.
+- Situação: `situacao [--abrir]` grava e abre `.ronda/dados/situacao.html`, a página para quem não é especialista (estou seguro?, placar por área, achados abertos com o conserto, fechados, evidências); o conserto de cada achado é o que vem depois de "Conserto:" na nota do `achado novo`.
 
 A inspeção completa de um projeto (achar sozinho o que testar) ainda não existe: com o cenário de pé, o Claude
 prova um ponto que a pessoa apontar, com controle e ataque. Precisa do Node 24 ou mais novo. Se o comando falhar
