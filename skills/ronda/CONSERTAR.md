@@ -103,7 +103,8 @@ Se a pessoa aplicar e pedir a prova, siga a seção 4: a prova vale em qualquer 
        com controle quebrado é conserto ruim, nunca `fechou`.
      Em `why`, o porquê com as evidências de antes e de depois e o número da regra.
    - Cada prova antiga (`regression`): `protegido` (o ataque ainda recusado e o controle ainda passando),
-     `regrediu` (o ataque passou a funcionar, ou o controle quebrou) ou `inconclusivo` (com o motivo).
+     `regrediu` (o ataque passou a funcionar, ou o controle quebrou) ou `inconclusivo` (com o motivo). As que
+     voltaram com as duas respostas idênticas às de antes já vêm `protegido`; julgue as que vêm em branco.
 3. **Os caminhos legítimos** que o conserto tocou (o passo 1.1): prove cada um pelo `req`, como quem tem direito
    (`--area <a área do achado> --rotulo "caminho <o quê>"`), e ponha em `paths`:
    `{ "what": "<o caminho, em palavras>", "evidence": "<AAAA-MM-DD>/<NNN>" }` (com `"area"` se for de outra

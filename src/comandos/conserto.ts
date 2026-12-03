@@ -21,6 +21,7 @@ import {
   notReplayable,
   originalProof,
   regressionCandidates,
+  sameResponse,
   signal,
   type FixCodeFacts,
   type FixEntry,
@@ -147,17 +148,23 @@ export async function runConsertoRefazer(ctx: Ctx, ids: readonly string[], deps:
   }
 
   const regression: RegressionEntry[] = [];
-  for (const c of regressionCandidates(inspections, chosen)) {
+  // O lote (a prova de limite) por último: as tentativas dele podem segurar o login das outras provas.
+  const candidates = regressionCandidates(inspections, chosen).sort((x, y) => Number(x.proof === 'limite') - Number(y.proof === 'limite'));
+  for (const c of candidates) {
     const label = (papel: string) => `regressao ${c.target} ${c.attacker} ${papel}`;
     const order: Array<['control' | 'attack', string]> = c.proof === 'escrita' ? [['attack', 'ataque'], ['control', 'controle']] : [['control', 'controle'], ['attack', 'ataque']];
     const after: RegressionEntry['after'] = {};
     const signals: string[] = [];
+    let identical = true;
     for (const [k, papel] of order) {
       const r = await replay(c.area, c.before[k], label(papel));
       if (r.after) after[k] = r.after.id;
       if (c.before[k]) signals.push(signal(papel, r.before, r.after));
+      if (c.before[k] && !(r.before && r.after && sameResponse(r.before, r.after))) identical = false;
     }
-    regression.push({ ...c, after, signals });
+    // As duas respostas idênticas às de quando foi julgado protegido: o mesmo veredito, já escrito (o Claude
+    // pode mudar). Qualquer diferença fica em branco, para julgar.
+    regression.push({ ...c, after, signals, ...(identical ? { verdict: 'protegido', why: 'as respostas refeitas são idênticas às de quando foi julgado protegido' } : {}) });
   }
 
   const dia = localDate(now());
@@ -178,8 +185,8 @@ export async function runConsertoRefazer(ctx: Ctx, ids: readonly string[], deps:
     out(`${fx.finding}  ${fx.target}  atacante ${fx.attacker}  prova ${fx.proof ?? '?'}  (área ${fx.area})`);
     for (const s of fx.signals ?? []) out(`  ${s}`);
   }
-  const changed = regression.filter((r) => (r.signals ?? []).some((s) => !/resposta igual à de antes/.test(s) || /canário (sumiu|NOVO)/.test(s)));
-  out(`Regressão: ${regression.length} prova(s) protegido refeita(s)${regression.length ? `; ${regression.length - changed.length} com a resposta igual à de antes` : ''}.`);
+  const changed = regression.filter((r) => r.verdict !== 'protegido');
+  out(`Regressão: ${regression.length} prova(s) protegido refeita(s)${regression.length ? `; ${regression.length - changed.length} com as respostas idênticas às de antes (já marcadas protegido); ${changed.length} para julgar` : ''}.`);
   for (const r of changed) {
     out(`  ${r.target}  atacante ${r.attacker}  (área ${r.area})`);
     for (const s of r.signals ?? []) out(`    ${s}`);
@@ -188,7 +195,7 @@ export async function runConsertoRefazer(ctx: Ctx, ids: readonly string[], deps:
   for (const m of manual) out(`À MÃO: ${m}.`);
   out(
     'Agora julgue pelo juiz (JUIZ.md), no rascunho: em cada conserto, "verdict" fechou | nao-fechou | quebrou e "why"; ' +
-      'em cada regressão, protegido | regrediu | inconclusivo. Prove pelo req os caminhos legítimos que o conserto tocou e ponha em "paths". Depois: conserto provar.',
+      'em cada regressão em branco, protegido | regrediu | inconclusivo. Prove pelo req os caminhos legítimos que o conserto tocou e ponha em "paths". Depois: conserto provar.',
   );
   return 0;
 }
