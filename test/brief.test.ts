@@ -364,3 +364,44 @@ test('o ataque em cadeia: o brief mostra o passo de antes e o reteste manda refa
   assert.equal(await runReteste(ctx, ['F-001'], { classIds: classesDoCatalogo(CATALOGO), enviar, semRegressao: true }, (x) => out.push(x)), 1);
   assert.ok(out.join('\n').includes(`F-001: o ataque dependia de passo(s) de antes do atacante (${passo} PUT`), out.join('\n'));
 });
+
+test('o reteste refaz a prova de limite por último e avisa que a prova do Auth pode ter mudado de caso', async () => {
+  const { ctx, dirs } = projeto();
+  const login = '/auth/v1/token?grant_type=password';
+  const c1 = evidencia(dirs, 'sem-login', 'POST', login, { status: 400, body: '{"error_code":"invalid_credentials"}' }, ANTES, { email: 'dono-a@ronda.test', password: 'errada' });
+  const a1 = evidencia(dirs, 'sem-login', 'POST', login, { status: 400, body: '{"error_code":"invalid_credentials"}' }, ANTES, { email: 'dono-a@ronda.test', password: 'errada' });
+  const c2 = evidencia(dirs, 'dono-a', 'GET', '/rest/v1/itens?select=*', { status: 200, body: lista(CANARIO) }, ANTES);
+  const a2 = evidencia(dirs, 'dono-b', 'GET', '/rest/v1/itens?select=*', { status: 200, body: lista(CANARIO) }, ANTES);
+  const inspecao: Inspection = {
+    date: ANTES,
+    area: 'vendas',
+    scope: 'inspeção de vendas',
+    attackers: ['dono-b', 'sem-login'],
+    who: 'teste',
+    counts: { vazou: 2 },
+    leaked: ['auth/v1/token', 'itens'],
+    closed: [],
+    reopened: [],
+    results: [
+      { target: 'auth/v1/token', class: 'sem-limite-de-repeticao', attacker: 'sem-login', verdict: 'vazou', proof: 'limite', control: c1, attack: a1, why: 'nenhuma recusa no lote' },
+      { target: 'itens', class: 'rls-ausente-ou-frouxo', attacker: 'dono-b', verdict: 'vazou', proof: 'leitura', control: c2, attack: a2, why: 'o canário da A voltou para a B' },
+    ],
+  };
+  mkdirSync(dirs.inspecoes, { recursive: true });
+  writeFileSync(join(dirs.inspecoes, '2026-12-02-12-00-00-vendas.json'), JSON.stringify(inspecao));
+  const achado = (id: string, target: string, attacker: string): FindingState => ({ id, target, area: 'vendas', attacker, status: 'aberto', danger: 'alto', history: [{ date: '2026-12-02', status: 'aberto', note: 'Registrado na inspeção.' }] });
+  writeFileSync(dirs.achados, JSON.stringify({ findings: [achado('F-001', 'auth/v1/token', 'sem-login'), achado('F-002', 'itens', 'dono-b')] }));
+
+  const ordem: string[] = [];
+  const responde = enviarCom(dirs, (como, path) => (path.startsWith('/auth/') ? { status: 400, body: '{"error_code":"invalid_credentials"}' } : como === 'dono-a' ? { status: 200, body: lista(CANARIO) } : { status: 200, body: '[]' }));
+  const enviar: Enviar = async (input) => {
+    ordem.push(input.rotulo ?? '');
+    return responde(input);
+  };
+  const out: string[] = [];
+  await runReteste(ctx, [], { classIds: classesDoCatalogo(CATALOGO), enviar, semRegressao: true }, (t) => out.push(t));
+  assert.deepEqual(ordem, ['reteste F-002 controle', 'reteste F-002 ataque', 'reteste F-001 controle', 'reteste F-001 ataque']);
+  const texto = out.join('\n');
+  assert.match(texto, /ATENÇÃO: a prova de F-001 \(POST \/auth\/v1\/token\) é do Auth/);
+  assert.doesNotMatch(texto, /F-002 \(GET/);
+});

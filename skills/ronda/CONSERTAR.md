@@ -225,6 +225,10 @@ fora deste roteiro (sem o `conserto refazer` antes):
      próprio metadado, cadastrou a conta), e o ataque refeito sozinho volta recusado mesmo sem conserto. Refaça
      os passos pelo `req`, com a mesma conta e o mesmo pedido, refaça o ataque, ponha o id novo em `attack` e
      desfaça os passos. Sem isso, o resultado não é `protegido`.
+   - **ATENÇÃO, a prova do Auth** (cadastro, login, troca de dados da conta): a conta do pedido refeito pode ter
+     mudado de caso desde a inspeção (já confirmada, a senha que a política nova recusa, tentativas contadas pela
+     prova de limite). Leia a resposta: se o pedido não chegou ao mesmo caso (um `weak_password` onde antes era
+     a enumeração, um 200 de conta que alguém confirmou), refaça pelo `req` com uma conta nova e ponha o id novo.
 4. **Julgue pelo juiz**, no rascunho: cada resultado em branco ganha `verdict` (`protegido` quando o ataque é
    recusado **e** o controle passa; `vazou` quando o ataque ainda passa) e `why`. Os da regressão que voltaram
    idênticos já vêm `protegido`. Controle quebrado com o ataque recusado é `inconclusivo`, com o motivo, e é

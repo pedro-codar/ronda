@@ -78,6 +78,7 @@ export async function runReteste(ctx: Ctx, ids: readonly string[], opts: { class
   const inspections = loadInspections(ctx.dirs.inspecoes);
   const manual: string[] = [];
   const atencao: string[] = [];
+  const auth: string[] = [];
   const porArea = new Map<string, ResultadoDoReteste[]>();
 
   const refazer = async (area: string, rotulo: string, id: string): Promise<{ antes?: Evidence; depois?: Evidence }> => {
@@ -116,8 +117,9 @@ export async function runReteste(ctx: Ctx, ids: readonly string[], opts: { class
     return { target: r.target, class: r.class || OUTSIDE_CATALOG, ...(r.kind ? { kind: r.kind } : {}), attacker: r.attacker, ...(owner ? { owner } : {}), ...(r.proof ? { proof: r.proof } : {}) };
   };
 
-  for (const f of escolhidos) {
-    const r = originalProof(f, inspections);
+  // O lote (a prova de limite) por último, aqui e na regressão: as tentativas dele podem segurar o login das outras.
+  const provas = escolhidos.map((f) => ({ f, r: originalProof(f, inspections) })).sort((x, y) => Number(x.r?.proof === 'limite') - Number(y.r?.proof === 'limite'));
+  for (const { f, r } of provas) {
     if (!r) {
       manual.push(`${f.id} (${f.target}): sem a prova original numa rodada fechada; prove pelo req e ponha no rascunho`);
       continue;
@@ -141,6 +143,11 @@ export async function runReteste(ctx: Ctx, ids: readonly string[], opts: { class
       const { antes, depois } = await refazer(f.area, `reteste ${f.id} ${papel}`, id);
       if (depois) novo[k] = depois.id;
       if (antes) novo.sinais.push(signal(papel, antes, depois));
+      // A prova do Auth refeita depende do estado da conta, que muda depois da inspeção (confirmada, senha fora da
+      // política nova, tentativas contadas): a resposta diferente pode ser de outro caso, não do conserto.
+      if (k === 'attack' && antes && antes.request.path.startsWith('/auth/v1/')) {
+        auth.push(`${f.id} (${antes.request.method} ${antes.request.path.split('?')[0]})`);
+      }
     }
     if (novo.attack) porArea.set(f.area, [...(porArea.get(f.area) ?? []), novo]);
     out(`${f.id} ${f.target} (${f.attacker}, área ${f.area}): ${novo.sinais.join(' · ') || 'nada refeito'}`);
@@ -191,6 +198,13 @@ export async function runReteste(ctx: Ctx, ids: readonly string[], opts: { class
   }
   if (!opts.semRegressao) out(`Regressão: ${regressao} prova(s) protegido refeita(s); ${iguais} com as respostas idênticas às de antes (já marcadas protegido); ${regressao - iguais} para julgar.`);
   for (const a of atencao) out(`ATENÇÃO: ${a}.`);
+  if (auth.length) {
+    out(
+      `ATENÇÃO: a prova de ${auth.join(', ')} é do Auth, e a conta do pedido refeito pode não estar mais no mesmo caso ` +
+        '(já confirmada, com a senha que a política nova recusa, com tentativas contadas). Antes de julgar, confira na ' +
+        'resposta que o pedido chegou ao mesmo caso da inspeção; se não chegou, refaça pelo req com uma conta nova.',
+    );
+  }
   if (manual.length) {
     out('Refaça à mão (req) e ponha o id no rascunho:');
     for (const m of manual) out(`  - ${m}`);
