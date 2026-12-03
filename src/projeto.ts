@@ -70,6 +70,7 @@ export function caminhos(p: Pick<Projeto, 'dadosDir'>) {
     evidencias: join(p.dadosDir, 'evidencias'),
     relatorios: join(p.dadosDir, 'relatorios'),
     inspecoes: join(p.dadosDir, 'inspecoes'),
+    consertos: join(p.dadosDir, 'consertos'),
     achados: join(p.dadosDir, 'achados.json'),
     sessoes: join(p.dadosDir, 'sessoes.json'),
     travas: join(p.dadosDir, 'travas'),

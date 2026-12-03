@@ -6,9 +6,10 @@ deixa o Claude da pessoa consertar e prova de novo que fechou sem quebrar quem t
 
 Só roda contra o que está na máquina: banco, API e e-mail do Supabase local. Nunca fala com a produção.
 
-**Estado: etapa 3 (inspeção).** Num projeto novo, o Ronda descobre como ele se organiza, pergunta o mínimo e monta
-sozinho o perfil e o cenário de teste; depois inspeciona uma área ou o projeto inteiro, acha sozinho o que testar
-e prova cada furo com evidência. O conserto aplicado e provado chega na próxima etapa.
+**Estado: etapa 4 (conserto e prova).** Num projeto novo, o Ronda descobre como ele se organiza, pergunta o mínimo e
+monta sozinho o perfil e o cenário de teste; depois inspeciona uma área ou o projeto inteiro, acha sozinho o que
+testar e prova cada furo com evidência; e conserta no código do projeto, até onde o nível de automação deixa,
+provando que fechou sem quebrar quem tem direito. A rodada pela agenda chega na próxima etapa.
 
 ## Começar num projeto
 
@@ -31,6 +32,18 @@ roteiro da skill (`skills/ronda/INSPECIONAR.md`): pega o exclusivo, lê o mapa d
 prova cada candidato e cada classe do catálogo que vale com o `req` (controle e ataque), registra cada vazou
 como achado F-NNN, escreve o relatório e fecha a rodada. O que nenhuma área cobre e o que é do projeto inteiro
 (o Auth, o segredo no app, o Realtime) vão numa rodada `projeto-inteiro`.
+
+## Consertar
+
+Com achados abertos, peça "/ronda conserta os achados". O Claude segue `skills/ronda/CONSERTAR.md`, até onde o
+nível de automação do perfil deixa: no 1, só escreve a proposta; no 2 (padrão), cria uma branch local a partir da
+base do perfil, escreve o conserto numa migration nova (nunca muda uma que já existe), aplica no Supabase local,
+commita e prova; no 3, também sobe a branch e abre a PR em rascunho. Nenhum nível mescla.
+
+A prova: `conserto refazer` repete o mesmo ataque, o mesmo controle e toda prova `protegido` que já existia; o
+Claude julga cada um; `conserto provar` confere e só então o achado vira `corrigido`, com as evidências de antes
+e de depois ligadas. Ataque fechado com o controle quebrado é conserto ruim, não fechado. O achado fica `fechado`
+no reteste de uma inspeção depois que a branch entra na base.
 
 ## Precisa de
 
@@ -73,6 +86,8 @@ do git do projeto.
 | `req --area <área> --como <conta\|sem-login> <MÉTODO> <caminho>` | manda à API local e grava a evidência numerada do dia: pedido, resposta, curl, as linhas de antes de cada PATCH/PUT/DELETE, nenhum token. Aceita `--body`, `--body-arquivo`, `--header`, `--rotulo`, `--sessao-nova`, `--repetir N [--paralelo]` e as marcas do cenário (`{{empresa_a}}`) |
 | `achado novo\|muda\|ver` | o registro dos achados F-NNN, com trava entre processos |
 | `fechar --area <área> [--dia]` | confere a forma da rodada e do relatório, recusa vazou sem achado, grava o registro e faz o reteste |
+| `conserto refazer [F-NNN ...]` | depois do conserto aplicado e commitado: refaz o controle, o ataque e o desfazer de cada achado e toda prova `protegido` que existia, e escreve o rascunho da prova em `.ronda/dados/consertos/<dia>/_conserto.json` |
+| `conserto provar [--dia]` | confere a prova julgada (a mesma requisição, depois do commit, sem regressão) e o código do conserto (migration nova, commitada, aplicada no banco local, numa branch que não é a base, sem apagar tabela nem abrir tudo); o que fechou vira `corrigido`. Saída 6 recusado, 8 nem tudo fechou |
 | `situacao [--abrir]` | a página local da situação em `.ronda/dados/situacao.html` (sem rede): estou seguro?, o placar por área do perfil, os achados abertos por perigo com o conserto proposto, os fechados e o caminho até as evidências |
 | `token` | `ANON_KEY` e `TOKEN_<CONTA>` prontos para `eval`, para refazer os curls das evidências |
 | `versao`, `ajuda` | |

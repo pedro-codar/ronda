@@ -44,6 +44,27 @@ export interface AchadoNoPainel {
   evidencias: EvidenciaNoPainel[];
   /** A pasta das evidências da área (relativa a .ronda/dados/, com /), se existe. */
   pasta?: string;
+  /** A prova do conserto (corrigido, ou fechado depois dela): o antes e o depois, ligados. */
+  prova?: ProvaNoPainel;
+}
+
+export interface ProvaNoPainel {
+  /** Data e hora ISO da prova. */
+  data: string;
+  branch?: string;
+  commit?: string;
+  base?: string;
+  migrations: string[];
+  /** A prova do furo: o controle, o ataque e o desfazer de antes do conserto. */
+  antes: EvidenciaNoPainel[];
+  /** O mesmo controle e o mesmo ataque, refeitos depois do conserto. */
+  depois: EvidenciaNoPainel[];
+  /** Os caminhos legítimos que o conserto tocou, provados depois dele. */
+  caminhos: Array<EvidenciaNoPainel & { oQue: string }>;
+  /** Quantas provas protegido foram refeitas sem regressão. */
+  regressao: number;
+  /** O registro da prova, relativo a .ronda/dados/. */
+  registro?: string;
 }
 
 export interface AreaNoPainel {
@@ -138,6 +159,28 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
   }
   if (!evs.length) for (const e of f.history) for (const id of e.note.match(ID_DE_EVIDENCIA) ?? []) add(id, 'citada');
 
+  let provaDoConserto: ProvaNoPainel | undefined;
+  if (f.fix && (f.status === 'corrigido' || f.status === 'fechado')) {
+    const ev = (area: string, id: string | undefined, papel: string): EvidenciaNoPainel[] => {
+      if (!id) return [];
+      const arquivo = evidenceFile(area, id, evidencias);
+      return [{ id, papel, ...(arquivo ? { caminho: rel(dados, arquivo) } : {}) }];
+    };
+    const fx = f.fix;
+    provaDoConserto = {
+      data: fx.date,
+      ...(fx.branch ? { branch: fx.branch } : {}),
+      ...(fx.commit ? { commit: fx.commit } : {}),
+      ...(fx.base ? { base: fx.base } : {}),
+      migrations: fx.migrations ?? [],
+      antes: [...ev(f.area, fx.before.control, 'controle'), ...ev(f.area, fx.before.attack, 'ataque'), ...ev(f.area, fx.before.undo, 'desfazer')],
+      depois: [...ev(f.area, fx.after.control, 'controle'), ...ev(f.area, fx.after.attack, 'ataque'), ...ev(f.area, fx.after.undo, 'desfazer')],
+      caminhos: (fx.paths ?? []).flatMap((pt) => ev(pt.area ?? f.area, pt.evidence, 'caminho legítimo').map((e) => ({ ...e, oQue: pt.what }))),
+      regressao: fx.regression,
+      ...(fx.record && existsSync(join(dados, fx.record)) ? { registro: fx.record } : {}),
+    };
+  }
+
   const pastaDaArea = join(evidencias, f.area);
   const desde = [...f.history].reverse().find((e) => e.status === f.status)?.date ?? f.history[0]?.date ?? '';
   return {
@@ -154,6 +197,7 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
     ...(f.status === 'aceito' && f.reason ? { motivo: f.reason } : {}),
     evidencias: evs,
     ...(existsSync(pastaDaArea) ? { pasta: rel(dados, pastaDaArea) } : {}),
+    ...(provaDoConserto ? { prova: provaDoConserto } : {}),
   };
 }
 

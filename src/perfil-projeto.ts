@@ -415,7 +415,7 @@ export function perfilEmTexto(perfil: Perfil, regrasDaCasa?: string): string[] {
     `No ar: ${noAr.fonte === 'branch' ? `a branch ${noAr.ref}` : noAr.fonte === 'tag' ? `as tags ${noAr.ref}` : noAr.fonte === 'manual' ? noAr.nota : 'não se sabe'}${o('no_ar')}.`,
   );
   out.push(`Automação: nível ${perfil.automacao}, ${NIVEIS_DE_AUTOMACAO[perfil.automacao]}${o('automacao')}.`);
-  out.push(`Conserto: branch ${perfil.conserto.prefixo}<achado> a partir de ${perfil.conserto.base}; migrations novas em ${perfil.conserto.migrations}${o('conserto')}.`);
+  out.push(`Conserto: branch ${perfil.conserto.prefixo}conserto-<dia> (ou ${perfil.conserto.prefixo}<achado>) a partir de ${perfil.conserto.base}; migrations novas em ${perfil.conserto.migrations}${o('conserto')}.`);
   out.push(`Dados: schemas ${perfil.dados.schemas.join(', ')}; buckets: ${perfil.dados.buckets.length ? perfil.dados.buckets.join(', ') : 'nenhum'}.`);
   out.push(
     `Serviços de fora: ${

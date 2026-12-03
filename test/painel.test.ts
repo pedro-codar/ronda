@@ -49,6 +49,9 @@ function dadosComAchados(dados: string): void {
   ev('001', 'controle');
   ev('002', 'ataque');
   ev('003', 'reteste');
+  ev('004', 'depois-controle');
+  ev('005', 'depois-ataque');
+  ev('006', 'caminho');
   escreve(join(dados, 'achados.json'), {
     findings: [
       {
@@ -76,6 +79,17 @@ function dadosComAchados(dados: string): void {
         attacker: 'membro-b',
         status: 'corrigido',
         danger: 'medio',
+        fix: {
+          date: '2026-12-02T15:00:00.000Z',
+          branch: 'ronda/conserto-2026-12-02',
+          commit: 'abc1234',
+          base: 'main',
+          migrations: ['supabase/migrations/20261202150000_ronda_comentarios.sql'],
+          before: { control: '2026-12-02/001', attack: '2026-12-02/002' },
+          after: { control: '2026-12-02/004', attack: '2026-12-02/005' },
+          paths: [{ what: 'a tela lista os comentários da própria organização', evidence: '2026-12-02/006' }],
+          regression: 7,
+        },
         history: [
           { date: '2026-12-01', status: 'aberto', note: 'Registrado na inspeção. Comentários de outra organização aparecem.' },
           { date: '2026-12-02', status: 'corrigido', note: 'Policy nova na migration.' },
@@ -168,7 +182,7 @@ test('com achados: o topo responde, o crítico vem primeiro, cada um com classe,
   const r = resposta(s);
   assert.equal(r.tom, 'perigo');
   assert.equal(r.titulo, 'Não. Há 3 furos abertos: 1 crítico, 1 alto e 1 médio.');
-  assert.match(r.detalhe, /1 já foi corrigido e espera o reteste/);
+  assert.match(r.detalhe, /1 já tem o conserto provado numa branch e espera entrar no ar/);
   assert.match(r.detalhe, /2 áreas ainda não foram inspecionadas/);
 
   assert.deepEqual(s.achados.map((a) => a.id), ['F-002', 'F-001', 'F-004', 'F-003', 'F-005']);
@@ -193,6 +207,15 @@ test('com achados: o topo responde, o crítico vem primeiro, cada um com classe,
   assert.equal(f4.desde, '2026-12-02');
   assert.ok(f4.evidencias.some((e) => e.id === '2026-12-02/003' && e.papel === 'ataque do reteste'));
 
+  // O corrigido leva o antes e o depois do conserto, ligados.
+  assert.deepEqual(f3.prova?.antes.map((e) => [e.id, e.papel]), [['2026-12-02/001', 'controle'], ['2026-12-02/002', 'ataque']]);
+  assert.deepEqual(f3.prova?.depois.map((e) => [e.id, e.papel, e.caminho]), [
+    ['2026-12-02/004', 'controle', 'evidencias/tarefas/2026-12-02/004-depois-controle.json'],
+    ['2026-12-02/005', 'ataque', 'evidencias/tarefas/2026-12-02/005-depois-ataque.json'],
+  ]);
+  assert.equal(f3.prova?.caminhos[0]?.oQue, 'a tela lista os comentários da própria organização');
+  assert.equal(f3.prova?.regressao, 7);
+
   const tarefas = s.areas.find((a) => a.nome === 'tarefas')!;
   assert.deepEqual([tarefas.abertos, tarefas.fechados, tarefas.aceitos], [2, 1, 0]);
   assert.equal(tarefas.ultimaRodada?.caminhoDoRelatorio, 'relatorios/2026-12-02-tarefas.md');
@@ -204,6 +227,12 @@ test('com achados: o topo responde, o crítico vem primeiro, cada um com classe,
   assert.match(html, /<a href="evidencias\/tarefas\/2026-12-02\/002-ataque\.json"><code>2026-12-02\/002<\/code><\/a>/);
   assert.match(html, /<a href="relatorios\/2026-12-02-tarefas\.md">relatório<\/a>/);
   assert.match(html, /fechado pelo reteste em 02\/12\/2026/);
+  assert.match(html, /Corrigidos numa branch, esperando entrar no ar \(1\)/);
+  assert.match(html, /<b>Antes do conserto<\/b>[^]*?<a href="evidencias\/tarefas\/2026-12-02\/002-ataque\.json">/);
+  assert.match(html, /<b>Depois do conserto<\/b>[^]*?branch <code>ronda\/conserto-2026-12-02<\/code>, commit <code>abc1234<\/code>[^]*?ataque recusado <a href="evidencias\/tarefas\/2026-12-02\/005-depois-ataque\.json">/);
+  assert.match(html, /controle ainda passa <a href="evidencias\/tarefas\/2026-12-02\/004-depois-controle\.json">/);
+  assert.match(html, /Sem regressão: 7 provas protegido refeitas/);
+  assert.ok(html.indexOf('Furos abertos') < html.indexOf('Corrigidos numa branch'));
   assert.match(html, /lista pública de propósito/);
   assert.match(html, /<tr class="nunca">/);
   assert.match(html, /id="pendencias"/);

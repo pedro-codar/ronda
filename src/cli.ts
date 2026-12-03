@@ -6,6 +6,7 @@ import { FindingError } from './achados.ts';
 import { classesDoCatalogo } from './catalogo.ts';
 import { runAchadoMuda, runAchadoNovo, runAchadoVer } from './comandos/achado.ts';
 import { runCenarioApagar, runCenarioConferir, runCenarioCriar } from './comandos/cenario.ts';
+import { runConsertoProvar, runConsertoRefazer } from './comandos/conserto.ts';
 import { runDescobrir } from './comandos/descobrir.ts';
 import { runPerfilConferir, runPerfilVer } from './comandos/perfil.ts';
 import { runFechar } from './comandos/fechar.ts';
@@ -17,14 +18,19 @@ import { parseBody, runReq, undoGitBashPath } from './comandos/req.ts';
 import { runToken } from './comandos/token.ts';
 import { UsageError } from './comandos/uso.ts';
 import { abrirContexto, type Contexto } from './contexto.ts';
+import { isMergedInto } from './git.ts';
+import { carregarPerfil, temPerfil } from './perfil-projeto.ts';
 import { NotLocalError, RefusedError } from './guard.ts';
 import { ConfigError } from './projeto.ts';
 
 /** A pasta do Ronda (a cópia instalada do plugin ou o repositório clonado). */
 export const RONDA_DIR = join(import.meta.dirname, '..');
 
-/** Códigos de saída: 0 ok, 1 erro, 2 erro de uso, 3 recusado pela trava, 4 falta configuração, 6 rodada recusada, 7 exclusivo de outra inspeção. */
-export const SAIDA = { ok: 0, erro: 1, uso: 2, recusado: 3, configuracao: 4, rodadaRecusada: 6, ocupado: 7 } as const;
+/**
+ * Códigos de saída: 0 ok, 1 erro, 2 erro de uso, 3 recusado pela trava, 4 falta configuração, 6 rodada (ou prova
+ * do conserto) recusada, 7 exclusivo de outra inspeção, 8 prova do conserto gravada mas nem todo conserto fechou.
+ */
+export const SAIDA = { ok: 0, erro: 1, uso: 2, recusado: 3, configuracao: 4, rodadaRecusada: 6, ocupado: 7, consertoIncompleto: 8 } as const;
 
 interface Pacote {
   name: string;
@@ -71,11 +77,19 @@ Comandos:
              manda uma requisição à API local e grava a evidência (sem token nenhum).
              O caminho aceita as marcas do cenário: /rest/v1/tarefas?id=eq.{{tarefa_a}}
   achado novo --area <área> --alvo <objeto> --atacante <conta|sem-login> --perigo <critico|alto|medio|baixo> --nota <texto>
-  achado muda F-NNN --nota <texto> [--estado aberto|corrigido|aceito] [--motivo <texto>] [--perigo ...] [--alvo ...] [--atacante ...]
+  achado muda F-NNN --nota <texto> [--estado aberto|aceito] [--motivo <texto>] [--perigo ...] [--alvo ...] [--atacante ...]
   achado ver [F-NNN]
              o registro dos achados, com trava entre processos
   fechar --area <área> [--dia AAAA-MM-DD]
              confere a forma da rodada (_rodada.json e relatório), grava o registro e faz o reteste
+  conserto refazer [F-NNN ...]
+             depois do conserto aplicado no Supabase local e commitado: refaz o controle, o ataque e o
+             desfazer de cada achado (sem F-NNN, todos os abertos) e toda prova protegido que existia,
+             e escreve o rascunho da prova (.ronda/dados/consertos/<dia>/_conserto.json) para o
+             Claude julgar
+  conserto provar [--dia AAAA-MM-DD]
+             confere a prova julgada e o código do conserto (migration nova, commitada, aplicada, numa
+             branch que não é a base) e marca como corrigido o que fechou, com o antes e o depois
   situacao [--abrir]
              a página da situação (.ronda/dados/situacao.html): estou seguro?, o placar por área, os
              achados abertos com o conserto, os fechados e o caminho das evidências
@@ -85,7 +99,8 @@ Comandos:
 
 O perfil nasce com o "iniciar" da skill do Ronda (descobrir, perguntas, cenário, conferir).
 A inspeção completa segue o roteiro da skill (skills/ronda/INSPECIONAR.md): mapa, varredura, req, achado, fechar.
-O que vem nas próximas etapas: o conserto e a rodada automática.`;
+O conserto segue skills/ronda/CONSERTAR.md: conserto refazer, o julgamento, conserto provar.
+O que vem na próxima etapa: a rodada automática.`;
 
 const PROJETO = { projeto: { type: 'string' } } as const;
 
@@ -224,6 +239,8 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
       const { values } = opcoes(resto, { area: { type: 'string' }, dia: { type: 'string' } });
       const ctx = abrirContexto(values.projeto);
       const cenario = ctx.cenario();
+      // O reteste só fecha o corrigido cujo conserto já entrou na base do perfil.
+      const base = temPerfil(ctx.projeto) ? carregarPerfil(ctx.projeto).conserto.base : undefined;
       return runFechar(
         {
           area: exige(values.area, 'area'),
@@ -235,10 +252,25 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
           reportsDir: ctx.dirs.relatorios,
           files: stateFiles(ctx),
           repo: ctx.projeto.raiz,
+          ...(base ? { merged: (commit: string) => isMergedInto(ctx.projeto.raiz, commit, base) !== false } : {}),
         },
         escrever,
         escrever,
       );
+    }
+    case 'conserto': {
+      const { values, positionals } = opcoes(resto, { dia: { type: 'string' } });
+      const [sub, ...ids] = positionals;
+      const ctx = abrirContexto(values.projeto);
+      if (sub === 'refazer') {
+        if (values.dia !== undefined) throw new UsageError('o refazer é sempre de hoje; --dia é do provar.');
+        return runConsertoRefazer(ctx, ids, {}, escrever);
+      }
+      if (sub === 'provar') {
+        if (ids.length) throw new UsageError('use: conserto provar [--dia AAAA-MM-DD] (os achados estão no rascunho).');
+        return runConsertoProvar(ctx, { ...(values.dia ? { dia: values.dia } : {}) }, {}, escrever, escrever);
+      }
+      throw new UsageError('use: conserto refazer [F-NNN ...] | conserto provar [--dia AAAA-MM-DD].');
     }
     case 'mapa': {
       const { values } = opcoes(resto, { area: { type: 'string' }, json: { type: 'boolean' } });
