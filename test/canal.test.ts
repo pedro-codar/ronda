@@ -18,6 +18,7 @@ import {
   type CanalInput,
   type SocketLike,
 } from '../src/comandos/canal.ts';
+import { recebeuNoCanal, signal } from '../src/conserto.ts';
 import { canaisDoRealtime } from '../src/descoberta.ts';
 import { readEvidence, type Evidence } from '../src/evidencia.ts';
 import { NotLocalError } from '../src/guard.ts';
@@ -313,4 +314,13 @@ test('cli: o canal recusa a provocação sem quem provoca e as opções da provo
   assert.match(saida.at(-1)!, /são da provocação pelo req/);
   assert.equal(await rodar(['canal', '--projeto', dir, '--area', 'a', '--como', 'dono-a', '--tabela', 't', '--provocar-como', 'dono-a'], (t) => saida.push(t)), 2);
   assert.match(saida.at(-1)!, /sem provocação/);
+});
+
+test('conserto: o sinal do canal diz a entrada e as entregas; a dona que deixou de receber é "quebrou"', () => {
+  const antes = evCanal('1', 'dono-a', 'g1', 1);
+  const depois = evCanal('5', 'dono-a', 'g2', 0, { entrou: 'erro' });
+  assert.match(signal('controle', antes, depois), /canal: entrada ok → erro, 1 → 0 entrega\(s\)/);
+  assert.equal(recebeuNoCanal(antes), true);
+  assert.equal(recebeuNoCanal(depois), false);
+  assert.equal(recebeuNoCanal({ ...antes, realtime: undefined } as Evidence), false);
 });
