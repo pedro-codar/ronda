@@ -6,10 +6,11 @@ deixa o Claude da pessoa consertar e prova de novo que fechou sem quebrar quem t
 
 Só roda contra o que está na máquina: banco, API e e-mail do Supabase local. Nunca fala com a produção.
 
-**Estado: etapa 4 (conserto e prova).** Num projeto novo, o Ronda descobre como ele se organiza, pergunta o mínimo e
+**Estado: etapa 5 (automação).** Num projeto novo, o Ronda descobre como ele se organiza, pergunta o mínimo e
 monta sozinho o perfil e o cenário de teste; depois inspeciona uma área ou o projeto inteiro, acha sozinho o que
-testar e prova cada furo com evidência; e conserta no código do projeto, até onde o nível de automação deixa,
-provando que fechou sem quebrar quem tem direito. A rodada pela agenda chega na próxima etapa.
+testar e prova cada furo com evidência; conserta no código do projeto, até onde o nível de automação deixa,
+provando que fechou sem quebrar quem tem direito; e, com o laboratório do ar, prova o que está publicado (o código
+do commit no ar, num 2º Supabase local, sem tocar na produção).
 
 ## Começar num projeto
 
@@ -20,7 +21,7 @@ verde e mostra o perfil para você aprovar. Fica tudo em `<projeto>/.ronda/`:
 
 | Arquivo | O que é |
 | --- | --- |
-| `perfil.json` | empresa, papéis, áreas, como saber o que está no ar, nível de automação (1 a 4, padrão 2), onde o conserto chega, onde ficam os dados, serviços de fora |
+| `perfil.json` | empresa, papéis, áreas, como saber o que está no ar, se usa o laboratório do ar, nível de automação (1 a 4, padrão 2), onde o conserto chega, onde ficam os dados, serviços de fora |
 | `PERFIL.md` | as regras da casa, em texto |
 | `cenario.json` e `cenario/*.sql` | as contas de teste (uma de cada papel em cada empresa), as marcas, os canários e o SQL de criar e apagar |
 | `dados/` | o que o Ronda grava nesta máquina (descoberta, evidências, achados); fica fora do git |
@@ -44,6 +45,26 @@ A prova: `conserto refazer` repete o mesmo ataque, o mesmo controle e toda prova
 Claude julga cada um; `conserto provar` confere e só então o achado vira `corrigido`, com as evidências de antes
 e de depois ligadas. Ataque fechado com o controle quebrado é conserto ruim, não fechado. O achado fica `fechado`
 no reteste de uma inspeção depois que a branch entra na base.
+
+## O que está no ar
+
+O desenvolvimento anda à frente do que está publicado: o furo fechado numa branch continua aberto para quem usa
+o sistema até a publicação, e o furo novo do desenvolvimento ainda não expõe ninguém. Peça "/ronda confere o que
+está no ar". O Claude segue `skills/ronda/LABORATORIO.md`:
+
+1. `lab subir` descobre o commit do ar pelo perfil (`no_ar`: a ponta de uma branch, a tag mais nova de um padrão
+   ou um comando local; ou `--commit`), tira o código dele do git local para uma pasta temporária e sobe um 2º
+   Supabase local nela, com `project_id` próprio (`<project_id>-lab`) e as portas do `config.toml` mais o
+   deslocamento do perfil (padrão 1000). As migrations são as daquele commit; os dados, só o cenário de teste.
+   Nenhuma URL, chave ou dado da produção entra;
+2. com `--lab`, a inspeção e o `req` falam com ele, e `lab reteste` refaz contra o ar a prova de cada achado;
+3. `fechar --lab` grava em cada achado o **no ar** (vazou, com o commit e desde quando, ou o ar recusa), sem
+   mudar o estado do código. O painel diz onde está cada furo: "no código e no ar", "fechado no código, mas
+   ainda no ar: falta publicar", "só no código de desenvolvimento"...;
+4. `lab parar` derruba só o Supabase da cópia e apaga a cópia. O de desenvolvimento não é tocado.
+
+`fechado` continua sendo do código (o reteste com o conserto na base); o ar é um eixo à parte, e o achado
+fechado que ainda vaza no ar conta como exposto no topo do painel até o ar recusar.
 
 ## Precisa de
 
@@ -90,6 +111,9 @@ do git do projeto.
 | `conserto provar [--dia]` | confere a prova julgada (a mesma requisição, depois do commit, sem regressão) e o código do conserto (migration nova, commitada, aplicada no banco local, numa branch que não é a base, sem apagar tabela nem abrir tudo); o que fechou vira `corrigido`. Saída 6 recusado, 8 nem tudo fechou |
 | `situacao [--abrir]` | a página local da situação em `.ronda/dados/situacao.html` (sem rede): estou seguro?, o placar por área do perfil, os achados abertos por perigo com o conserto proposto, os fechados e o caminho até as evidências |
 | `token` | `ANON_KEY` e `TOKEN_<CONTA>` prontos para `eval`, para refazer os curls das evidências |
+| `lab subir [--commit <ref>] \| situacao \| parar` | o laboratório do ar: o código do commit publicado num 2º Supabase local (portas e project_id próprios, cópia no temporário, o cenário de teste); `situacao` diz se o ar andou; `parar` derruba só ele, confere o Docker e apaga a cópia (as evidências do ar ficam) |
+| `lab reteste [F-NNN ...]` | refaz contra o ar o controle, o ataque e o desfazer de cada achado e escreve o rascunho da rodada do ar (`.ronda/dados/laboratorio/evidencias/<área>/<dia>/_rodada.json`) para o Claude julgar |
+| `--lab` | em `descobrir`, `mapa`, `varredura`, `req`, `cenario`, `token`, `exclusivo`, `achado` e `fechar`: fala com o laboratório. O `fechar --lab` grava o "no ar" de cada achado |
 | `versao`, `ajuda` | |
 
 O sistema-exemplo tem um perfil escrito à mão em `exemplo/.ronda/`, de referência; o `iniciar` chega a um

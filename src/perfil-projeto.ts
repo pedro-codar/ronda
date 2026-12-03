@@ -12,6 +12,7 @@
 //     "areas": [ { "nome": "agenda", "tabelas": ["consultas"], "funcoes": [], "edges": [], "buckets": [], "app": ["src/agenda"] } ],
 //     "sem_canario": [ { "tabela": "feriados", "motivo": "tabela comum a todas as clínicas" } ],
 //     "no_ar": { "fonte": "branch", "ref": "main" },
+//     "laboratorio": { "usar": true, "deslocamento": 1000 },
 //     "automacao": 2,
 //     "conserto": { "base": "main", "prefixo": "ronda/", "migrations": "supabase/migrations" },
 //     "dados": { "schemas": ["public"], "buckets": ["exames"] },
@@ -38,9 +39,16 @@ export const AUTOMACAO_PADRAO = 2;
 
 export const TIPOS_DE_PAPEL = ['equipe', 'externo'] as const;
 export type TipoDePapel = (typeof TIPOS_DE_PAPEL)[number];
-export const FONTES_DO_NO_AR = ['branch', 'tag', 'manual', 'desconhecido'] as const;
+export const FONTES_DO_NO_AR = ['branch', 'tag', 'comando', 'manual', 'desconhecido'] as const;
 export type FonteDoNoAr = (typeof FONTES_DO_NO_AR)[number];
 export const ORIGENS = ['pessoa', 'padrao'] as const;
+
+/**
+ * Quanto as portas do laboratório andam em relação às do Supabase de desenvolvimento (do config.toml). Com o
+ * padrão, o projeto na 54321 ganha o laboratório na 55321.
+ */
+export const DESLOCAMENTO_PADRAO = 1000;
+export const PROJECT_ID = /^[A-Za-z0-9_.-]{1,63}$/;
 
 /** As marcas que o catálogo e o juiz usam: todo cenário de projeto com perfil as declara. */
 export const MARCAS_DO_CATALOGO = ['empresa_a', 'empresa_b', 'usuario_a', 'usuario_b', 'id_de_ninguem'] as const;
@@ -80,7 +88,17 @@ export interface Perfil {
   papeis: Papel[];
   areas: Area[];
   sem_canario: Array<{ tabela: string; motivo: string }>;
-  no_ar: { fonte: FonteDoNoAr; ref?: string; nota?: string };
+  /**
+   * Como saber qual commit está no ar: a ponta de uma branch, a tag mais nova de um padrão, a primeira linha que
+   * um comando local escreve (um commit, uma tag ou uma branch), ou a pessoa diz (manual: `lab subir --commit`).
+   */
+  no_ar: { fonte: FonteDoNoAr; ref?: string; comando?: string; nota?: string };
+  /**
+   * O laboratório do ar: um 2º Supabase local com o código do commit que está no ar (nunca os dados do ar), em
+   * portas próprias (as do config.toml + deslocamento) e com project_id próprio. Perfil antigo, sem o campo:
+   * não usa.
+   */
+  laboratorio: { usar: boolean; deslocamento: number; project_id?: string };
   automacao: 1 | 2 | 3 | 4;
   conserto: { base: string; prefixo: string; migrations: string };
   dados: { schemas: string[]; buckets: string[] };
@@ -231,8 +249,29 @@ export function conferirPerfilCru(raw: unknown): { perfil?: Perfil; problemas: s
     const fonte = n.fonte as FonteDoNoAr;
     if (fonte === 'branch' && (!texto(n.ref) || !BRANCH.test(n.ref))) p('"no_ar.ref" é a branch que está no ar (ex.: "main").');
     if (fonte === 'tag' && !texto(n.ref)) p('"no_ar.ref" é o padrão das tags publicadas (ex.: "v*").');
+    if (fonte === 'comando' && !texto(n.comando)) p('"no_ar.comando" é o comando local que escreve o commit (ou a tag, ou a branch) que está no ar, na primeira linha.');
     if (fonte === 'manual' && !texto(n.nota)) p('"no_ar.nota" diz como a pessoa sabe o que está no ar.');
-    noAr = { fonte, ...(texto(n.ref) ? { ref: n.ref } : {}), ...(texto(n.nota) ? { nota: n.nota } : {}) };
+    noAr = { fonte, ...(texto(n.ref) ? { ref: n.ref } : {}), ...(texto(n.comando) ? { comando: n.comando } : {}), ...(texto(n.nota) ? { nota: n.nota } : {}) };
+  }
+
+  // laboratorio
+  const laboratorio: Perfil['laboratorio'] = { usar: false, deslocamento: DESLOCAMENTO_PADRAO };
+  if (raw.laboratorio !== undefined) {
+    const l = raw.laboratorio;
+    if (!isObj(l)) p('"laboratorio" é { "usar": true | false, "deslocamento": <número>, "project_id": "<opcional>" }.');
+    else {
+      if (typeof l.usar !== 'boolean') p('"laboratorio.usar" é true (o projeto sobe o laboratório do que está no ar) ou false.');
+      else laboratorio.usar = l.usar;
+      if (l.deslocamento !== undefined) {
+        if (typeof l.deslocamento !== 'number' || !Number.isInteger(l.deslocamento) || l.deslocamento < 10 || l.deslocamento > 20000) {
+          p(`"laboratorio.deslocamento" é quanto as portas do laboratório andam em relação às do config.toml: um inteiro de 10 a 20000 (padrão ${DESLOCAMENTO_PADRAO}).`);
+        } else laboratorio.deslocamento = l.deslocamento;
+      }
+      if (l.project_id !== undefined) {
+        if (!texto(l.project_id) || !PROJECT_ID.test(l.project_id)) p('"laboratorio.project_id" é o project_id do laboratório (letras, números, ponto, hífen e sublinhado); sem ele, é o do config.toml com "-lab".');
+        else laboratorio.project_id = l.project_id;
+      }
+    }
   }
 
   // automacao
@@ -307,12 +346,12 @@ export function conferirPerfilCru(raw: unknown): { perfil?: Perfil; problemas: s
       }
   }
 
-  const conhecidos = new Set(['versao', 'empresa', 'papeis', 'areas', 'sem_canario', 'no_ar', 'automacao', 'conserto', 'dados', 'servicos_de_fora', 'origem', '$comentario']);
+  const conhecidos = new Set(['versao', 'empresa', 'papeis', 'areas', 'sem_canario', 'no_ar', 'laboratorio', 'automacao', 'conserto', 'dados', 'servicos_de_fora', 'origem', '$comentario']);
   for (const k of Object.keys(raw)) if (!conhecidos.has(k)) p(`campo desconhecido "${k}" (os campos são: ${[...conhecidos].filter((c) => c !== '$comentario').join(', ')}).`);
 
   if (problemas.length || !empresa) return { problemas };
   return {
-    perfil: { versao: VERSAO_DO_PERFIL, empresa, papeis, areas, sem_canario: semCanario, no_ar: noAr, automacao, conserto, dados, servicos_de_fora: servicos, origem },
+    perfil: { versao: VERSAO_DO_PERFIL, empresa, papeis, areas, sem_canario: semCanario, no_ar: noAr, laboratorio, automacao, conserto, dados, servicos_de_fora: servicos, origem },
     problemas,
   };
 }
@@ -412,7 +451,23 @@ export function perfilEmTexto(perfil: Perfil, regrasDaCasa?: string): string[] {
   if (perfil.sem_canario.length) out.push(`Sem canário: ${perfil.sem_canario.map((s) => `${s.tabela} (${s.motivo})`).join('; ')}.`);
   const noAr = perfil.no_ar;
   out.push(
-    `No ar: ${noAr.fonte === 'branch' ? `a branch ${noAr.ref}` : noAr.fonte === 'tag' ? `as tags ${noAr.ref}` : noAr.fonte === 'manual' ? noAr.nota : 'não se sabe'}${o('no_ar')}.`,
+    `No ar: ${
+      noAr.fonte === 'branch'
+        ? `a branch ${noAr.ref}`
+        : noAr.fonte === 'tag'
+          ? `a tag mais nova de ${noAr.ref}`
+          : noAr.fonte === 'comando'
+            ? `o que o comando \`${noAr.comando}\` escreve`
+            : noAr.fonte === 'manual'
+              ? noAr.nota
+              : 'não se sabe'
+    }${o('no_ar')}.`,
+  );
+  const lab = perfil.laboratorio;
+  out.push(
+    lab.usar
+      ? `Laboratório do ar: sim, nas portas do config.toml + ${lab.deslocamento}${lab.project_id ? `, project_id ${lab.project_id}` : ''}${noAr.fonte === 'manual' || noAr.fonte === 'desconhecido' ? ' (o commit do ar vem do lab subir --commit)' : ''}${o('laboratorio')}.`
+      : `Laboratório do ar: não${o('laboratorio')}.`,
   );
   out.push(`Automação: nível ${perfil.automacao}, ${NIVEIS_DE_AUTOMACAO[perfil.automacao]}${o('automacao')}.`);
   out.push(`Conserto: branch ${perfil.conserto.prefixo}conserto-<dia> (ou ${perfil.conserto.prefixo}<achado>) a partir de ${perfil.conserto.base}; migrations novas em ${perfil.conserto.migrations}${o('conserto')}.`);

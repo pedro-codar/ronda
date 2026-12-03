@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { DANGER_LABELS, type Danger } from '../achados.ts';
 import { hasToken, redact } from '../evidencia.ts';
 import { SEM_LOGIN } from '../perfil.ts';
-import { abertosPorPerigo, estaAberto, temDados, type AchadoNoPainel, type AreaNoPainel, type EvidenciaNoPainel, type Situacao } from './dados.ts';
+import { abertosPorPerigo, aindaNoAr, estaAberto, temDados, type AchadoNoPainel, type AreaNoPainel, type EvidenciaNoPainel, type Situacao } from './dados.ts';
 
 /** Escapa para HTML (texto e atributo). */
 export const esc = (s: string): string =>
@@ -63,6 +63,7 @@ export function resposta(s: Situacao): { tom: Tom; titulo: string; detalhe: stri
   const porPerigo = abertosPorPerigo(s);
   const abertos = porPerigo.reduce((n, x) => n + x.n, 0);
   const faltaReteste = s.achados.filter((a) => a.status === 'corrigido').length;
+  const soNoAr = s.achados.filter(aindaNoAr).length;
   const nuncaTxt = nunca.length ? ` ${plural(nunca.length, 'área ainda não foi inspecionada', 'áreas ainda não foram inspecionadas')}.` : '';
 
   if (abertos > 0) {
@@ -72,7 +73,7 @@ export function resposta(s: Situacao): { tom: Tom; titulo: string; detalhe: stri
     return {
       tom: grave ? 'perigo' : 'atencao',
       titulo: `Não. ${abertos === 1 ? 'Há 1 furo aberto' : `Há ${abertos} furos abertos`}: ${lista}.`,
-      detalhe: `${faltaReteste ? `${plural(faltaReteste, 'já tem o conserto provado numa branch e espera', 'já têm o conserto provado numa branch e esperam')} entrar no ar. ` : ''}Comece pelo de cima: cada um traz o conserto proposto.${nuncaTxt}`,
+      detalhe: `${soNoAr ? `${plural(soNoAr, 'já está fechado no código, mas ainda está no ar', 'já estão fechados no código, mas ainda estão no ar')}: falta publicar. ` : ''}${faltaReteste ? `${plural(faltaReteste, 'já tem o conserto provado numa branch e espera', 'já têm o conserto provado numa branch e esperam')} entrar no ar. ` : ''}Comece pelo de cima: cada um traz o conserto proposto.${nuncaTxt}`,
     };
   }
   if (!inspecionadas.length) {
@@ -197,6 +198,7 @@ function cartaoDoAchado(a: AchadoNoPainel): string {
   return `<li class="achado${a.perigo ? ` borda-${a.perigo}` : ''}">
       <div class="topo"><b class="id">${esc(a.id)}</b> ${perigo}${estado} <span class="pequeno">área <b>${esc(a.area)}</b> · desde ${esc(dataBr(a.desde))}</span></div>
       <div class="oque">${a.oQueE ? texto(a.oQueE) : `<code>${esc(a.alvo)}</code>`}</div>
+      ${a.onde ? `<div class="onde${a.noAr?.estado === 'vazou' ? ' no-ar' : ''}">${texto(a.onde)}</div>` : ''}
       <div class="pequeno">Onde: <code>${esc(a.alvo)}</code> · quem consegue: ${quemExplora(a.atacante)} · classe: ${linkDaClasse(a)}</div>
       ${a.prova ? antesEDepois(a) : conserto}
       <div class="pequeno">Evidências: ${evidencias(a)}</div>
@@ -205,6 +207,7 @@ function cartaoDoAchado(a: AchadoNoPainel): string {
 
 function itemFechado(a: AchadoNoPainel): string {
   return `<li><b class="id">${esc(a.id)}</b> ${a.oQueE ? texto(a.oQueE) : `<code>${esc(a.alvo)}</code>`}
+      ${a.onde ? `<div class="pequeno">${texto(a.onde)}</div>` : ''}
       <div class="pequeno">área <b>${esc(a.area)}</b> · <code>${esc(a.alvo)}</code> · ${a.status === 'fechado' ? `fechado pelo reteste em ${esc(dataBr(a.desde))}` : `aceito em ${esc(dataBr(a.desde))}${a.motivo ? `: ${texto(a.motivo)}` : ''}`} · ${evidencias(a)}</div>
       ${antesEDepois(a)}
     </li>`;
@@ -271,6 +274,8 @@ const CSS = `
   .achado .oque { font-size: 15px; overflow-wrap: anywhere; }
   .conserto { background: var(--fundo); border-radius: 8px; padding: 6px 10px; font-size: 14px; overflow-wrap: anywhere; }
   .antes-depois { background: var(--fundo); border-radius: 8px; padding: 6px 10px; font-size: 14px; display: grid; gap: 2px; overflow-wrap: anywhere; margin-top: 4px; }
+  .onde { font-size: 14px; font-weight: 600; }
+  .onde.no-ar { color: var(--vermelho-t); }
   .id { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
   ul.lista > li { background: var(--cartao); border: 1px solid var(--borda); border-radius: 10px; padding: 8px 14px; overflow-wrap: anywhere; }
   footer { margin-top: 40px; }
@@ -283,7 +288,10 @@ export function paginaDaSituacao(s: Situacao, versao = ''): string {
   const abertos = s.achados.filter((a) => a.status === 'aberto');
   const corrigidos = s.achados.filter((a) => a.status === 'corrigido');
   const aceitos = s.achados.filter((a) => a.status === 'aceito');
-  const fechados = s.achados.filter((a) => a.status === 'fechado').sort((a, b) => b.desde.localeCompare(a.desde));
+  const noAr = s.achados.filter(aindaNoAr);
+  const fechados = s.achados.filter((a) => a.status === 'fechado' && !aindaNoAr(a)).sort((a, b) => b.desde.localeCompare(a.desde));
+  const lab = s.laboratorio;
+  const linhaDoLab = lab ? ` · laboratório do ar: ${lab.commit ? `de pé no commit <code>${esc(lab.commit)}</code>${lab.origem ? ` (${esc(lab.origem)})` : ''}` : 'parado'}` : '';
   const nunca = s.areas.filter((a) => !a.ultimaRodada && !a.foraDoPerfil).length;
   const numero = (n: number, rotulo: string, classe = '') => `<div class="numero${classe ? ` ${classe}` : ''}"><b>${n}</b><span>${esc(rotulo)}</span></div>`;
   const numeros = temDados(s) || s.areas.length
@@ -309,18 +317,21 @@ export function paginaDaSituacao(s: Situacao, versao = ''): string {
 <body>
 <main>
   <h1>Segurança de ${esc(nomeDoProjeto)}</h1>
-  <p class="meta">Gerado em ${esc(dataBr(s.geradoEm.toISOString()))}${s.perfil.estado === 'ok' ? ` · ${plural(s.areas.filter((a) => !a.foraDoPerfil).length, 'área', 'áreas')} no perfil` : ''} · ${plural(s.rodadas, 'inspeção registrada', 'inspeções registradas')} · página local, não se publica (mostra furos abertos).</p>
+  <p class="meta">Gerado em ${esc(dataBr(s.geradoEm.toISOString()))}${s.perfil.estado === 'ok' ? ` · ${plural(s.areas.filter((a) => !a.foraDoPerfil).length, 'área', 'áreas')} no perfil` : ''} · ${plural(s.rodadas, 'inspeção registrada', 'inspeções registradas')}${linhaDoLab} · página local, não se publica (mostra furos abertos).</p>
   ${caixaDePendencias()}
   <div class="resposta ${r.tom}"><div class="titulo">${esc(r.titulo)}</div><p>${esc(r.detalhe)}</p></div>
   ${numeros}
   ${avisos(s)}
   ${placar(s)}
   ${abertos.length ? `<h2>Furos abertos (${abertos.length}), do mais perigoso ao menos</h2>\n  <ul class="achados">${abertos.map(cartaoDoAchado).join('')}</ul>` : ''}
+  ${noAr.length ? `<h2>Fechados no código, ainda no ar (${noAr.length})</h2>
+  <p class="pequeno">O conserto já está na base, mas o laboratório do ar (uma cópia local do código que está publicado, com dados de teste) ainda prova o furo: ele sai do ar quando o conserto for publicado.</p>
+  <ul class="achados">${noAr.map(cartaoDoAchado).join('')}</ul>` : ''}
   ${corrigidos.length ? `<h2>Corrigidos numa branch, esperando entrar no ar (${corrigidos.length})</h2>\n  <p class="pequeno">O conserto foi aplicado no ambiente local e provado: o mesmo ataque agora é recusado e quem tem direito continua conseguindo. Ainda não está no ar: o achado fecha no reteste depois que a branch for mesclada.</p>\n  <ul class="achados">${corrigidos.map(cartaoDoAchado).join('')}</ul>` : ''}
   ${aceitos.length ? `<h2>Aceitos de propósito (${aceitos.length})</h2>\n  <p class="pequeno">Continuam abertos, por decisão de quem cuida do projeto, com o motivo.</p>\n  <ul class="lista">${aceitos.map(itemFechado).join('')}</ul>` : ''}
   ${fechados.length ? `<h2>Já fechados (${fechados.length})</h2>\n  <p class="pequeno">O mesmo ataque foi repetido depois do conserto e agora é recusado.</p>\n  <ul class="lista">${fechados.map(itemFechado).join('')}</ul>` : ''}
   <footer class="pequeno">
-    <p><b>Como ler.</b> Um <b>achado</b> é um furo que o Ronda provou no ambiente local: quem tem direito ao dado conseguiu (o controle) e quem não tem também conseguiu (o ataque). Cada um guarda as duas requisições como evidência, sem senha nem token. <b>Fechado</b> é quando o mesmo ataque, refeito depois do conserto, é recusado.</p>
+    <p><b>Como ler.</b> Um <b>achado</b> é um furo que o Ronda provou no ambiente local: quem tem direito ao dado conseguiu (o controle) e quem não tem também conseguiu (o ataque). Cada um guarda as duas requisições como evidência, sem senha nem token. <b>Fechado</b> é quando o mesmo ataque, refeito depois do conserto, é recusado.${s.laboratorio ? ' <b>No ar</b> é o que o laboratório do ar provou: o mesmo ataque, contra uma cópia local do código que está publicado (nunca contra a produção).' : ''}</p>
     <p>Para atualizar esta página: <code>situacao --abrir</code>.${versao ? ` ${esc(versao)}.` : ''}</p>
   </footer>
 </main>

@@ -36,6 +36,8 @@ export interface CloseInput {
   date?: Date;
   /** O commit do conserto já entrou na base? Sem isto, o reteste fecha o corrigido como antes. */
   merged?: (commit: string) => boolean;
+  /** A rodada foi contra o laboratório do ar, neste commit (fechar --lab): o reteste vai para o "no ar". */
+  live?: { commit: string };
 }
 
 export type CloseResult = { ok: false; problems: string[] } | { ok: true; round: Round; record: RecordedInspection };
@@ -60,7 +62,7 @@ export function closeRound(input: CloseInput): CloseResult {
     throw new UsageError((err as Error).message);
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.day)) throw new UsageError(`--dia "${input.day}": use AAAA-MM-DD.`);
-  const rodada = `${input.area}/${input.day}/${ROUND_FILE}`;
+  const rodada = `${input.live ? 'laboratorio/' : ''}${input.area}/${input.day}/${ROUND_FILE}`;
   const file = join(input.evidenceRoot, input.area, input.day, ROUND_FILE);
   if (!existsSync(file)) {
     return { ok: false, problems: [`não achei a rodada: ${file.replace(/\\/g, '/')}. Escreva o ${ROUND_FILE} na pasta das evidências do dia (ou passe --dia).`] };
@@ -110,6 +112,7 @@ export function closeRound(input: CloseInput): CloseResult {
     ...(input.repo ? { repo: input.repo } : {}),
     ...(input.date ? { date: input.date } : {}),
     ...(input.merged ? { merged: input.merged } : {}),
+    ...(input.live ? { live: input.live } : {}),
   });
   return { ok: true, round, record };
 }
@@ -118,10 +121,12 @@ export function closeRound(input: CloseInput): CloseResult {
 export const EXIT_ROUND_REFUSED = 6;
 
 export function recordLines(r: RecordedInspection): string[] {
-  const lines = [`Registro da inspeção: ${r.file}`];
+  const lines = [`Registro da inspeção${r.inspection.live ? ` do ar (laboratório no commit ${r.inspection.commit})` : ''}: ${r.file}`];
   if (r.replaced?.length) lines.push(`  Mesma rodada fechada de novo: substituiu ${r.replaced.join(', ')}.`);
   if (r.inspection.closed.length) lines.push(`  Reteste FECHOU: ${r.inspection.closed.join(', ')} (a requisição agora é recusada).`);
   if (r.inspection.reopened.length) lines.push(`  ATENÇÃO, REABRIU: ${r.inspection.reopened.join(', ')} (voltou a vazar).`);
+  if (r.inspection.liveLeaking?.length) lines.push(`  NO AR: ${r.inspection.liveLeaking.join(', ')} vazou no commit que está no ar.`);
+  if (r.inspection.liveRefused?.length) lines.push(`  Fora do ar: ${r.inspection.liveRefused.join(', ')} (o commit que está no ar recusa).`);
   if (r.waiting?.length) lines.push(`  Recusado de novo, mas o conserto ainda não entrou na base: ${r.waiting.join(', ')} seguem corrigidos até a branch ser mesclada.`);
   return lines;
 }
@@ -137,7 +142,7 @@ export function runFechar(input: Omit<CloseInput, 'day'> & { day?: string }, out
     return EXIT_ROUND_REFUSED;
   }
   const c = result.record.inspection.counts;
-  out(`Rodada da área ${input.area} fechada: ${c.vazou} vazou, ${c.protegido} protegido, ${c.inconclusivo} inconclusivo, ${c['nao-testado']} não testado.`);
+  out(`Rodada ${input.live ? 'do ar ' : ''}da área ${input.area} fechada: ${c.vazou} vazou, ${c.protegido} protegido, ${c.inconclusivo} inconclusivo, ${c['nao-testado']} não testado.`);
   for (const line of recordLines(result.record)) out(line);
   return 0;
 }

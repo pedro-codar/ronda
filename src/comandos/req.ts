@@ -479,7 +479,7 @@ export async function runReq(ctx: Contexto, input: ReqInput, out: (t: string) =>
     out(`evidência ${a.id}  (${a.ev.rotulo}, antes deste envio)  →  ${a.ev.como}  ${a.plan.method} ${redact(a.ev.request.pathSent)}  →  HTTP ${a.first.status}`);
     if (a.ev.contaNova) out(`  conta nova: ${a.ev.contaNova.email}`);
   }
-  out(`evidência ${id}  →  ${ctx.projeto.apiUrl.host}  (${file})`);
+  out(`evidência ${id}  →  ${ctx.projeto.apiUrl.host}${ctx.lab ? ` (laboratório do ar, commit ${ctx.lab.estado.curto})` : ''}  (${file})`);
   out(`${ev.como}  ${plan.method} ${redact(ev.request.pathSent)}  →  HTTP ${first.status}`);
   if (ev.contaNova?.uso === 'cadastrada neste envio') {
     const nova = lerContasNovas(ctx.dirs.contasNovas).find((c) => c.email === ev.contaNova!.email);
