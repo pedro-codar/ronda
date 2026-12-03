@@ -1,0 +1,58 @@
+// `ronda achado novo|muda|ver`: o registro dos achados (F-NNN) com a trava do estado. O Claude não edita o
+// achados.json à mão: duas sessões ao mesmo tempo escolheriam o mesmo número ou uma apagaria a entrada da outra.
+import { addFinding, changeFinding, DANGER_LABELS, loadFindingStates, type FindingState, type StateFiles } from '../achados.ts';
+
+export interface NewFindingArgs {
+  area: string;
+  target: string;
+  attacker: string;
+  danger: string;
+  note: string;
+}
+
+export function describeFinding(f: FindingState): string {
+  return `${f.id} (${f.area}, ${f.target}, quem explora: ${f.attacker}, ${f.status}${f.danger ? `, perigo ${DANGER_LABELS[f.danger]}` : ''})`;
+}
+
+export function runAchadoNovo(args: NewFindingArgs, files: StateFiles, contas: readonly string[], out: (t: string) => void = console.log): number {
+  const f = addFinding({ area: args.area, target: args.target, attacker: args.attacker, danger: args.danger, note: args.note }, files, contas);
+  out(`Registrado: ${describeFinding(f)}.`);
+  return 0;
+}
+
+export interface ChangeArgs {
+  id: string;
+  note: string;
+  status?: string;
+  reason?: string;
+  danger?: string;
+  target?: string;
+  attacker?: string;
+}
+
+export function runAchadoMuda(args: ChangeArgs, files: StateFiles, contas: readonly string[], out: (t: string) => void = console.log): number {
+  const f = changeFinding(args, files, contas);
+  out(`Mudado: ${describeFinding(f)}. Histórico: "${f.history.at(-1)!.note}".`);
+  if (args.target !== undefined || args.attacker !== undefined) out('O alvo ou o atacante mudou: rode o fechar da rodada de novo, para o reteste casar o par novo.');
+  return 0;
+}
+
+export function runAchadoVer(id: string | undefined, files: StateFiles, out: (t: string) => void = console.log): number {
+  const findings = loadFindingStates(files.findings);
+  if (id) {
+    const f = findings.find((x) => x.id === id);
+    if (!f) {
+      out(`${id} não está no achados.json.`);
+      return 1;
+    }
+    out(describeFinding(f));
+    for (const e of f.history) out(`  ${e.date} ${e.status}: ${e.note}`);
+    return 0;
+  }
+  if (!findings.length) {
+    out('Nenhum achado registrado neste projeto.');
+    return 0;
+  }
+  for (const f of findings) out(describeFinding(f));
+  return 0;
+}

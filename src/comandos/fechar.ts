@@ -1,0 +1,139 @@
+// `ronda fechar --area <área> [--dia AAAA-MM-DD]`: fecha a inspeção que o Claude fez.
+//
+// No fim da inspeção o Claude escreve o relatório (.ronda/dados/relatorios/) e o _rodada.json (na pasta das
+// evidências do dia) e roda isto. O `fechar` NÃO julga: confere a forma (src/rodada.ts) e recusa dizendo tudo o
+// que está errado, inclusive o vazou que não virou achado. Passou: faz o reteste dos achados (fecha o que agora
+// é recusado, reabre o que voltou a vazar) e grava o registro em .ronda/dados/inspecoes/. Fechar de novo a
+// mesma rodada substitui o registro anterior dela.
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  DANGERS,
+  leaksWithoutFinding,
+  loadFindingStates,
+  openWithoutDanger,
+  recordInspection,
+  STATE_LOCK,
+  type RecordedInspection,
+  type RoundOutcome,
+  type StateFiles,
+} from '../achados.ts';
+import { checkArea, localDate, readEvidence } from '../evidencia.ts';
+import { withLock } from '../lock.ts';
+import { checkRound, ROUND_FILE, VERDICTS, type Round } from '../rodada.ts';
+import { UsageError } from './uso.ts';
+
+export interface CloseInput {
+  area: string;
+  day: string;
+  classIds: readonly string[];
+  contas: readonly string[];
+  vitima: string;
+  evidenceRoot: string;
+  reportsDir: string;
+  files: StateFiles;
+  repo?: string;
+  date?: Date;
+}
+
+export type CloseResult = { ok: false; problems: string[] } | { ok: true; round: Round; record: RecordedInspection };
+
+/** O que o reteste leva de cada resultado: vazou é vazou; protegido é recusa; o resto não conclui nada. */
+export function roundOutcomes(round: Round): RoundOutcome[] {
+  return round.results
+    .filter((r) => r.verdict === 'vazou' || r.verdict === 'protegido')
+    .map((r) => ({
+      target: r.target,
+      attacker: r.attacker,
+      outcome: r.verdict === 'vazou' ? ('vazou' as const) : ('recusado' as const),
+      evidence: [r.control, r.attack, r.undo].filter((x): x is string => typeof x === 'string'),
+    }));
+}
+
+/** Confere a rodada e, se passar, grava o registro e faz o reteste. Quem chama segura a trava do estado. */
+export function closeRound(input: CloseInput): CloseResult {
+  try {
+    checkArea(input.area);
+  } catch (err) {
+    throw new UsageError((err as Error).message);
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.day)) throw new UsageError(`--dia "${input.day}": use AAAA-MM-DD.`);
+  const rodada = `${input.area}/${input.day}/${ROUND_FILE}`;
+  const file = join(input.evidenceRoot, input.area, input.day, ROUND_FILE);
+  if (!existsSync(file)) {
+    return { ok: false, problems: [`não achei a rodada: ${file.replace(/\\/g, '/')}. Escreva o ${ROUND_FILE} na pasta das evidências do dia (ou passe --dia).`] };
+  }
+  const checked = checkRound(readFileSync(file, 'utf8'), {
+    classIds: input.classIds,
+    contas: input.contas,
+    vitima: input.vitima,
+    evidence: (id) => readEvidence(input.area, id, input.evidenceRoot),
+    report: (name) => {
+      // Só o nome do arquivo, dentro de .ronda/dados/relatorios/.
+      if (!/^[^/\\]+\.md$/.test(name) || name.includes('..')) return undefined;
+      const path = join(input.reportsDir, name);
+      return existsSync(path) ? readFileSync(path, 'utf8') : undefined;
+    },
+  });
+  if (!checked.round) return { ok: false, problems: checked.problems };
+  const round = checked.round;
+  const findings = loadFindingStates(input.files.findings);
+  const orphans = leaksWithoutFinding(roundOutcomes(round), findings);
+  if (orphans.length) {
+    return {
+      ok: false,
+      problems: orphans.map(
+        (o) =>
+          `o vazou em ${o.target} (quem explora: ${o.attacker}) não tem achado. Todo vazou vira achado na própria inspeção: ` +
+          `achado novo --area ${input.area} --alvo "${o.target}" --atacante ${o.attacker} --perigo <${DANGERS.join('|')}> --nota "...". Um achado por alvo e atacante.`,
+      ),
+    };
+  }
+  const noDanger = openWithoutDanger(input.area, findings);
+  if (noDanger.length) {
+    return { ok: false, problems: noDanger.map((f) => `${f.id} (${f.target}) não diz o perigo: achado muda ${f.id} --perigo <${DANGERS.join('|')}> --nota "...".`) };
+  }
+  const counts: Record<string, number> = Object.fromEntries(VERDICTS.map((v) => [v, round.results.filter((r) => r.verdict === v).length]));
+  const record = recordInspection({
+    area: input.area,
+    scope: round.scope,
+    attackers: [...new Set(round.results.map((r) => r.attacker))].sort(),
+    counts,
+    roundOutcomes: roundOutcomes(round),
+    results: round.results.map((r) => ({ ...r })),
+    rodada,
+    coverage: round.coverage.map((c) => ({ class: c.class, status: c.status, ...(c.why ? { why: c.why } : {}) })),
+    report: round.report,
+    files: input.files,
+    ...(input.repo ? { repo: input.repo } : {}),
+    ...(input.date ? { date: input.date } : {}),
+  });
+  return { ok: true, round, record };
+}
+
+/** Saída quando a rodada está fora da forma. */
+export const EXIT_ROUND_REFUSED = 6;
+
+export function recordLines(r: RecordedInspection): string[] {
+  const lines = [`Registro da inspeção: ${r.file}`];
+  if (r.replaced?.length) lines.push(`  Mesma rodada fechada de novo: substituiu ${r.replaced.join(', ')}.`);
+  if (r.inspection.closed.length) lines.push(`  Reteste FECHOU: ${r.inspection.closed.join(', ')} (a requisição agora é recusada).`);
+  if (r.inspection.reopened.length) lines.push(`  ATENÇÃO, REABRIU: ${r.inspection.reopened.join(', ')} (voltou a vazar).`);
+  return lines;
+}
+
+export function runFechar(input: Omit<CloseInput, 'day'> & { day?: string }, out: (t: string) => void = console.log, err: (t: string) => void = console.error): number {
+  const result = withLock(STATE_LOCK, () => closeRound({ ...input, day: input.day ?? localDate() }), {
+    dir: input.files.locks,
+    what: `fechar a área ${input.area}`,
+  });
+  if (!result.ok) {
+    err(`Rodada recusada (${result.problems.length} problema(s)); nada foi gravado:`);
+    for (const p of result.problems) err(`  - ${p}`);
+    return EXIT_ROUND_REFUSED;
+  }
+  const c = result.record.inspection.counts;
+  out(`Rodada da área ${input.area} fechada: ${c.vazou} vazou, ${c.protegido} protegido, ${c.inconclusivo} inconclusivo, ${c['nao-testado']} não testado.`);
+  for (const line of recordLines(result.record)) out(line);
+  return 0;
+}

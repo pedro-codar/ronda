@@ -1,12 +1,24 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseArgs, type ParseArgsConfig } from 'node:util';
+import { FindingError } from './achados.ts';
+import { classesDoCatalogo } from './catalogo.ts';
+import { runAchadoMuda, runAchadoNovo, runAchadoVer } from './comandos/achado.ts';
+import { runCenarioApagar, runCenarioConferir, runCenarioCriar } from './comandos/cenario.ts';
+import { runFechar } from './comandos/fechar.ts';
+import { parseBody, runReq, undoGitBashPath } from './comandos/req.ts';
+import { runToken } from './comandos/token.ts';
+import { UsageError } from './comandos/uso.ts';
+import { abrirContexto, type Contexto } from './contexto.ts';
+import { NotLocalError, RefusedError } from './guard.ts';
+import { ConfigError } from './projeto.ts';
 
 /** A pasta do Ronda (a cópia instalada do plugin ou o repositório clonado). */
 export const RONDA_DIR = join(import.meta.dirname, '..');
 
-/** Códigos de saída: 0 ok, 2 erro de uso. Os outros chegam com os comandos que precisam deles. */
-export const SAIDA = { ok: 0, uso: 2 } as const;
+/** Códigos de saída: 0 ok, 1 erro, 2 erro de uso, 3 recusado pela trava, 4 falta configuração, 6 rodada recusada. */
+export const SAIDA = { ok: 0, erro: 1, uso: 2, recusado: 3, configuracao: 4, rodadaRecusada: 6 } as const;
 
 interface Pacote {
   name: string;
@@ -20,16 +32,53 @@ export function versao(): string {
 
 const AJUDA = `Ronda: inspeção de segurança de projetos Supabase, só no ambiente local.
 
-Uso: node src/cli.ts <comando>
+Uso: node src/cli.ts <comando> [--projeto <pasta>] [opções]
+
+A pasta do projeto (com supabase/config.toml) vem de --projeto ou é a pasta atual. As portas vêm do
+config.toml, as chaves do "supabase status", e tudo o que o Ronda grava fica em <projeto>/.ronda/dados/.
 
 Comandos:
+  cenario criar|conferir|apagar
+             o cenário que o perfil declara (.ronda/cenario.json): contas de teste e canários.
+             "conferir" é o controle positivo: cada dona lê o próprio canário pela API
+  req --area <área> --como <conta|sem-login> <MÉTODO> <caminho>
+      [--body <json>] [--body-arquivo <arquivo>] [--header "Nome: valor"]... [--rotulo <texto>]
+      [--sessao-nova] [--repetir N [--paralelo]]
+             manda uma requisição à API local e grava a evidência (sem token nenhum).
+             O caminho aceita as marcas do cenário: /rest/v1/tarefas?id=eq.{{tarefa_a}}
+  achado novo --area <área> --alvo <objeto> --atacante <conta|sem-login> --perigo <critico|alto|medio|baixo> --nota <texto>
+  achado muda F-NNN --nota <texto> [--estado aberto|corrigido|aceito] [--motivo <texto>] [--perigo ...] [--alvo ...] [--atacante ...]
+  achado ver [F-NNN]
+             o registro dos achados, com trava entre processos
+  fechar --area <área> [--dia AAAA-MM-DD]
+             confere a forma da rodada (_rodada.json e relatório), grava o registro e faz o reteste
+  token      as chaves e os logins do cenário, para refazer os curls das evidências (eval)
   versao     mostra a versão instalada
   ajuda      esta mensagem
 
-O que vem nas próximas etapas: iniciar (perfil do projeto), inspecionar, consertar e a rodada automática.`;
+O que vem nas próximas etapas: iniciar (o perfil do projeto), a inspeção completa, o conserto e a rodada automática.`;
 
-export function rodar(args: string[], escrever: (texto: string) => void = console.log): number {
-  const [comando] = args;
+const PROJETO = { projeto: { type: 'string' } } as const;
+
+function opcoes<T extends NonNullable<ParseArgsConfig['options']>>(args: string[], options: T) {
+  try {
+    return parseArgs({ args, options: { ...PROJETO, ...options }, allowPositionals: true, strict: true });
+  } catch (err) {
+    throw new UsageError((err as Error).message);
+  }
+}
+
+function exige(valor: string | undefined, nome: string): string {
+  if (valor === undefined || !valor.trim()) throw new UsageError(`falta --${nome}.`);
+  return valor;
+}
+
+function stateFiles(ctx: Contexto) {
+  return { findings: ctx.dirs.achados, inspections: ctx.dirs.inspecoes, locks: ctx.dirs.travas };
+}
+
+async function executar(args: string[], escrever: (texto: string) => void): Promise<number> {
+  const [comando, ...resto] = args;
   switch (comando) {
     case 'versao':
     case '--version':
@@ -40,12 +89,150 @@ export function rodar(args: string[], escrever: (texto: string) => void = consol
     case '--help':
       escrever(AJUDA);
       return SAIDA.ok;
+    case 'cenario': {
+      const { values, positionals } = opcoes(resto, {});
+      const ctx = abrirContexto(values.projeto);
+      if (positionals[0] === 'criar') return runCenarioCriar(ctx, escrever);
+      if (positionals[0] === 'conferir') return runCenarioConferir(ctx, escrever);
+      if (positionals[0] === 'apagar') return runCenarioApagar(ctx, escrever);
+      throw new UsageError('use: cenario criar | cenario conferir | cenario apagar.');
+    }
+    case 'req': {
+      const { values, positionals } = opcoes(resto, {
+        area: { type: 'string' },
+        como: { type: 'string' },
+        body: { type: 'string' },
+        'body-arquivo': { type: 'string' },
+        header: { type: 'string', multiple: true },
+        rotulo: { type: 'string' },
+        'sessao-nova': { type: 'boolean' },
+        repetir: { type: 'string' },
+        paralelo: { type: 'boolean' },
+      });
+      if (positionals.length !== 2) throw new UsageError('use: req --area <área> --como <conta> <MÉTODO> <caminho>.');
+      if (values.body !== undefined && values['body-arquivo'] !== undefined) throw new UsageError('use --body ou --body-arquivo, não os dois.');
+      const body =
+        values['body-arquivo'] !== undefined
+          ? parseBody(readFileSync(values['body-arquivo'], 'utf8'), values['body-arquivo'])
+          : parseBody(values.body);
+      const ctx = abrirContexto(values.projeto);
+      return runReq(
+        ctx,
+        {
+          area: exige(values.area, 'area'),
+          como: exige(values.como, 'como'),
+          method: positionals[0]!,
+          path: undoGitBashPath(positionals[1]!),
+          ...(body !== undefined ? { body } : {}),
+          ...(values.header ? { headers: values.header } : {}),
+          ...(values.rotulo ? { rotulo: values.rotulo } : {}),
+          ...(values['sessao-nova'] ? { sessaoNova: true } : {}),
+          ...(values.repetir !== undefined ? { repetir: Number(values.repetir) } : {}),
+          ...(values.paralelo ? { paralelo: true } : {}),
+        },
+        escrever,
+      );
+    }
+    case 'achado': {
+      const { values, positionals } = opcoes(resto, {
+        area: { type: 'string' },
+        alvo: { type: 'string' },
+        atacante: { type: 'string' },
+        perigo: { type: 'string' },
+        nota: { type: 'string' },
+        estado: { type: 'string' },
+        motivo: { type: 'string' },
+      });
+      const ctx = abrirContexto(values.projeto);
+      const [sub, id] = positionals;
+      if (sub === 'ver') return runAchadoVer(id, stateFiles(ctx), escrever);
+      const contas = Object.keys(ctx.cenario().contas);
+      if (sub === 'novo') {
+        return runAchadoNovo(
+          {
+            area: exige(values.area, 'area'),
+            target: exige(values.alvo, 'alvo'),
+            attacker: exige(values.atacante, 'atacante'),
+            danger: exige(values.perigo, 'perigo'),
+            note: exige(values.nota, 'nota'),
+          },
+          stateFiles(ctx),
+          contas,
+          escrever,
+        );
+      }
+      if (sub === 'muda') {
+        if (!id || !/^F-\d{3,}$/.test(id)) throw new UsageError('use: achado muda F-NNN --nota <texto> [...].');
+        return runAchadoMuda(
+          {
+            id,
+            note: exige(values.nota, 'nota'),
+            ...(values.estado !== undefined ? { status: values.estado } : {}),
+            ...(values.motivo !== undefined ? { reason: values.motivo } : {}),
+            ...(values.perigo !== undefined ? { danger: values.perigo } : {}),
+            ...(values.alvo !== undefined ? { target: values.alvo } : {}),
+            ...(values.atacante !== undefined ? { attacker: values.atacante } : {}),
+          },
+          stateFiles(ctx),
+          contas,
+          escrever,
+        );
+      }
+      throw new UsageError('use: achado novo | achado muda F-NNN | achado ver [F-NNN].');
+    }
+    case 'fechar': {
+      const { values } = opcoes(resto, { area: { type: 'string' }, dia: { type: 'string' } });
+      const ctx = abrirContexto(values.projeto);
+      const cenario = ctx.cenario();
+      return runFechar(
+        {
+          area: exige(values.area, 'area'),
+          ...(values.dia ? { day: values.dia } : {}),
+          classIds: classesDoCatalogo(join(RONDA_DIR, 'catalogo')),
+          contas: Object.keys(cenario.contas),
+          vitima: cenario.vitima,
+          evidenceRoot: ctx.dirs.evidencias,
+          reportsDir: ctx.dirs.relatorios,
+          files: stateFiles(ctx),
+          repo: ctx.projeto.raiz,
+        },
+        escrever,
+        escrever,
+      );
+    }
+    case 'token': {
+      const { values } = opcoes(resto, {});
+      return runToken(abrirContexto(values.projeto), escrever);
+    }
     default:
       escrever(`Comando desconhecido: ${comando}\n\n${AJUDA}`);
       return SAIDA.uso;
   }
 }
 
+/** Roda um comando e devolve o código de saída; o erro vira mensagem, nunca pilha. */
+export async function rodar(args: string[], escrever: (texto: string) => void = console.log): Promise<number> {
+  try {
+    return await executar(args, escrever);
+  } catch (err) {
+    const msg = (err as Error).message;
+    if (err instanceof UsageError || err instanceof FindingError) {
+      escrever(`Erro: ${msg}`);
+      return SAIDA.uso;
+    }
+    if (err instanceof NotLocalError || err instanceof RefusedError) {
+      escrever(`Recusado: ${msg}`);
+      return SAIDA.recusado;
+    }
+    if (err instanceof ConfigError) {
+      escrever(`Falta configuração: ${msg}`);
+      return SAIDA.configuracao;
+    }
+    escrever(`Erro: ${msg}`);
+    return SAIDA.erro;
+  }
+}
+
 if (import.meta.main) {
-  process.exitCode = rodar(process.argv.slice(2));
+  process.exitCode = await rodar(process.argv.slice(2));
 }

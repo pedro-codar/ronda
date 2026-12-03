@@ -1,0 +1,424 @@
+// O registro dos achados e das inspeções do projeto, em <projeto>/.ronda/dados/:
+//   achados.json     a situação de cada F-NNN
+//   inspecoes/*.json um arquivo por rodada, gravado pelo `fechar`
+//
+// Regra principal: achado só FECHA quando uma rodada do `fechar` traz o mesmo alvo, com o mesmo atacante,
+// protegido (controle e ataque gravados pelo `req`). Achado fechado que volta a vazar REABRE sozinho.
+// "Corrigido" (o projeto diz que arrumou, falta o reteste) e "aceito" (aberto de propósito, com o motivo) são
+// marcados à mão. Quem lê, muda e grava segura a trava do estado: duas sessões ao mesmo tempo recebem números
+// diferentes e nenhuma apaga a entrada da outra.
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { userInfo } from 'node:os';
+import { join } from 'node:path';
+import { readFileSettled, withLock, writeFileAtomic } from './lock.ts';
+import { SEM_LOGIN } from './perfil.ts';
+
+export const FINDING_STATUSES = ['aberto', 'corrigido', 'fechado', 'aceito'] as const;
+export type FindingStatus = (typeof FINDING_STATUSES)[number];
+/** Os estados que se marcam à mão. "Fechado" nunca: só o reteste do `fechar` fecha. */
+export const MANUAL_STATUSES = ['aberto', 'corrigido', 'aceito'] as const;
+
+/** O perigo do achado, pela régua do juiz. O código só confere que veio. */
+export const DANGERS = ['critico', 'alto', 'medio', 'baixo'] as const;
+export type Danger = (typeof DANGERS)[number];
+export const DANGER_LABELS: Record<Danger, string> = { critico: 'crítico', alto: 'alto', medio: 'médio', baixo: 'baixo' };
+
+/** A trava do achados.json e dos registros. */
+export const STATE_LOCK = 'estado';
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const AREA = /^[a-z0-9][a-z0-9-]*$/;
+const ATTACKER = /^[a-z][a-z0-9-]*$/;
+
+export interface FindingEvent {
+  date: string;
+  status: FindingStatus;
+  note: string;
+}
+
+export interface FindingState {
+  id: string;
+  /** O objeto atacado: função, tabela, view ou endpoint (sem a assinatura). */
+  target: string;
+  area: string;
+  /** Quem explora: sem-login ou o apelido da conta do cenário. O reteste só vale com esse mesmo atacante. */
+  attacker: string;
+  status: FindingStatus;
+  danger?: Danger;
+  /** Obrigatório quando aceito: por que fica aberto de propósito. */
+  reason?: string;
+  history: FindingEvent[];
+}
+
+/** Pedido de achado recusado (número, par repetido, perigo inválido): sai com o código 2. */
+export class FindingError extends Error {
+  override name = 'FindingError';
+}
+
+export interface StateFiles {
+  /** <dados>/achados.json */
+  findings: string;
+  /** <dados>/inspecoes */
+  inspections: string;
+  /** <dados>/travas */
+  locks: string;
+}
+
+/**
+ * O nome do objeto sem a assinatura: "fn(uuid)" vira "fn". A nota depois de um espaço é parte do alvo:
+ * "tabela (escrita)" é outro alvo que "tabela", porque é outro achado com o mesmo atacante.
+ */
+export const baseName = (name: string): string => name.trim().replace(/^([^\s(]+)\([^)]*\)$/, '$1');
+
+export const today = (d = new Date()): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** O atacante é sem-login ou uma conta do cenário (quando a lista de contas é dada). */
+export function isAttacker(s: unknown, contas?: readonly string[]): s is string {
+  if (typeof s !== 'string' || !ATTACKER.test(s)) return false;
+  return s === SEM_LOGIN || !contas || contas.includes(s);
+}
+
+export function parseFindingStates(source: string, file: string): FindingState[] {
+  let raw: { findings?: unknown };
+  try {
+    raw = JSON.parse(source) as { findings?: unknown };
+  } catch (err) {
+    throw new FindingError(`${file} não é um JSON válido: ${(err as Error).message}`);
+  }
+  if (!Array.isArray(raw.findings)) throw new FindingError(`${file}: falta a lista "findings".`);
+  const seen = new Set<string>();
+  return raw.findings.map((f: Record<string, unknown>) => {
+    const where = `${file}, ${String(f.id ?? '?')}`;
+    if (typeof f.id !== 'string' || !/^F-\d{3,}$/.test(f.id)) throw new FindingError(`${where}: id precisa ser F-NNN.`);
+    if (seen.has(f.id)) throw new FindingError(`${where}: id repetido.`);
+    seen.add(f.id);
+    if (typeof f.target !== 'string' || !f.target) throw new FindingError(`${where}: falta "target".`);
+    if (typeof f.area !== 'string' || !AREA.test(f.area)) throw new FindingError(`${where}: "area" inválida.`);
+    if (!isAttacker(f.attacker)) throw new FindingError(`${where}: "attacker" precisa ser sem-login ou o apelido de uma conta.`);
+    if (!FINDING_STATUSES.includes(f.status as FindingStatus)) throw new FindingError(`${where}: "status" precisa ser ${FINDING_STATUSES.join(', ')}.`);
+    if (f.danger !== undefined && !DANGERS.includes(f.danger as Danger)) throw new FindingError(`${where}: "danger" precisa ser ${DANGERS.join(', ')}.`);
+    if (f.status === 'aceito' && (typeof f.reason !== 'string' || !f.reason.trim())) throw new FindingError(`${where}: achado aceito precisa do motivo em "reason".`);
+    if (!Array.isArray(f.history) || f.history.length === 0) throw new FindingError(`${where}: falta "history".`);
+    for (const e of f.history as FindingEvent[]) {
+      if (!DATE.test(e.date) || !FINDING_STATUSES.includes(e.status)) throw new FindingError(`${where}: evento do histórico com data (AAAA-MM-DD) ou status inválido.`);
+    }
+    return f as unknown as FindingState;
+  });
+}
+
+/** Sem o arquivo, lista vazia; erro de leitura nunca vira lista vazia (gravaria por cima dos achados de todos). */
+export function loadFindingStates(file: string): FindingState[] {
+  const text = readFileSettled(file);
+  return text === undefined ? [] : parseFindingStates(text, file);
+}
+
+function checkedSave(findings: FindingState[], file: string): void {
+  parseFindingStates(JSON.stringify({ findings }), file);
+  writeFileAtomic(file, `${JSON.stringify({ findings }, null, 2)}\n`);
+}
+
+/** O número seguinte ao maior já usado. Número que saiu nunca volta. */
+export function nextFindingId(findings: readonly FindingState[]): string {
+  const max = Math.max(0, ...findings.map((f) => Number(/^F-(\d+)$/.exec(f.id)?.[1] ?? 0)));
+  return `F-${String(max + 1).padStart(3, '0')}`;
+}
+
+export interface NewFinding {
+  target: string;
+  area: string;
+  attacker: string;
+  danger: string;
+  /** O que é, numa frase de negócio, e as evidências. */
+  note: string;
+  date?: string;
+}
+
+/** Registra um achado novo com o próximo número. O mesmo alvo com o mesmo atacante já registrado é recusado. */
+export function addFinding(input: NewFinding, files: StateFiles, contas?: readonly string[]): FindingState {
+  const target = baseName(input.target);
+  if (!target) throw new FindingError('o achado precisa do alvo (a função, tabela, view ou endpoint atacado).');
+  if (!input.note.trim()) throw new FindingError('o achado precisa da nota: o que é, numa frase, e as evidências.');
+  if (!DANGERS.includes(input.danger as Danger)) throw new FindingError(`o perigo precisa ser ${DANGERS.join(', ')}.`);
+  if (!AREA.test(input.area)) throw new FindingError(`a área "${input.area}": use minúsculas, números e hífen.`);
+  if (!isAttacker(input.attacker, contas)) {
+    throw new FindingError(`quem explora precisa ser ${[SEM_LOGIN, ...(contas ?? ['o apelido de uma conta do cenário'])].join(', ')}.`);
+  }
+  return withLock(
+    STATE_LOCK,
+    () => {
+      const findings = loadFindingStates(files.findings);
+      const same = findings.find((f) => f.target === target && f.attacker === input.attacker);
+      if (same) throw new FindingError(`${same.id} já é o achado de ${target} com o atacante ${input.attacker} (${same.status}): cite ${same.id} em vez de criar outro.`);
+      const finding: FindingState = {
+        id: nextFindingId(findings),
+        target,
+        area: input.area,
+        attacker: input.attacker,
+        status: 'aberto',
+        danger: input.danger as Danger,
+        history: [{ date: input.date ?? today(), status: 'aberto', note: `Registrado na inspeção. ${input.note.trim()}` }],
+      };
+      checkedSave([...findings, finding], files.findings);
+      return finding;
+    },
+    { dir: files.locks, what: `registrar achado em ${input.area}` },
+  );
+}
+
+export interface FindingChange {
+  id: string;
+  /** O que mudou e por quê: vira a linha nova do histórico. */
+  note: string;
+  status?: string;
+  reason?: string;
+  danger?: string;
+  target?: string;
+  attacker?: string;
+  date?: string;
+}
+
+/** Muda um achado e acrescenta a linha no histórico, segurando a trava. */
+export function changeFinding(change: FindingChange, files: StateFiles, contas?: readonly string[]): FindingState {
+  if (!change.note.trim()) throw new FindingError('a mudança precisa da nota: o que mudou e por quê (vira linha do histórico).');
+  if (change.status !== undefined && !(MANUAL_STATUSES as readonly string[]).includes(change.status)) {
+    throw new FindingError(`o estado à mão precisa ser ${MANUAL_STATUSES.join(', ')}: "fechado" só o reteste do fechar marca.`);
+  }
+  if (change.danger !== undefined && !DANGERS.includes(change.danger as Danger)) throw new FindingError(`o perigo precisa ser ${DANGERS.join(', ')}.`);
+  if (change.attacker !== undefined && !isAttacker(change.attacker, contas)) throw new FindingError('quem explora precisa ser sem-login ou o apelido de uma conta do cenário.');
+  if (change.status === 'aceito' && !change.reason?.trim()) throw new FindingError('achado aceito precisa do motivo (--motivo), nas palavras de quem decidiu.');
+  return withLock(
+    STATE_LOCK,
+    () => {
+      const findings = loadFindingStates(files.findings);
+      const f = findings.find((x) => x.id === change.id);
+      if (!f) throw new FindingError(`${change.id} não está no achados.json.`);
+      if (change.target !== undefined) f.target = baseName(change.target);
+      if (change.attacker !== undefined) f.attacker = change.attacker;
+      if (change.danger !== undefined) f.danger = change.danger as Danger;
+      if (change.status !== undefined) f.status = change.status as FindingStatus;
+      if (change.reason !== undefined) f.reason = change.reason;
+      if (f.status !== 'aceito') delete f.reason;
+      f.history.push({ date: change.date ?? today(), status: f.status, note: change.note.trim() });
+      checkedSave(findings, files.findings);
+      return f;
+    },
+    { dir: files.locks, what: `mudar ${change.id}` },
+  );
+}
+
+/** O que uma rodada do `fechar` concluiu sobre um alvo, com um atacante, e com que evidências. */
+export interface RoundOutcome {
+  target: string;
+  attacker: string;
+  outcome: 'vazou' | 'recusado';
+  evidence: string[];
+}
+
+/** Os `vazou` da rodada que não têm achado com o mesmo alvo e o MESMO atacante (o par que o reteste usa). */
+export function leaksWithoutFinding(outcomes: readonly RoundOutcome[], findings: readonly FindingState[]): Array<{ target: string; attacker: string }> {
+  const seen = new Set<string>();
+  const missing: Array<{ target: string; attacker: string }> = [];
+  for (const o of outcomes) {
+    if (o.outcome !== 'vazou') continue;
+    const target = baseName(o.target);
+    const key = `${target}\u0000${o.attacker}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (!findings.some((f) => f.target === target && f.attacker === o.attacker)) missing.push({ target, attacker: o.attacker });
+  }
+  return missing;
+}
+
+/** Os achados ainda abertos (aberto ou corrigido) da área que não dizem o perigo: o `fechar` recusa. */
+export function openWithoutDanger(area: string, findings: readonly FindingState[]): FindingState[] {
+  return findings.filter((f) => f.area === area && (f.status === 'aberto' || f.status === 'corrigido') && !f.danger);
+}
+
+/**
+ * O reteste, no `fechar`. Para cada achado, os resultados da rodada no mesmo alvo e com o MESMO atacante (se
+ * algum vazou, conta vazou; senão, protegido conta como recusa): aberto ou corrigido e recusado FECHA;
+ * fechado e vazou REABRE. Aceito não muda. O histórico guarda os ids das evidências.
+ */
+export function applyRoundRetest(
+  findings: readonly FindingState[],
+  outcomes: readonly RoundOutcome[],
+  date: string,
+  scope: string,
+): { findings: FindingState[]; closed: string[]; reopened: string[] } {
+  const closed: string[] = [];
+  const reopened: string[] = [];
+  const day = date.slice(0, 10);
+  const ids = (list: readonly RoundOutcome[]) => [...new Set(list.flatMap((o) => o.evidence))].join(', ');
+  const next = findings.map((f) => {
+    const mine = outcomes.filter((o) => baseName(o.target) === f.target && o.attacker === f.attacker);
+    if (!mine.length || f.status === 'aceito') return f;
+    const leaked = mine.filter((o) => o.outcome === 'vazou');
+    if (leaked.length) {
+      if (f.status !== 'fechado') return f;
+      reopened.push(f.id);
+      return { ...f, status: 'aberto' as const, history: [...f.history, { date: day, status: 'aberto' as const, note: `voltou a vazar (${scope}; evidências ${ids(leaked)})` }] };
+    }
+    if (f.status === 'aberto' || f.status === 'corrigido') {
+      closed.push(f.id);
+      return { ...f, status: 'fechado' as const, history: [...f.history, { date: day, status: 'fechado' as const, note: `reteste recusou (${scope}; evidências ${ids(mine)})` }] };
+    }
+    return f;
+  });
+  return { findings: next, closed, reopened };
+}
+
+export interface InspectionResult {
+  target: string;
+  class: string;
+  kind?: string;
+  attacker: string;
+  verdict: string;
+  proof?: string;
+  control?: string;
+  attack?: string;
+  undo?: string;
+  why?: string;
+}
+
+export interface Inspection {
+  /** Data e hora ISO de quando a rodada terminou. */
+  date: string;
+  area: string;
+  scope: string;
+  attackers: string[];
+  who: string;
+  /** O commit do projeto inspecionado, quando é um repositório git. */
+  commit?: string;
+  counts: Record<string, number>;
+  leaked: string[];
+  closed: string[];
+  reopened: string[];
+  report?: string;
+  results?: InspectionResult[];
+  /** O _rodada.json, relativo à pasta das evidências. */
+  rodada?: string;
+  coverage?: Array<{ class: string; status: string; why?: string }>;
+}
+
+/** Quem rodou: o nome do git no projeto, senão o usuário da máquina. */
+export function whoIsRunning(repo?: string): string {
+  try {
+    const name = execFileSync('git', [...(repo ? ['-C', repo] : []), 'config', 'user.name'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    if (name) return name;
+  } catch {
+    // sem git: cai para o usuário da máquina
+  }
+  return userInfo().username;
+}
+
+/** O commit do projeto inspecionado (só lê). */
+export function commitOf(repo: string | undefined): string | undefined {
+  if (!repo) return undefined;
+  try {
+    return execFileSync('git', ['-C', repo, 'log', '-1', '--format=%h (%ad)', '--date=short'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Até o segundo: duas rodadas da mesma área podem fechar no mesmo minuto. */
+export function inspectionFileName(i: Pick<Inspection, 'date' | 'area'>): string {
+  return `${i.date.slice(0, 19).replace(/[:T]/g, '-')}-${i.area}.json`;
+}
+
+export function loadInspections(dir: string): Inspection[] {
+  if (!existsSync(dir)) return [];
+  const out: Inspection[] = [];
+  for (const f of readdirSync(dir).filter((x) => x.endsWith('.json'))) {
+    try {
+      out.push(JSON.parse(readFileSync(join(dir, f), 'utf8')) as Inspection);
+    } catch {
+      // estragado: fica fora
+    }
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+export interface RecordInput {
+  area: string;
+  scope: string;
+  attackers: string[];
+  counts: Record<string, number>;
+  roundOutcomes: readonly RoundOutcome[];
+  results?: InspectionResult[];
+  rodada?: string;
+  coverage?: Inspection['coverage'];
+  repo?: string;
+  report?: string;
+  date?: Date;
+  files: StateFiles;
+}
+
+export interface RecordedInspection {
+  inspection: Inspection;
+  file: string;
+  /** Os registros da mesma rodada que este substituiu (nome do arquivo). */
+  replaced?: string[];
+}
+
+/** Fecha uma rodada: aplica o reteste, salva a situação dos achados e grava o registro da inspeção. */
+export function recordInspection(input: RecordInput): RecordedInspection {
+  const date = (input.date ?? new Date()).toISOString();
+  const findings = loadFindingStates(input.files.findings);
+  const retest = applyRoundRetest(findings, input.roundOutcomes, date, input.scope);
+  if (retest.closed.length || retest.reopened.length) checkedSave(retest.findings, input.files.findings);
+  const leaked = [...new Set(input.roundOutcomes.filter((o) => o.outcome === 'vazou').map((o) => baseName(o.target)))].sort();
+  const commit = commitOf(input.repo);
+  const inspection: Inspection = {
+    date,
+    area: input.area,
+    scope: input.scope,
+    attackers: input.attackers,
+    who: whoIsRunning(input.repo),
+    ...(commit ? { commit } : {}),
+    counts: input.counts,
+    leaked,
+    closed: retest.closed,
+    reopened: retest.reopened,
+    ...(input.report ? { report: input.report } : {}),
+    ...(input.results ? { results: input.results } : {}),
+    ...(input.rodada ? { rodada: input.rodada } : {}),
+    ...(input.coverage ? { coverage: input.coverage } : {}),
+  };
+  const dir = input.files.inspections;
+  mkdirSync(dir, { recursive: true });
+  const replaced = replaceSameRound(dir, inspection);
+  const file = join(dir, inspectionFileName(inspection));
+  writeFileSync(file, `${JSON.stringify(inspection, null, 2)}\n`, 'utf8');
+  return { inspection, file, ...(replaced.length ? { replaced } : {}) };
+}
+
+/**
+ * Fechar de novo a MESMA rodada (o mesmo _rodada.json, depois de ajustar o relatório) substitui o registro
+ * anterior em vez de somar outro. O que o anterior fechou ou reabriu passa para o novo, porque o reteste não
+ * repete o que já mudou.
+ */
+function replaceSameRound(dir: string, inspection: Inspection): string[] {
+  if (!inspection.rodada) return [];
+  const replaced: string[] = [];
+  for (const f of readdirSync(dir).filter((x) => x.endsWith('.json'))) {
+    let old: Partial<Inspection>;
+    try {
+      old = JSON.parse(readFileSync(join(dir, f), 'utf8')) as Partial<Inspection>;
+    } catch {
+      continue;
+    }
+    if (old.area !== inspection.area || old.rodada !== inspection.rodada) continue;
+    const closed = new Set([...(old.closed ?? []), ...inspection.closed]);
+    const reopened = new Set([...(old.reopened ?? []), ...inspection.reopened]);
+    for (const id of inspection.closed) reopened.delete(id);
+    for (const id of inspection.reopened) closed.delete(id);
+    inspection.closed = [...closed].sort();
+    inspection.reopened = [...reopened].sort();
+    unlinkSync(join(dir, f));
+    replaced.push(f);
+  }
+  return replaced;
+}

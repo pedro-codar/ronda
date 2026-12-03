@@ -10,10 +10,28 @@ inspeção, achado ou conserto: diga à pessoa o que já existe e o que vem.
 
 ## O que já funciona
 
-- Versão: `node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" versao`
-- Ajuda: `node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" ajuda`
+Todo comando é `node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" <comando> --projeto <pasta do projeto>` (sem
+`--projeto`, vale a pasta atual). A pasta precisa ter `supabase/config.toml` e o Supabase local de pé; as portas
+vêm do config.toml e as chaves do `supabase status`. Tudo o que o Ronda grava fica em `<projeto>/.ronda/dados/`,
+fora do git do projeto.
 
-Precisa do Node 24 ou mais novo. Se o comando falhar por versão, diga isso à pessoa.
+- Versão e ajuda: `versao`, `ajuda`.
+- Cenário: `cenario criar|conferir|apagar`. Só roda se o projeto já tem o perfil `.ronda/cenario.json` (contas
+  de teste, marcas, canários e o SQL de criar e apagar). `conferir` é o controle positivo: cada conta entra e a
+  dona de cada canário o lê pela API. Sem o perfil, diga que ele chega com o `iniciar` (etapa 2); não o invente.
+- Prova: `req --area <área> --como <conta|sem-login> <MÉTODO> <caminho>` manda à API local e grava a evidência
+  (pedido, resposta, curl, as linhas de antes de cada PATCH/PUT/DELETE; nenhum token). O caminho aceita as
+  marcas do cenário (`{{tarefa_a}}`). Toda requisição de prova passa por aqui; nunca curl à mão.
+- Achados: `achado novo --area --alvo --atacante --perigo --nota`, `achado muda F-NNN --nota [...]`,
+  `achado ver [F-NNN]`. Nunca edite o `achados.json` à mão.
+- Fechar: `fechar --area <área> [--dia AAAA-MM-DD]` confere a forma da rodada (`_rodada.json` na pasta das
+  evidências do dia e o relatório em `.ronda/dados/relatorios/`), recusa vazou sem achado, grava o registro e faz
+  o reteste. As regras de julgar estão em `JUIZ.md`.
+- `token`: as chaves e os logins do cenário, para a pessoa refazer os curls das evidências no terminal.
+
+A inspeção completa de um projeto (achar sozinho o que testar) ainda não existe: com o cenário de pé, o Claude
+prova um ponto que a pessoa apontar, com controle e ataque. Precisa do Node 24 ou mais novo. Se o comando falhar
+por versão, diga isso à pessoa.
 
 ## O que vem, em ordem
 

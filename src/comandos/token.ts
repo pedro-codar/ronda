@@ -1,0 +1,29 @@
+// `ronda token`: as chaves do Supabase local e os logins das contas do cenário, prontos para `eval`, para
+// refazer no terminal os curls das evidências (ANON_KEY e TOKEN_<CONTA>). O token vale por uma hora. A inspeção
+// em si não usa isto: toda requisição dela passa pelo `req`.
+import { loginSession } from '../http.ts';
+import { tokenVariable } from '../sessoes.ts';
+import type { Contexto } from '../contexto.ts';
+
+const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+
+/** As linhas `export NOME='valor'`. */
+export function tokenLines(anon: string, tokens: Array<[apelido: string, token: string]>): string[] {
+  return [`export ANON_KEY=${shellQuote(anon)}`, ...tokens.map(([apelido, t]) => `export ${tokenVariable(apelido)}=${shellQuote(t)}`)];
+}
+
+export async function runToken(ctx: Contexto, out: (t: string) => void = console.log, err: (t: string) => void = console.error): Promise<number> {
+  const cenario = ctx.cenario();
+  const anon = ctx.anon();
+  const tokens: Array<[string, string]> = [];
+  for (const c of Object.values(cenario.contas)) {
+    try {
+      tokens.push([c.apelido, (await loginSession(ctx.projeto.apiUrl, anon, c.email, cenario.senha)).access_token]);
+    } catch (e) {
+      throw new Error(`${(e as Error).message}. As contas do cenário existem? Rode "cenario conferir" (ou "cenario criar").`);
+    }
+  }
+  for (const line of tokenLines(anon, tokens)) out(line);
+  err('(vale por uma hora; carregue no shell com: eval "$(node <pasta do Ronda>/src/cli.ts token --projeto <pasta>)")');
+  return 0;
+}
