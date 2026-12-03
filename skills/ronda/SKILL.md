@@ -1,6 +1,6 @@
 ---
 name: ronda
-description: O Ronda inspeciona a segurança de um projeto Supabase. Sem preparação (o modo rápido), lê o código e, com o sim da pessoa, faz leituras sem login no próprio projeto hospedado; com Docker (o modo completo), prova cada furo no ambiente local, propõe o conserto no código do projeto e prova de novo que fechou; com o laboratório do ar, prova também o que está publicado, sem tocar na produção. Use quando pedirem "/ronda", "o meu projeto está seguro?", "/ronda rapido", "/ronda completo", "/ronda iniciar", "/ronda lab", "configura o laboratório", "confere o que está no ar", "o furo ainda está no ar?", "reteste contra o ar", "inicia o Ronda neste projeto", "monta o perfil do Ronda", "/ronda inspecionar", "inspeciona a segurança", "inspeciona a área X", "inspeciona o projeto inteiro", "o Ronda acha furo nisto?", "/ronda consertar", "conserta os achados", "aplica o conserto", "Ronda: rode a rodada automática", "rodada automática", "liga a agenda do Ronda", "nível 4", "roda sozinho", "pendências do Ronda", "responde a pendência P-NNN", "versão do Ronda", "o que o Ronda faz".
+description: O Ronda inspeciona a segurança de um projeto Supabase. Sem preparação (o modo rápido), lê o código e, com o sim da pessoa, faz leituras sem login no próprio projeto hospedado; com Docker (o modo completo), prova cada furo no ambiente local, propõe o conserto no código do projeto e prova de novo que fechou; com o laboratório do ar, prova também o que está publicado, sem tocar na produção. Use quando pedirem "/ronda", "o meu projeto está seguro?", "/ronda rapido", "/ronda completo", "/ronda iniciar", "/ronda lab", "configura o laboratório", "confere o que está no ar", "o furo ainda está no ar?", "reteste contra o ar", "inicia o Ronda neste projeto", "monta o perfil do Ronda", "/ronda inspecionar", "inspeciona a segurança", "inspeciona a área X", "inspeciona o projeto inteiro", "o Ronda acha furo nisto?", "/ronda consertar", "conserta os achados", "aplica o conserto", "gera o brief do conserto", "brief do F-NNN", "vou consertar em outra sessão", "/ronda fechar F-NNN", "consertaram o F-NNN", "a PR do conserto entrou", "Ronda: rode a rodada automática", "rodada automática", "liga a agenda do Ronda", "nível 4", "roda sozinho", "pendências do Ronda", "responde a pendência P-NNN", "versão do Ronda", "o que o Ronda faz".
 allowed-tools:
   - Bash(node --version)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" *)
@@ -42,6 +42,10 @@ pessoa, numa linha, o que aprovar e por quê (ex.: "é o Ronda lendo as migratio
 
 **Pedido de conserto ("conserta os achados", "aplica o conserto do F-NNN"):** siga
 `${CLAUDE_PLUGIN_ROOT}/skills/ronda/CONSERTAR.md` do começo ao fim, sem pular passo. Nenhum nível mescla.
+
+**O conserto em outra sessão** ("gera o brief", "vou consertar num card") **e a volta** ("/ronda fechar F-NNN",
+"consertaram o F-002", "a PR do conserto entrou"): a seção 7 do `CONSERTAR.md`. O brief é o texto que qualquer
+sessão do Claude Code executa sozinha; na volta, o `reteste` refaz a prova e o `fechar --reteste` fecha.
 
 **Pedido sobre o que está no ar ("confere o que está no ar", "sobe o laboratório", "o furo ainda está no
 ar?", "configura o laboratório"):** siga `${CLAUDE_PLUGIN_ROOT}/skills/ronda/LABORATORIO.md` do começo ao fim,
@@ -118,8 +122,11 @@ fora do git do projeto.
 - Inspeção: o roteiro está em `INSPECIONAR.md`. Usa `mapa [--area <área>]` (o que cada área expõe, por risco,
   com os sinais e as classes do catálogo que valem olhar; sem `--area`, todas, o que nenhuma área cobre e as
   classes do projeto inteiro), `varredura --area <área> | --sem-area | --sem-login` (a listagem em massa, só
-  por GET: saem candidatos, que o `req` prova) e `exclusivo pegar|soltar|ver` (uma inspeção por projeto de
-  cada vez: o cenário é um só).
+  por GET: saem candidatos, que o `req` prova), `pista abrir|lista|fechar` (o cenário montado de novo para
+  cada inspeção que corre ao mesmo tempo, com empresas, contas e canários próprios; `--pista N` em `req`,
+  `varredura`, `token`, `cenario`, `exclusivo` e `fechar`) e `exclusivo pegar|soltar|ver [--pista N]` (a janela
+  do que é do projeto inteiro: enquanto uma pista está com ela, as outras esperam). O projeto inteiro roda as
+  áreas ao mesmo tempo, um subagente por pista.
 - Conserto: o roteiro está em `CONSERTAR.md`. Usa `conserto refazer [F-NNN ...]` (refaz o controle, o ataque e
   o desfazer de cada achado e toda prova `protegido` que existia, e escreve o rascunho da prova para você
   julgar) e `conserto provar` (confere a prova julgada e o código do conserto e marca como `corrigido` o que
@@ -131,11 +138,21 @@ fora do git do projeto.
   o rascunho da rodada do ar). Com `--lab`, `mapa`, `descobrir`, `varredura`, `req`, `canal`, `cenario`, `token`,
   `exclusivo`, `achado` e `fechar` falam com o laboratório; o `fechar --lab` grava o "no ar" de cada achado
   (vazou ou recusado, com o commit) sem mudar o estado do código.
-- Situação: `situacao [--abrir]` grava e abre `.ronda/dados/situacao.html`, a página para quem não é especialista (a caixa de pendências no topo, estou seguro?, placar por área, achados abertos com o conserto, fechados, evidências); o conserto de cada achado é o que vem depois de "Conserto:" na nota do `achado novo`.
+- Brief de conserto: `conserto brief [F-NNN ...] [--causa]` grava em `.ronda/dados/briefs/` (`F-NNN.md`, ou
+  `causa-<nome>.md` com `--causa`) e imprime o texto para colar numa sessão que não conhece o Ronda: o furo, onde
+  está, a prova, quem precisa continuar conseguindo, o conserto do catálogo, as regras da casa e o comando que
+  confere. O brief de cada achado aberto: `.ronda/dados/briefs/_indice.json` diz o arquivo, e o painel mostra.
+- Reteste: `reteste [F-NNN ...]` refaz a prova dos achados (e as provas protegido de hoje) depois de um conserto
+  feito fora e escreve o rascunho `_reteste.json` para você julgar; `fechar --area <área> --reteste` fecha. O
+  achado aberto só fecha quando o código testado está na `base` do perfil.
+- Situação: `situacao [--abrir]` grava e abre `.ronda/dados/situacao.html`, a página para quem não é especialista (a caixa de pendências no topo, estou seguro?, placar por área, achados abertos com o conserto e o link do brief, fechados, evidências); o conserto de cada achado é o que vem depois de "Conserto:" na nota do `achado novo`.
 - Rodada automática: o roteiro está em `AUTOMATICO.md`. Usa `agenda gatilho` (só abre a rodada se algo mudou:
   o commit, as migrations, o config.toml, um conserto que entrou na base, uma resposta na caixa; diz as áreas
   para olhar; sem mudança sai 9 em segundos), `agenda fim --resumo` (guarda o que a rodada viu) e `agenda ver`
   (a agenda do perfil e como registrá-la: tarefa do app Claude, `/loop` ou o agendador do sistema).
+- Pistas: o cenário nasce no `iniciar` com o marcador `{{pista}}` nos ids, nos e-mails e nos canários; o
+  motor o troca pelo número da pista. Perfil sem o marcador segue com uma pista só (a inspeção pega o exclusivo
+  inteira, como antes).
 - Catálogo: `catalogo lista` (as duas camadas, os aprendizados, as propostas e os tipos de furo fora do
   catálogo), `catalogo ver <classe>` (a página e o que o projeto aprendeu dela), `catalogo aprender` (uma linha
   datada no anexo da classe) e `catalogo propor` (a classe nova, com prova, vai para a caixa; a resposta

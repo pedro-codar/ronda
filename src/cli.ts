@@ -11,22 +11,26 @@ import { runAprovarLote, runAprovarVer } from './comandos/aprovar.ts';
 import { runAgendaFim, runAgendaGatilho, runAgendaVer } from './comandos/agenda.ts';
 import { runCanal } from './comandos/canal.ts';
 import { runCenarioApagar, runCenarioConferir, runCenarioCriar } from './comandos/cenario.ts';
+import { runConsertoBrief } from './comandos/brief.ts';
 import { runConsertoProvar, runConsertoRefazer } from './comandos/conserto.ts';
+import { runReteste } from './comandos/reteste.ts';
 import { runDescobrir } from './comandos/descobrir.ts';
 import { runPendenciaLista, runPendenciaNova, runPendenciaResolver } from './comandos/pendencia.ts';
 import { runPerfilConferir, runPerfilVer } from './comandos/perfil.ts';
 import { runFechar } from './comandos/fechar.ts';
 import { runMapa } from './comandos/mapa.ts';
 import { runVarredura } from './comandos/varredura.ts';
-import { descreverExclusivo, exclusivoAtual, ExclusivoOcupado, pegarExclusivo, soltarExclusivo } from './exclusivo.ts';
+import { descreverExclusivo, esperarExclusivo, exclusivoAtual, ExclusivoOcupado, pegarExclusivo, soltarExclusivo } from './exclusivo.ts';
 import { runSituacao } from './comandos/situacao.ts';
 import { abrirRaiz, objetosDoReteste, runAmbiente, runRapidoAprovar, runRapidoLer, runRapidoPlano, runRapidoProvar, runRapidoPublico } from './comandos/rapido.ts';
 import { parseBody, parseCampo, runReq, undoGitBashPath } from './comandos/req.ts';
 import { runToken } from './comandos/token.ts';
+import { runPistaAbrir, runPistaEsperar, runPistaFechar, runPistaLista } from './comandos/pista.ts';
+import { conferirReserva, MAX_PISTA, parsePista, PistaNaoReservada } from './pista.ts';
 import { runLabParar, runLabReteste, runLabSituacao, runLabSubir } from './comandos/laboratorio.ts';
 import { UsageError } from './comandos/uso.ts';
 import { abrirContexto, type Contexto } from './contexto.ts';
-import { isMergedInto } from './git.ts';
+import { codigoNaBase, isMergedInto } from './git.ts';
 import { carregarPerfil, temPerfil } from './perfil-projeto.ts';
 import { NotLocalError, RefusedError } from './guard.ts';
 import { PendenciaError } from './pendencias.ts';
@@ -102,9 +106,16 @@ Comandos:
              a listagem em massa, só por GET: a leitura cruzada (a dona da empresa A como controle;
              sem login, a empresa B e o papel externo da A como atacantes) ou o anon no projeto
              inteiro. Saem CANDIDATOS, que o Claude prova pelo req
-  exclusivo pegar --para <o quê> [--minutos N] | soltar | ver
-             uma inspeção por projeto de cada vez (o cenário é um só): pegar recusa se outra
-             inspeção está com ele; vence sozinho em 60 minutos, pegar de novo renova
+  pista abrir --para <o quê> [--area <área>[,<área>]] [--pista N] | lista | esperar [--max-min N] | fechar <N>
+             as pistas: o cenário do perfil montado de novo (de 2 a 9) para uma inspeção que corre ao
+             mesmo tempo que outras, com empresas, contas e canários próprios (o marcador {{pista}} do
+             cenário). "abrir" reserva a menor livre com as áreas dela, monta e confere; "fechar" apaga
+             só o que é dela; "lista" diz quem está em cada uma e quantas a máquina aguenta; "esperar"
+             segura até cada pista aberta ter o relatório dela (até 9 min por chamada)
+  exclusivo pegar --para <o quê> [--minutos N] [--pista N] | soltar [--pista N] | ver
+             a janela do que é do projeto inteiro (a configuração do Auth, a escrita que muda o estado
+             de todos, o lote): enquanto uma pista está com ela, os comandos das outras esperam (até
+             90 s, depois saem 7). O req --repetir a pega sozinho. Vence em 60 minutos
   req --area <área> --como <conta|sem-login|nova> <MÉTODO> <caminho>
       [--body <json>] [--body-arquivo <arquivo>] [--arquivo <arquivo>] [--header "Nome: valor"]...
       [--campo nome=valor | --campo nome=@arquivo]... [--autorizacao <nome>]
@@ -129,13 +140,24 @@ Comandos:
   achado muda F-NNN --nota <texto> [--estado aberto|aceito] [--motivo <texto>] [--perigo ...] [--alvo ...] [--atacante ...]
   achado ver [F-NNN]
              o registro dos achados, com trava entre processos
-  fechar --area <área> [--dia AAAA-MM-DD]
-             confere a forma da rodada (_rodada.json e relatório), grava o registro e faz o reteste
+  fechar --area <área> [--dia AAAA-MM-DD] [--reteste]
+             confere a forma da rodada (_rodada.json e relatório), grava o registro e faz o reteste; com
+             --reteste, a rodada é o rascunho do "reteste" (_reteste.json). O achado aberto só fecha se o
+             código testado já está na base do conserto
+  reteste [F-NNN ...] [--sem-regressao]
+             depois de um conserto feito fora do Ronda (um card, outra sessão, uma PR): refaz o controle, o
+             ataque e o desfazer de cada achado (sem F-NNN, os abertos) e as provas protegido de hoje, e
+             escreve o rascunho .ronda/dados/evidencias/<área>/<dia>/_reteste.json para o Claude julgar
   conserto refazer [F-NNN ...]
              depois do conserto aplicado no Supabase local e commitado: refaz o controle, o ataque e o
              desfazer de cada achado (sem F-NNN, todos os abertos) e toda prova protegido que existia,
              e escreve o rascunho da prova (.ronda/dados/consertos/<dia>/_conserto.json) para o
              Claude julgar
+  conserto brief [F-NNN ...] [--causa]
+             o brief de conserto: um texto para colar numa sessão do Claude Code que não conhece o Ronda,
+             com o furo, onde está, a prova, quem precisa continuar conseguindo, o conserto do catálogo, as
+             regras da casa e o comando que confere no fim. Sem F-NNN, os abertos; --causa junta os da
+             mesma causa. Grava em .ronda/dados/briefs/ e imprime
   conserto provar [--dia AAAA-MM-DD]
              confere a prova julgada e o código do conserto (migration nova, commitada, aplicada, numa
              branch que não é a base) e marca como corrigido o que fechou, com o antes e o depois
@@ -174,15 +196,19 @@ Comandos:
              refaz contra o ar a prova de cada achado e escreve o rascunho da rodada do ar para o
              Claude julgar; "fechar --lab" grava o "no ar" de cada achado
 
-  --lab      em descobrir, mapa, varredura, req, canal, cenario, token, exclusivo, achado e fechar: fala com o
-             laboratório do ar em vez do Supabase de desenvolvimento
+  --lab      em descobrir, mapa, varredura, req, canal, cenario, token, exclusivo, pista, achado e fechar:
+             fala com o laboratório do ar em vez do Supabase de desenvolvimento
+  --pista N  em req, canal, varredura, token, cenario, exclusivo e fechar: usa as contas, as marcas e os
+             canários da pista N (aberta com "pista abrir"); sem ela, a 1, o cenário de sempre
   versao     mostra a versão instalada
   ajuda      esta mensagem
 
 O perfil nasce com o "iniciar" da skill do Ronda (descobrir, perguntas, cenário, conferir).
 A inspeção completa segue o roteiro da skill (skills/ronda/INSPECIONAR.md): mapa, varredura, req, achado, fechar e o
-que a rodada ensinou ao catálogo do projeto (catalogo aprender, catalogo propor).
-O conserto segue skills/ronda/CONSERTAR.md: conserto refazer, o julgamento, conserto provar.
+que a rodada ensinou ao catálogo do projeto (catalogo aprender, catalogo propor); o projeto inteiro abre uma pista
+por área e inspeciona as áreas ao mesmo tempo, uma por subagente.
+O conserto segue skills/ronda/CONSERTAR.md: conserto refazer, o julgamento, conserto provar; ou, quando outra
+sessão conserta: conserto brief, e na volta reteste, o julgamento, fechar --reteste.
 O laboratório do ar segue skills/ronda/LABORATORIO.md: lab subir, inspeção com --lab, fechar --lab, lab parar.
 A rodada automática (nível 4) segue skills/ronda/AUTOMATICO.md: agenda gatilho, o que mudou, agenda fim.`;
 
@@ -191,7 +217,7 @@ function catalogoDe(ctx: Contexto): Catalogo {
   return lerCatalogo(join(RONDA_DIR, 'catalogo'), (ctx.lab?.dev ?? ctx.projeto).rondaDir);
 }
 
-const PROJETO = { projeto: { type: 'string' }, lab: { type: 'boolean' } } as const;
+const PROJETO = { projeto: { type: 'string' }, lab: { type: 'boolean' }, pista: { type: 'string' } } as const;
 
 function opcoes<T extends NonNullable<ParseArgsConfig['options']>>(args: string[], options: T) {
   try {
@@ -206,9 +232,27 @@ function exige(valor: string | undefined, nome: string): string {
   return valor;
 }
 
-/** O contexto do comando: o desenvolvimento, ou o laboratório do ar com --lab. */
-function contexto(values: { projeto?: string; lab?: boolean }): Contexto {
-  return abrirContexto(values.projeto, undefined, { lab: values.lab === true });
+/** O número do --pista (sem ele, a 1). */
+function pistaDe(values: { pista?: string }): number {
+  if (values.pista === undefined) return 1;
+  const n = parsePista(values.pista);
+  if (n === undefined) throw new UsageError(`--pista "${values.pista}": a pista vai de 1 a ${MAX_PISTA}.`);
+  return n;
+}
+
+/**
+ * O contexto do comando: o desenvolvimento, ou o laboratório do ar com --lab; na pista do --pista. A pista de 2
+ * a 9 tem de estar aberta (pista abrir) e, com a área do comando, ser daquela área: recusa antes de mandar nada.
+ */
+function contexto(values: { projeto?: string; lab?: boolean; pista?: string }, area?: string): Contexto {
+  const ctx = abrirContexto(values.projeto, undefined, { lab: values.lab === true, pista: pistaDe(values) });
+  conferirReserva(ctx.projeto.dadosDir, ctx.pista, area);
+  return ctx;
+}
+
+/** O comando é da pista 1 só (o cenário de sempre): --pista é recusado em vez de ignorado. */
+function semPista(values: { pista?: string }, comando: string, porque: string): void {
+  if (values.pista !== undefined && pistaDe(values) !== 1) throw new UsageError(`${comando} não tem --pista: ${porque}`);
 }
 
 /** O comando não fala com o laboratório: --lab é recusado em vez de ignorado. */
@@ -247,6 +291,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
     case 'cenario': {
       const { values, positionals } = opcoes(resto, {});
       const ctx = contexto(values);
+      await esperarExclusivo(ctx.projeto.dadosDir, ctx.pista);
       if (positionals[0] === 'criar') return runCenarioCriar(ctx, escrever);
       if (positionals[0] === 'conferir') return runCenarioConferir(ctx, escrever);
       if (positionals[0] === 'apagar') return runCenarioApagar(ctx, escrever);
@@ -275,7 +320,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
         values['body-arquivo'] !== undefined
           ? parseBody(readFileSync(values['body-arquivo'], 'utf8'), values['body-arquivo'])
           : parseBody(values.body);
-      const ctx = contexto(values);
+      const ctx = contexto(values, exige(values.area, 'area'));
       return runReq(
         ctx,
         {
@@ -338,7 +383,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
       const presenca = values.presenca !== undefined ? parseBody(values.presenca, '--presenca') : undefined;
       const segundos = values.segundos === undefined ? undefined : Number(values.segundos);
       return runCanal(
-        contexto(values),
+        contexto(values, values.area),
         {
           area: exige(values.area, 'area'),
           como: values.como ?? [],
@@ -413,12 +458,14 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
       throw new UsageError('use: achado novo | achado muda F-NNN | achado ver [F-NNN].');
     }
     case 'fechar': {
-      const { values } = opcoes(resto, { area: { type: 'string' }, dia: { type: 'string' } });
-      const ctx = contexto(values);
+      const { values } = opcoes(resto, { area: { type: 'string' }, dia: { type: 'string' }, reteste: { type: 'boolean' } });
+      const ctx = contexto(values, exige(values.area, 'area'));
       const cenario = ctx.cenario();
-      // O reteste só fecha o corrigido cujo conserto já entrou na base do perfil. Contra o ar, o reteste vai para
-      // o "no ar" do achado e o estado do código não muda.
-      const base = !ctx.lab && temPerfil(ctx.projeto) ? carregarPerfil(ctx.projeto).conserto.base : undefined;
+      // O reteste só fecha o corrigido cujo conserto já entrou na base do perfil, e o aberto quando o código
+      // testado é o da base. Contra o ar, o reteste vai para o "no ar" do achado e o estado do código não muda.
+      const conserto = !ctx.lab && temPerfil(ctx.projeto) ? carregarPerfil(ctx.projeto).conserto : undefined;
+      const base = conserto?.base;
+      const naBase = conserto ? codigoNaBase(ctx.projeto.raiz, conserto.base, [conserto.migrations, 'supabase/functions']) : undefined;
       const catalogo = catalogoDe(ctx);
       const saida = runFechar(
         {
@@ -435,7 +482,10 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
           reportsDir: ctx.dirs.relatorios,
           files: stateFiles(ctx),
           ...(ctx.lab ? { live: { commit: ctx.lab.estado.curto } } : { repo: ctx.projeto.raiz }),
+          ...(ctx.pista !== 1 ? { pista: ctx.pista } : {}),
           ...(base ? { merged: (commit: string) => isMergedInto(ctx.projeto.raiz, commit, base) !== false } : {}),
+          ...(naBase !== undefined ? { headInBase: naBase } : {}),
+          ...(values.reteste ? { retest: true } : {}),
         },
         escrever,
         escrever,
@@ -494,19 +544,32 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
       throw new UsageError('use: catalogo lista [--json] | catalogo ver <classe> | catalogo propor --id ... --arquivo ... --achado F-NNN --por-que ... | catalogo aprender --classe ... --area ... --caso ... --onde ... --muda ...');
     }
     case 'conserto': {
-      const { values, positionals } = opcoes(resto, { dia: { type: 'string' } });
+      const { values, positionals } = opcoes(resto, { dia: { type: 'string' }, causa: { type: 'boolean' } });
       const [sub, ...ids] = positionals;
+      if (values.causa && sub !== 'brief') throw new UsageError('--causa é do conserto brief.');
       semLab(values, 'conserto', 'o conserto se aplica e se prova no Supabase de desenvolvimento; o ar se confere com "lab reteste" e "fechar --lab".');
+      semPista(values, 'conserto', 'o conserto muda o banco de todas as pistas e se prova na pista 1, o cenário de sempre (a prova de outra pista é refeita com os valores da 1).');
       const ctx = abrirContexto(values.projeto);
       if (sub === 'refazer') {
         if (values.dia !== undefined) throw new UsageError('o refazer é sempre de hoje; --dia é do provar.');
         return runConsertoRefazer(ctx, ids, {}, escrever);
       }
+      if (sub === 'brief') {
+        if (values.dia !== undefined) throw new UsageError('o brief é de hoje; --dia é do provar.');
+        return runConsertoBrief(ctx, ids, { causa: values.causa === true, catalogo: join(RONDA_DIR, 'catalogo'), cli: join(RONDA_DIR, 'src', 'cli.ts') }, escrever);
+      }
       if (sub === 'provar') {
         if (ids.length) throw new UsageError('use: conserto provar [--dia AAAA-MM-DD] (os achados estão no rascunho).');
         return runConsertoProvar(ctx, { ...(values.dia ? { dia: values.dia } : {}) }, {}, escrever, escrever);
       }
-      throw new UsageError('use: conserto refazer [F-NNN ...] | conserto provar [--dia AAAA-MM-DD].');
+      throw new UsageError('use: conserto refazer [F-NNN ...] | conserto provar [--dia AAAA-MM-DD] | conserto brief [F-NNN ...] [--causa].');
+    }
+    case 'reteste': {
+      const { values, positionals } = opcoes(resto, { 'sem-regressao': { type: 'boolean' } });
+      semLab(values, 'reteste', 'contra o ar, o reteste é o "lab reteste".');
+      semPista(values, 'reteste', 'o conserto muda o banco de todas as pistas e o reteste refaz na pista 1, o cenário de sempre (a prova de outra pista é refeita com os valores da 1).');
+      const ctx = abrirContexto(values.projeto);
+      return runReteste(ctx, positionals, { classIds: idsDoCatalogo(catalogoDe(ctx)), semRegressao: values['sem-regressao'] === true }, escrever);
     }
     case 'mapa': {
       const { values } = opcoes(resto, { area: { type: 'string' }, json: { type: 'boolean' } });
@@ -514,8 +577,10 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
     }
     case 'varredura': {
       const { values } = opcoes(resto, { area: { type: 'string' }, 'sem-area': { type: 'boolean' }, 'sem-login': { type: 'boolean' }, como: { type: 'string', multiple: true } });
+      const ctx = contexto(values, values.area);
+      await esperarExclusivo(ctx.projeto.dadosDir, ctx.pista);
       return runVarredura(
-        contexto(values),
+        ctx,
         versao(),
         { ...(values.area !== undefined ? { area: values.area } : {}), semArea: values['sem-area'] === true, semLogin: values['sem-login'] === true, ...(values.como ? { como: values.como } : {}) },
         escrever,
@@ -527,13 +592,13 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
       if (positionals[0] === 'pegar') {
         const minutos = values.minutos === undefined ? undefined : Number(values.minutos);
         if (minutos !== undefined && (!Number.isInteger(minutos) || minutos < 1 || minutos > 480)) throw new UsageError('--minutos vai de 1 a 480.');
-        const ex = pegarExclusivo(ctx.projeto.dadosDir, ctx.dirs.travas, exige(values.para, 'para'), minutos === undefined ? {} : { minutos });
-        escrever(`Exclusivo pegado: ${descreverExclusivo(ex)}. No fim: exclusivo soltar.`);
+        const ex = pegarExclusivo(ctx.projeto.dadosDir, ctx.dirs.travas, exige(values.para, 'para'), { pista: ctx.pista, ...(minutos === undefined ? {} : { minutos }) });
+        escrever(`Exclusivo pegado: ${descreverExclusivo(ex)}. Os comandos das outras pistas esperam até ele soltar. No fim: exclusivo soltar${ctx.pista === 1 ? '' : ` --pista ${ctx.pista}`}.`);
         return SAIDA.ok;
       }
       if (positionals[0] === 'soltar') {
-        const ex = soltarExclusivo(ctx.projeto.dadosDir, ctx.dirs.travas);
-        escrever(ex ? `Exclusivo solto (estava com "${ex.para}").` : 'Ninguém estava com o exclusivo.');
+        const ex = soltarExclusivo(ctx.projeto.dadosDir, ctx.dirs.travas, values.pista !== undefined ? { pista: ctx.pista } : {});
+        escrever(ex ? `Exclusivo solto (estava com "${ex.para}").` : values.pista !== undefined ? `A pista ${ctx.pista} não estava com o exclusivo.` : 'Ninguém estava com o exclusivo.');
         return SAIDA.ok;
       }
       if (positionals[0] === 'ver') {
@@ -631,9 +696,33 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
       if (sub === 'resolver' && id) return runPendenciaResolver(ctx, id, exige(values.nota, 'nota'), escrever);
       throw new UsageError('use: pendencia nova --titulo <pergunta> [...] | pendencia lista [--todas] | pendencia responder P-NNN --resposta <texto> | pendencia resolver P-NNN --nota <texto>.');
     }
+    case 'pista': {
+      const { values, positionals } = opcoes(resto, { para: { type: 'string' }, area: { type: 'string', multiple: true }, 'max-min': { type: 'string' } });
+      const [sub, numero] = positionals;
+      const areas = (values.area ?? []).flatMap((a) => a.split(',')).map((a) => a.trim()).filter(Boolean);
+      if (sub === 'abrir') {
+        if (numero !== undefined) throw new UsageError('use: pista abrir --para "<o quê>" [--area <área>[,<área>]] [--pista N].');
+        const n = values.pista === undefined ? undefined : pistaDe(values);
+        return runPistaAbrir(values.projeto, { para: exige(values.para, 'para'), areas, ...(n !== undefined ? { pista: n } : {}), ...(values.lab ? { lab: true } : {}) }, escrever);
+      }
+      if (sub === 'fechar') {
+        const n = parsePista(numero ?? values.pista);
+        if (n === undefined) throw new UsageError(`use: pista fechar <2 a ${MAX_PISTA}>.`);
+        return runPistaFechar(values.projeto, n, { ...(values.lab ? { lab: true } : {}) }, escrever);
+      }
+      if (sub === 'esperar') {
+        const max = values['max-min'] === undefined ? undefined : Number(values['max-min']);
+        if (max !== undefined && !(max > 0 && max <= 60)) throw new UsageError('--max-min vai de 1 a 60 (minutos).');
+        return runPistaEsperar(abrirContexto(values.projeto, undefined, { lab: values.lab === true }), max !== undefined ? { maxMs: max * 60_000 } : {}, escrever);
+      }
+      if (sub === 'lista' || sub === 'ver') return runPistaLista(abrirContexto(values.projeto, undefined, { lab: values.lab === true }), escrever);
+      throw new UsageError('use: pista abrir --para "<o quê>" [--area <área>] | pista lista | pista esperar [--max-min N] | pista fechar <N>.');
+    }
     case 'token': {
       const { values } = opcoes(resto, {});
-      return runToken(contexto(values), escrever);
+      const ctx = contexto(values);
+      await esperarExclusivo(ctx.projeto.dadosDir, ctx.pista);
+      return runToken(ctx, escrever);
     }
     case 'lab': {
       const { values, positionals } = opcoes(resto, { commit: { type: 'string' } });
@@ -667,7 +756,7 @@ export async function rodar(args: string[], escrever: (texto: string) => void = 
       escrever(`Erro: ${msg}`);
       return SAIDA.uso;
     }
-    if (err instanceof NotLocalError || err instanceof RefusedError) {
+    if (err instanceof NotLocalError || err instanceof RefusedError || err instanceof PistaNaoReservada) {
       escrever(`Recusado: ${msg}`);
       return SAIDA.recusado;
     }

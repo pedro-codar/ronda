@@ -21,6 +21,7 @@ import {
 import { checkArea, localDate, readEvidence } from '../evidencia.ts';
 import { withLock } from '../lock.ts';
 import { checkRound, ROUND_FILE, VERDICTS, type Round } from '../rodada.ts';
+import { RETEST_FILE } from './reteste.ts';
 import { UsageError } from './uso.ts';
 
 export interface CloseInput {
@@ -38,6 +39,15 @@ export interface CloseInput {
   merged?: (commit: string) => boolean;
   /** A rodada foi contra o laboratório do ar, neste commit (fechar --lab): o reteste vai para o "no ar". */
   live?: { commit: string };
+  /** O rascunho do `reteste` (_reteste.json) em vez do _rodada.json da inspeção. */
+  retest?: boolean;
+  /**
+   * O código testado está na base do conserto (o HEAD entrou nela e nada do supabase/ ficou sem commit)? false: o
+   * achado aberto que o reteste recusa não fecha (o conserto ainda não entrou). undefined: não dá para saber.
+   */
+  headInBase?: boolean;
+  /** A pista em que a rodada correu (vai para o registro). */
+  pista?: number;
   /** O catálogo do projeto: as classes (com quando foram aprovadas) e o que cada rodada (dia e área) ensinou. */
   projectCatalog?: {
     classes: ReadonlyArray<{ id: string; approved?: string }>;
@@ -67,12 +77,22 @@ export function closeRound(input: CloseInput): CloseResult {
     throw new UsageError((err as Error).message);
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.day)) throw new UsageError(`--dia "${input.day}": use AAAA-MM-DD.`);
-  const rodada = `${input.live ? 'laboratorio/' : ''}${input.area}/${input.day}/${ROUND_FILE}`;
-  const file = join(input.evidenceRoot, input.area, input.day, ROUND_FILE);
+  const nome = input.retest ? RETEST_FILE : ROUND_FILE;
+  const rodada = `${input.live ? 'laboratorio/' : ''}${input.area}/${input.day}/${nome}`;
+  const file = join(input.evidenceRoot, input.area, input.day, nome);
   if (!existsSync(file)) {
-    return { ok: false, problems: [`não achei a rodada: ${file.replace(/\\/g, '/')}. Escreva o ${ROUND_FILE} na pasta das evidências do dia (ou passe --dia).`] };
+    const onde = file.replace(/\\/g, '/');
+    return {
+      ok: false,
+      problems: [
+        input.retest
+          ? `não achei o rascunho do reteste: ${onde}. Rode antes "reteste [F-NNN ...]" (ou passe --dia).`
+          : `não achei a rodada: ${onde}. Escreva o ${ROUND_FILE} na pasta das evidências do dia (ou passe --dia).`,
+      ],
+    };
   }
-  const learned = input.projectCatalog?.learned(input.day, input.area) ?? [];
+  // O que a inspeção do dia ensinou ao catálogo é cobrado no relatório da inspeção, não no do reteste.
+  const learned = input.retest ? [] : (input.projectCatalog?.learned(input.day, input.area) ?? []);
   const checked = checkRound(readFileSync(file, 'utf8'), {
     classIds: input.classIds,
     ...(input.projectCatalog ? { projectClasses: input.projectCatalog.classes, learned } : {}),
@@ -121,6 +141,8 @@ export function closeRound(input: CloseInput): CloseResult {
     ...(input.date ? { date: input.date } : {}),
     ...(input.merged ? { merged: input.merged } : {}),
     ...(input.live ? { live: input.live } : {}),
+    ...(input.headInBase !== undefined ? { headInBase: input.headInBase } : {}),
+    ...(input.pista ? { pista: input.pista } : {}),
   });
   return { ok: true, round, record };
 }
@@ -135,6 +157,7 @@ export function recordLines(r: RecordedInspection): string[] {
   if (r.inspection.reopened.length) lines.push(`  ATENÇÃO, REABRIU: ${r.inspection.reopened.join(', ')} (voltou a vazar).`);
   if (r.inspection.liveLeaking?.length) lines.push(`  NO AR: ${r.inspection.liveLeaking.join(', ')} vazou no commit que está no ar.`);
   if (r.inspection.liveRefused?.length) lines.push(`  Fora do ar: ${r.inspection.liveRefused.join(', ')} (o commit que está no ar recusa).`);
+  if (r.waitingOpen?.length) lines.push(`  Recusado agora, mas o código testado ainda não está na base (o HEAD fora dela, ou o conserto sem commit em supabase/): ${r.waitingOpen.join(', ')} seguem abertos; fecham no reteste depois que o conserto entrar na base.`);
   if (r.waiting?.length) lines.push(`  Recusado de novo, mas o conserto ainda não entrou na base: ${r.waiting.join(', ')} seguem corrigidos até a branch ser mesclada.`);
   const doProjeto = (r.inspection.results ?? []).filter((x) => x.layer === 'projeto');
   if (doProjeto.length) lines.push(`  Classes do catálogo do projeto nesta rodada: ${[...new Set(doProjeto.map((x) => x.class))].join(', ')}.`);

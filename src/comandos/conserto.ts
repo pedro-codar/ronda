@@ -29,6 +29,8 @@ import {
   type RegressionEntry,
 } from '../conserto.ts';
 import type { Contexto } from '../contexto.ts';
+import { passosDeAntes } from '../brief.ts';
+import { pedidoNaPista } from '../pista.ts';
 import { withReadOnly } from '../db.ts';
 import { localDate, readEvidence, type Evidence } from '../evidencia.ts';
 import { changedSince, currentBranch, headCommit, isRepo, refExists, uncommitted } from '../git.ts';
@@ -115,13 +117,15 @@ export async function runConsertoRefazer(ctx: Ctx, ids: readonly string[], deps:
       return { before };
     }
     try {
+      // A prova de outra pista é refeita aqui, na pista 1: os ids, os e-mails e os canários dela viram os da 1.
+      const pedido = pedidoNaPista(ctx.projeto, before.pista, (ctx as Partial<Contexto>).pista ?? 1, before.request);
       const { id: newId, ev } = await send({
         area,
         como: before.como,
         method: before.request.method,
-        path: before.request.path,
-        ...(before.request.body !== undefined ? { body: before.request.body } : {}),
-        ...(before.request.headers ? { headers: headersOf(before) } : {}),
+        path: pedido.path,
+        ...(pedido.body !== undefined ? { body: pedido.body } : {}),
+        ...(pedido.headers ? { headers: headersOf({ ...before, request: pedido }) } : {}),
         ...(before.repeat ? { repetir: before.repeat.times, ...(before.repeat.parallel ? { paralelo: true } : {}) } : {}),
         rotulo,
       });
@@ -138,6 +142,13 @@ export async function runConsertoRefazer(ctx: Ctx, ids: readonly string[], deps:
   for (const f of chosen) {
     const orig = originalProof(f, inspections)!;
     const label = (papel: string) => `reteste ${f.id} ${papel}`;
+    // O ataque em cadeia (o atacante preparou o caminho antes): refeito sozinho, volta recusado mesmo sem conserto.
+    const passos = passosDeAntes(f, orig, (area, id) => readEvidence(area, id, ctx.dirs.evidencias));
+    if (passos.length) {
+      manual.push(
+        `${f.id}: o ataque dependia de passo(s) de antes do atacante (${passos.map((e) => `${e.id} ${e.request.method} ${e.request.path}`).join('; ')}); refaça-os pelo req, refaça o ataque e ponha o id novo em "after.attack" (e desfaça os passos depois): o ataque refeito sem eles não prova que fechou`,
+      );
+    }
     // Na escrita, o ataque primeiro, depois a leitura (o controle) e o desfazer de quem tem direito.
     const order: Array<['control' | 'attack' | 'undo', string]> =
       orig.proof === 'escrita' ? [['attack', 'ataque'], ['control', 'controle'], ['undo', 'desfazer']] : [['control', 'controle'], ['attack', 'ataque'], ['undo', 'desfazer']];

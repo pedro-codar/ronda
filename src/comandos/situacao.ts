@@ -1,9 +1,9 @@
 // `ronda situacao [--abrir]`: grava a página da situação em .ronda/dados/situacao.html (src/painel/) e diz, numa
 // linha, como está. Só lê o perfil e os dados; `--abrir` abre a página no navegador da máquina.
 import { spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Contexto } from '../contexto.ts';
+import { writeFileAtomic } from '../lock.ts';
 import { fichasDoCatalogo } from '../painel/catalogo.ts';
 import { lerSituacao } from '../painel/dados.ts';
 import { paginaDaSituacao, resposta } from '../painel/pagina.ts';
@@ -40,7 +40,8 @@ export interface OpcoesDaSituacao {
 export function runSituacao(ctx: { projeto: Pick<Contexto['projeto'], 'raiz' | 'rondaDir' | 'dadosDir'> }, opcoes: OpcoesDaSituacao, escrever: (t: string) => void = console.log): number {
   const situacao = lerSituacao(ctx.projeto, fichasDoCatalogo(opcoes.catalogo, opcoes.catalogoDoProjeto), opcoes.agora);
   const arquivo = join(ctx.projeto.dadosDir, PAGINA);
-  writeFileSync(arquivo, paginaDaSituacao(situacao, opcoes.versao), 'utf8');
+  // Atômico: várias pistas podem gravar a página ao mesmo tempo, e ninguém abre uma página pela metade.
+  writeFileAtomic(arquivo, paginaDaSituacao(situacao, opcoes.versao));
   const r = resposta(situacao);
   escrever(`${r.titulo} ${r.detalhe}`);
   escrever(`Página: ${arquivo}${opcoes.abrir ? ' (abrindo no navegador)' : ' (para abrir: situacao --abrir)'}`);

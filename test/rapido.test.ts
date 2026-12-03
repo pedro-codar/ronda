@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { loadFindingStates } from '../src/achados.ts';
+import { agrupar, textoDoBrief } from '../src/brief.ts';
 import { aplicarRodada, runRapidoAprovar, runRapidoLer, runRapidoPlano, runRapidoProvar, runRapidoPublico, objetosDoReteste } from '../src/comandos/rapido.ts';
 import { assertLocalUrl, assertPedidoDeFora, checarChavePublica, NotLocalError, projetoDeFora, RefusedError } from '../src/guard.ts';
 import { lerSituacao } from '../src/painel/dados.ts';
@@ -421,4 +422,25 @@ test('a Edge que conta e depois insere vira suspeita de corrida; a que só inser
   const ids = lerProjeto(raiz, { ronda: 'x' }).suspeitas.map((s) => s.id);
   assert.ok(ids.includes('corrida:edge:cota'));
   assert.ok(!ids.includes('corrida:edge:avisa'));
+});
+
+test('o brief de um achado provado de fora diz isso: sem cenário, a pessoa publica, o reteste é a mesma leitura', () => {
+  const f = {
+    id: 'F-001',
+    target: 'notas',
+    area: 'de-fora',
+    attacker: 'sem-login',
+    status: 'aberto' as const,
+    danger: 'critico' as const,
+    nivel: 'provado de fora' as const,
+    history: [{ date: '2026-12-03', status: 'aberto' as const, note: 'Provado de fora (leitura sem login do projeto hospedado). Qualquer pessoa na internet, leu 3 linhas. Evidência 2026-12-03/100500-002. Conserto: ligar o RLS.' }],
+  };
+  const [g] = agrupar([f], false);
+  const texto = textoDoBrief(g!, { raiz: '/p', cli: '/r/src/cli.ts', achados: [f], inspecoes: [], pendencias: [], paginas: new Map(), evidencia: () => undefined });
+  assert.match(texto, /Provado de fora: a leitura SEM LOGIN/);
+  assert.match(texto, /rapido\/evidencias\/2026-12-03\/100500-002\.json/);
+  assert.match(texto, /rapido reteste F-001/);
+  assert.match(texto, /Quem publica é a pessoa/);
+  assert.match(texto, /\$CHAVE_PUBLICA/);
+  assert.doesNotMatch(texto, /fechar --reteste|\$TOKEN_/);
 });

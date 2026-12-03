@@ -51,13 +51,16 @@ ronda agenda gatilho
 
 - **Saída 9**: nada mudou (ou o Supabase local está desligado, e o aviso já está na caixa). **Termine aqui**,
   com uma linha só, sem ler mais nada e sem outro comando. É isso que faz a rodada sem mudança custar segundos.
-- **Saída 7**: outra rodada ou inspeção está com o exclusivo. Termine com uma linha.
+- **Saída 7**: outra rodada automática em curso, alguém com o exclusivo, ou uma inspeção correndo em pistas.
+  Termine com uma linha.
 - **Saída 4**: falta o perfil, ou o perfil não está no nível 4. Termine com uma linha dizendo isso (sem perfil
   não há caixa onde deixar a pergunta).
 - **Saída 0**: há trabalho. Ele diz o que mudou, as **áreas para olhar** (com o porquê), os achados para o
-  reteste, as respostas na caixa e o estado da árvore. O exclusivo agora é seu, com
-  `--para "rodada automática"`: onde os outros roteiros dizem `exclusivo pegar`, use esse mesmo `--para` (renova)
-  e **não solte no meio**; quem solta é o `agenda fim`. Anote a branch em que o projeto está: é a da pessoa.
+  reteste, as respostas na caixa e o estado da árvore. A rodada está em curso (outra não começa até o
+  `agenda fim`), mas **não segura o exclusivo**: as áreas dela correm em pistas, ao mesmo tempo. Onde os roteiros
+  dizem `exclusivo pegar` (o que é do projeto inteiro, o conserto, a volta do banco), use
+  `--para "rodada automática"`; o `agenda fim` o solta se ficou. Anote a branch em que o projeto está: é a da
+  pessoa.
 
 ### B.1 A caixa: as respostas primeiro
 
@@ -100,9 +103,17 @@ As **abertas** continuam esperando: não as repita. A mesma pergunta guardada de
 Siga o `INSPECIONAR.md` (lido do começo ao fim na primeira rodada da sessão; o juiz e o `_COMO-USAR.md`
 também), mas só para as **áreas que o gatilho listou**, cada uma com a sua rodada e o seu `fechar`:
 
+- **as áreas ao mesmo tempo**, como na seção 2, passo 3, do `INSPECIONAR.md`: quantas pistas (`pista lista`: o
+  padrão do perfil e o teto da máquina), uma pista por área (`pista abrir --para "rodada automática: área <X>"
+  --area <X>`), um subagente por área, todos na mesma mensagem, com o brief de lá (acrescente: "é a rodada
+  automática; a dúvida vira pendência, nunca pergunta"), e logo depois `pista esperar` (de novo a cada "Ainda
+  correndo"), sem encerrar a mensagem: a rodada roda sem ninguém olhando, e a sua vez acabar derruba os
+  subagentes no meio. Girando as pistas até acabar as áreas. Uma área só, ou
+  cenário sem o marcador `{{pista}}`: você mesmo, na pista 1;
 - uma área do perfil: a seção 1 inteira (mapa, o que é certo, varredura, cada classe, fechar). O `fechar` faz o
   reteste dos achados dela, inclusive o dos consertos que entraram na base;
-- `projeto-inteiro`: a seção 2, passo 4;
+- `projeto-inteiro`: a seção 2, passo 4, depois das áreas, com o exclusivo;
+- no fim da inspeção, `pista lista` sem nenhuma pista aberta (feche a que ficou);
 - os "outros arquivos" (fora das áreas): procure neles segredo que chega ao navegador (a chave de serviço, uma
   chave de API); achou, prove pela rodada `projeto-inteiro`. Não inspecione o resto por causa deles;
 - na primeira rodada, o gatilho lista todas as áreas e o projeto inteiro: é a inspeção completa.
@@ -117,6 +128,11 @@ pendência: `ronda pendencia nova --tipo duvida --titulo "<a pergunta>" --area <
 
 Siga o `CONSERTAR.md`, seções 0 a 5, como no nível 3, com estas diferenças:
 
+- **O conserto muda o banco de todas as pistas.** Antes de aplicar a primeira migration,
+  `ronda exclusivo pegar --para "rodada automática" --minutos 120`, com as pistas da rodada já fechadas. Se
+  `pista lista` mostra pista aberta por outra sessão, não conserte agora: pendência `--tipo aviso` ("A rodada
+  automática não consertou: outra inspeção corria em pistas") e siga para o B.6.
+
 - Conserte os achados **abertos** desta rodada e os que uma resposta da caixa mandou consertar. Uma branch só
   por rodada, a partir da `base` do perfil.
 - **Onde o CONSERTAR manda parar e perguntar, não pare:** deixe a pendência e siga para o próximo achado.
@@ -126,7 +142,10 @@ Siga o `CONSERTAR.md`, seções 0 a 5, como no nível 3, com estas diferenças:
   local. Em qualquer caso, deixe:
   `ronda pendencia nova --tipo revisar --titulo "Revise o conserto de F-NNN, F-NNN" --onde "<a PR, ou a branch local>" --achado F-NNN --achado F-NNN --detalhe "<o que cada um era e a prova, numa linha>" --padrao "nada é mesclado; o achado fecha no reteste depois que a branch entrar na base"`.
 - Achado que nenhum conserto desta rodada cobriu (decisão pendente, conserto que não fechou): ele já está na
-  caixa pela pendência acima. Não abra outra para o mesmo achado.
+  caixa pela pendência acima. Não abra outra para o mesmo achado. O brief dele sai no B.6, e a pendência aponta
+  para ele: no `--detalhe`, "o brief para consertar em outra sessão: .ronda/dados/briefs/<arquivo>".
+- A resposta da caixa diz que o conserto foi feito fora ("consertei no card", "a PR entrou"): siga a seção 7.2 do
+  `CONSERTAR.md` (o `reteste`, o julgamento e o `fechar --reteste`) nesta rodada.
 - **Nunca mescle, nunca publique, nunca `--admin`, nunca auto-merge.** A rodada nunca roda `supabase db push`,
   `supabase link` nem nada que fale com a produção.
 
@@ -135,18 +154,27 @@ Siga o `CONSERTAR.md`, seções 0 a 5, como no nível 3, com estas diferenças:
 Se a rodada trocou de branch:
 
 1. `git switch <a branch da pessoa>` (a que o gatilho disse).
-2. `supabase db reset --workdir <pasta do projeto>`, `ronda cenario criar` e `ronda cenario conferir`: o banco
-   local volta a combinar com o código da pessoa.
+2. Com o exclusivo ainda seu e nenhuma pista aberta (`ronda pista lista`):
+   `supabase db reset --workdir <pasta do projeto>`, `ronda cenario criar` e `ronda cenario conferir`: o banco
+   local volta a combinar com o código da pessoa. O reset apaga o cenário de toda pista: nunca com pista aberta.
 
 Se a rodada não consertou, não há o que voltar.
 
 ### B.6 Fechar a rodada
 
-1. `ronda agenda fim --resumo "<uma linha: áreas olhadas, achados novos, consertos, pendências deixadas>"`. Se a
+1. **Os briefs.** Se sobrou achado aberto (novo, ou que esta rodada não consertou): `ronda conserto brief
+   --causa`. Cada achado aberto fica com o brief pronto em `.ronda/dados/briefs/`, para a pessoa levar a outra
+   sessão, e o painel e a caixa apontam para ele. Uma pendência por causa que espera a pessoa, se ainda não há
+   uma para os mesmos achados: `ronda pendencia nova --tipo revisar --titulo "Consertar <F-NNN, F-NNN>: o brief
+   está pronto" --achado F-NNN --onde ".ronda/dados/briefs/<arquivo>" --padrao "o furo fica aberto; o reteste
+   fecha quando o conserto entrar na base"`. No nível 4, o achado que esta rodada consertou já tem a pendência
+   da PR (B.4): não abra outra.
+2. `ronda agenda fim --resumo "<uma linha: áreas olhadas, pistas ao mesmo tempo, achados novos, consertos, pendências deixadas>"`
+   (solta o exclusivo da rodada, se ficou). Se a
    rodada não pôde terminar o que o gatilho pediu, `--parou "<motivo>"`: a próxima refaz.
-2. `ronda situacao`, depois do `fim`: grava o painel com a caixa no topo e esta rodada como a última.
-3. A última mensagem, curta: o que mudou, o que a rodada fez, os achados novos (o F-NNN e uma frase), a branch ou
-   a PR, e quantas pendências esperam a pessoa (com os P-NNN). Sem pergunta: a pergunta está na caixa.
+3. `ronda situacao`, depois do `fim`: grava o painel com a caixa no topo e esta rodada como a última.
+4. A última mensagem, curta: o que mudou, o que a rodada fez, os achados novos (o F-NNN, uma frase e o brief), a
+   branch ou a PR, e quantas pendências esperam a pessoa (com os P-NNN). Sem pergunta: a pergunta está na caixa.
 
 ## C. A pessoa responde uma pendência
 

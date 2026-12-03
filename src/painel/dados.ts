@@ -1,13 +1,15 @@
 // O que o painel da situação lê, e só lê: o perfil (.ronda/perfil.json), os achados (dados/achados.json), os
 // registros das rodadas (dados/inspecoes/) e os NOMES dos arquivos de evidência (nunca o conteúdo: a página
 // não leva resposta da API). Daqui sai um retrato pronto para a página, sem HTML.
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { baseName, DANGERS, loadFindingStates, loadInspections, nivelDe, type Danger, type FindingState, type Inspection, type InspectionResult, type Nivel } from '../achados.ts';
 import { lerJson, pastasDoRapido, type Rodada as RodadaDeFora, type VereditoDeFora } from '../rapido/de-fora.ts';
 import type { Leitura, Suspeita } from '../rapido/leitura.ts';
-import { readdirSync } from 'node:fs';
-import { lerHistorico, type Rodada } from '../agenda.ts';
+import { briefDoAchado } from '../brief.ts';
+import { lerEmCurso, lerHistorico, MINUTOS_DA_RODADA, type Rodada } from '../agenda.ts';
+import { exclusivoAtual, pistaDoExclusivo } from '../exclusivo.ts';
+import { reservas } from '../pista.ts';
 import { evidenceFile } from '../evidencia.ts';
 import { lerEstadoDoLab, type EstadoDoLab } from '../laboratorio.ts';
 import { lerPendencias, naCaixa, type Pendencia } from '../pendencias.ts';
@@ -60,6 +62,8 @@ export interface AchadoNoPainel {
   exposto: boolean;
   /** Até onde foi provado: de fora (leitura sem login do projeto hospedado) ou completo (Supabase local). */
   nivel: Nivel;
+  /** O brief de conserto (relativo a .ronda/dados/, com /), no achado aberto ou corrigido que tem um. */
+  brief?: string;
 }
 
 /** O modo rápido no painel: as suspeitas que ainda não viraram achado e a última leitura de fora. */
@@ -100,6 +104,15 @@ export interface AreaNoPainel {
   fechados: number;
   aceitos: number;
   ultimaRodada?: { data: string; relatorio?: string; caminhoDoRelatorio?: string; escopo: string };
+  /** A área está sendo inspecionada agora, nesta pista (uma pista aberta com ela). */
+  emInspecao?: number;
+}
+
+/** O que corre agora: as pistas abertas, quem está com o exclusivo e a rodada automática em curso. */
+export interface AgoraNoPainel {
+  pistas: Array<{ pista: number; para: string; areas: string[]; desde: string }>;
+  exclusivo?: { para: string; pista: number; ate: string };
+  rodadaAutomatica?: string;
 }
 
 export interface Situacao {
@@ -117,6 +130,10 @@ export interface Situacao {
   ultimaAutomatica?: Rodada;
   /** O modo rápido, quando já rodou neste projeto. */
   rapido?: RapidoNoPainel;
+  /** O brief de cada achado que tem um (relativo a .ronda/dados/, com /), para a caixa apontar. */
+  briefs: Record<string, string>;
+  /** O que corre agora (várias inspeções ao mesmo tempo, cada uma na sua pista). */
+  agora?: AgoraNoPainel;
 }
 
 const ABERTO = (s: FindingState['status']) => s === 'aberto' || s === 'corrigido';
@@ -265,6 +282,7 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
 
   const onde = ondeEsta(f, f.status !== 'aberto' || doCodigo.length > 0, usaLab);
   const pastaDaArea = join(evidencias, f.area);
+  const brief = ABERTO(f.status) ? briefDoAchado(dados, f.id) : undefined;
   const desde = [...f.history].reverse().find((e) => e.status === f.status)?.date ?? f.history[0]?.date ?? '';
   return {
     id: f.id,
@@ -285,6 +303,7 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
     ...(onde ? { onde } : {}),
     exposto: EXPOSTO(f.status, f.live),
     nivel: nivelDe(f),
+    ...(brief ? { brief: rel(dados, brief) } : {}),
   };
 }
 
@@ -359,7 +378,9 @@ export function lerSituacao(
   const doPerfil = perfil.estado === 'ok' ? perfil.areas : [];
   const nomes = [...doPerfil.map((a) => a.nome)];
   const deFora = [...new Set([...estados.map((f) => f.area), ...inspecoes.map((i) => i.area)])].filter((n) => !nomes.includes(n)).sort();
+  const pistas = reservas(dados, geradoEm.getTime());
   const areas: AreaNoPainel[] = [...nomes, ...deFora].map((nome) => {
+    const emInspecao = pistas.find((r) => r.areas.includes(nome))?.pista;
     const daArea = estados.filter((f) => f.area === nome);
     const ultima = inspecoes.filter((i) => i.area === nome && !i.live).at(-1);
     const descricao = doPerfil.find((a) => a.nome === nome)?.descricao;
@@ -371,6 +392,7 @@ export function lerSituacao(
       abertos: daArea.filter((f) => EXPOSTO(f.status, f.live)).length,
       fechados: daArea.filter((f) => f.status === 'fechado' && !EXPOSTO(f.status, f.live)).length,
       aceitos: daArea.filter((f) => f.status === 'aceito').length,
+      ...(emInspecao !== undefined ? { emInspecao } : {}),
       ...(ultima
         ? {
             ultimaRodada: {
@@ -392,6 +414,22 @@ export function lerSituacao(
   }
   const ultimaAutomatica = lerHistorico(dados).at(-1);
   const rapido = lerRapido(p.rondaDir, estados);
+  const briefs: Record<string, string> = {};
+  for (const id of new Set([...pendencias.flatMap((x) => x.achados ?? []), ...achados.map((a) => a.id)])) {
+    const b = briefDoAchado(dados, id);
+    if (b) briefs[id] = rel(dados, b);
+  }
+  const ex = exclusivoAtual(dados, geradoEm.getTime());
+  const emCurso = lerEmCurso(dados);
+  const rodadaAutomatica = emCurso && geradoEm.getTime() - Date.parse(emCurso.inicio) < MINUTOS_DA_RODADA * 60_000 ? emCurso.inicio : undefined;
+  const agora: AgoraNoPainel | undefined =
+    pistas.length || ex || rodadaAutomatica
+      ? {
+          pistas: pistas.map((r) => ({ pista: r.pista, para: r.para, areas: r.areas, desde: r.desde })),
+          ...(ex ? { exclusivo: { para: ex.para, pista: pistaDoExclusivo(ex), ate: ex.ate } } : {}),
+          ...(rodadaAutomatica ? { rodadaAutomatica } : {}),
+        }
+      : undefined;
 
   return {
     geradoEm,
@@ -404,6 +442,8 @@ export function lerSituacao(
     pendencias,
     ...(ultimaAutomatica ? { ultimaAutomatica } : {}),
     ...(rapido ? { rapido } : {}),
+    briefs,
+    ...(agora ? { agora } : {}),
   };
 }
 

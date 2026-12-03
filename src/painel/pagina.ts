@@ -130,10 +130,10 @@ function avisos(s: Situacao): string {
   return out.join('\n  ');
 }
 
-function itemDaCaixa(p: Pendencia): string {
+function itemDaCaixa(p: Pendencia, briefs: Readonly<Record<string, string>> = {}): string {
   const meta = [
     p.area ? `área <b>${esc(p.area)}</b>` : '',
-    p.achados?.length ? p.achados.map((a) => `<code>${esc(a)}</code>`).join(', ') : '',
+    p.achados?.length ? p.achados.map((a) => (briefs[a] ? `<code>${esc(a)}</code> (<a href="${href(briefs[a])}">brief</a>)` : `<code>${esc(a)}</code>`)).join(', ') : '',
     p.onde ? `em ${texto(p.onde)}` : '',
     p.origem ? `de: ${texto(p.origem)}` : '',
     `desde ${esc(dataBr(p.criada))}`,
@@ -160,15 +160,15 @@ function itemDaCaixa(p: Pendencia): string {
  * A caixa de pendências, no topo: o que espera uma decisão de quem cuida do projeto. Vazia, a seção fica sem
  * nada dentro e some (o CSS esconde a vazia).
  */
-export function caixaDePendencias(lista: readonly Pendencia[]): string {
+export function caixaDePendencias(lista: readonly Pendencia[], briefs: Readonly<Record<string, string>> = {}): string {
   if (!lista.length) return '<section id="pendencias" class="pendencias" aria-label="Pendências"></section>';
   const abertas = lista.filter((p) => p.estado === 'aberta');
   const respondidas = lista.filter((p) => p.estado === 'respondida');
   return `<section id="pendencias" class="pendencias" aria-label="Pendências">
     <h2>Esperando você${abertas.length ? ` (${abertas.length})` : ''}</h2>
     <p class="pequeno">A rodada não para para perguntar: faz o que pode e deixa aqui o que só você decide. Responda quando puder; a rodada seguinte lê a resposta.</p>
-    ${abertas.length ? `<ul class="lista caixa">${abertas.map(itemDaCaixa).join('')}</ul>` : ''}
-    ${respondidas.length ? `<h3>Respondidas, a próxima rodada lê (${respondidas.length})</h3>\n    <ul class="lista caixa">${respondidas.map(itemDaCaixa).join('')}</ul>` : ''}
+    ${abertas.length ? `<ul class="lista caixa">${abertas.map((p) => itemDaCaixa(p, briefs)).join('')}</ul>` : ''}
+    ${respondidas.length ? `<h3>Respondidas, a próxima rodada lê (${respondidas.length})</h3>\n    <ul class="lista caixa">${respondidas.map((p) => itemDaCaixa(p, briefs)).join('')}</ul>` : ''}
   </section>`;
 }
 
@@ -184,8 +184,21 @@ function linhaDaAgenda(s: Situacao): string {
   return `<p class="meta agenda">Rodada automática ${onde}${ultima}.</p>`;
 }
 
+/** O que corre agora: várias inspeções podem estar rodando ao mesmo tempo, cada uma na sua pista. */
+function linhaDoAgora(s: Situacao): string {
+  const a = s.agora;
+  if (!a) return '';
+  const partes: string[] = [];
+  if (a.rodadaAutomatica) partes.push(`a rodada automática começou às ${esc(dataBr(a.rodadaAutomatica))}`);
+  for (const p of a.pistas) partes.push(`pista ${p.pista}: ${esc(p.para)}${p.areas.length ? ` (${esc(p.areas.join(', '))})` : ''}, desde ${esc(dataBr(p.desde))}`);
+  if (a.exclusivo) partes.push(`o exclusivo está com a pista ${a.exclusivo.pista} (${esc(a.exclusivo.para)}) até ${esc(dataBr(a.exclusivo.ate))}`);
+  return `<p class="meta agora">Correndo agora: ${partes.join(' · ')}. Esta página é um retrato: as rodadas em curso entram no placar quando fecham.</p>`;
+}
+
 function linhaDaArea(a: AreaNoPainel): string {
-  const situacao = a.abertos
+  const situacao = a.emInspecao !== undefined
+    ? `<span class="chip cinza">em inspeção agora (pista ${a.emInspecao})</span>${a.abertos ? ` <span class="chip vermelho">${plural(a.abertos, 'aberto', 'abertos')}</span>` : ''}`
+    : a.abertos
     ? `<span class="chip vermelho">${plural(a.abertos, 'aberto', 'abertos')}</span>`
     : a.ultimaRodada
       ? '<span class="chip verde">nada aberto</span>'
@@ -267,6 +280,7 @@ function cartaoDoAchado(a: AchadoNoPainel): string {
       ${a.onde ? `<div class="onde${a.noAr?.estado === 'vazou' ? ' no-ar' : ''}">${texto(a.onde)}</div>` : ''}
       <div class="pequeno">Onde: <code>${esc(a.alvo)}</code> · quem consegue: ${quemExplora(a.atacante)} · classe: ${linkDaClasse(a)}</div>
       ${a.prova ? antesEDepois(a) : conserto}
+      ${a.status === 'aberto' ? `<div class="pequeno">${a.brief ? `Para consertar em outra sessão: <a href="${href(a.brief)}">o brief</a> (<code>.ronda/dados/${esc(a.brief)}</code>), pronto para colar.` : `Para consertar em outra sessão: <code>conserto brief ${esc(a.id)}</code> gera o brief.`}</div>` : ''}
       <div class="pequeno">Evidências: ${evidencias(a)}</div>
     </li>`;
 }
@@ -418,7 +432,8 @@ export function paginaDaSituacao(s: Situacao, versao = ''): string {
   <h1>Segurança de ${esc(nomeDoProjeto)}</h1>
   <p class="meta">Gerado em ${esc(dataBr(s.geradoEm.toISOString()))}${s.perfil.estado === 'ok' ? ` · ${plural(s.areas.filter((a) => !a.foraDoPerfil).length, 'área', 'áreas')} no perfil` : ''} · ${plural(s.rodadas, 'inspeção registrada', 'inspeções registradas')}${linhaDoLab} · página local, não se publica (mostra furos abertos).</p>
   ${linhaDaAgenda(s)}
-  ${caixaDePendencias(s.pendencias)}
+  ${linhaDoAgora(s)}
+  ${caixaDePendencias(s.pendencias, s.briefs)}
   <div class="resposta ${r.tom}"><div class="titulo">${esc(r.titulo)}</div><p>${esc(r.detalhe)}</p></div>
   ${numeros}
   ${avisos(s)}
