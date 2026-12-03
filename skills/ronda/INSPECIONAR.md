@@ -96,8 +96,9 @@ classe, siga **Onde achar** e **Como provar** da página dela. O mínimo, por ti
 | Escrita que o app só mostra a um papel | o papel de baixo da A faz pela API (`papel-so-na-tela`); o externo da A faz o que é da equipe (`usuario-externo-como-equipe`) |
 | Função que a API chama | como a B e sem login, com os ids da A, por POST (`definer-sem-guarda`, `sem-autenticacao`); a que conta, soma ou responde sim/não, pelo diferencial (regra 6); a que confere e depois grava, pela repetição (`corrida`, `acao-unica-repetida`) |
 | Gatilho | o que ele lê da linha nova (o pai de outra empresa, o `user_metadata`) e o que grava em outra tabela |
-| Edge Function | `edge-confia-no-pedido` e `sem-autenticacao`; uma chamada pontual pode, em lote só com a aprovação da pessoa (juiz, "Depois do veredito") |
+| Edge Function | `edge-confia-no-pedido` e `sem-autenticacao`; a que confere um teto (plano, vagas, convites) antes de gravar, pela corrida (`--repetir N --paralelo` com `{{email_novo}}` ou `{{n}}`: cada envio com um valor novo, senão o único do banco barra o 2º e esconde o furo). A que fala com fora: um envio passa com aviso; o lote, só com a aprovação do dia que o `req` pede (juiz, "Depois do veredito") |
 | Bucket | `storage-sem-separacao` |
+| Tabela na publicação do Realtime, canal que o app abre | `realtime-sem-autorizacao` pelo `canal`: a dona e a B ouvindo juntas, a dona provocando (a mudança na linha marcada, o recado, a presença); no tópico privado, também a B falando no canal da A |
 
 Escreveu, desfaça: o `req` guardou as linhas de antes; desfaça como quem tem direito e leia de novo para
 conferir que voltou. Linha que você criou, apague. O `undo` do resultado é a evidência do desfazer.
@@ -244,7 +245,8 @@ rodada. Recusada, o mesmo tipo não volta a ser proposto. Ajuste pedido: reescre
    nenhuma área cobre (`ronda varredura --sem-area` e o mapa) e as classes do projeto inteiro: a enumeração
    de contas e o limite de tentativas no Auth (`/auth/v1/token`, `/signup`, `/recover`), a conta que age antes
    de confirmar o e-mail, o segredo que chega ao navegador (procure no código do app a chave de serviço e
-   outros segredos), o Realtime e as URLs de retorno. Nas classes que são de uma área, a cobertura desta
+   outros segredos), o Realtime (os canais que o app abre e as policies de `realtime.messages`, pelo `canal`)
+   e as URLs de retorno. Nas classes que são de uma área, a cobertura desta
    rodada diz `não se aplica` com a área que as cobriu.
 5. **O resumo para a pessoa**, numa mensagem: o placar por área (vazou, protegido, inconclusivo), os achados
    novos (o F-NNN, uma frase, o perigo, e a classe com o catálogo de onde veio), o que ficou sem teste e por
@@ -263,10 +265,12 @@ rodada. Recusada, o mesmo tipo não volta a ser proposto. Ajuste pedido: reescre
 
 ## O que nunca fazer
 
-- Prova fora do `req` (curl à mão, a tela, o banco): ajuda a explorar, não entra no relatório (regra 11).
+- Prova fora do `req` e do `canal` (curl à mão, um script de WebSocket, a tela, o banco): ajuda a explorar, não entra no relatório (regra 11).
 - Veredito sem as duas evidências (regra 12), ou `protegido` sem o controle passando (regra 1).
 - Mudar o projeto para a prova passar (policy, grant, função, dado de usuário real): a inspeção só lê o
   projeto e escreve pelo `req`, desfazendo. A única escrita no repositório do projeto é o anexo de aprendizado
   (`catalogo aprender`); a classe nova só entra pela aprovação da pessoa.
 - Mandar o catálogo do projeto (ou qualquer coisa dele) para fora da máquina, ou sugerir que vá para o plugin.
 - Falar com endereço fora da máquina, ou mandar em lote para Edge que fala com fora sem a aprovação da pessoa.
+  Quem grava a aprovação (`aprovar lote`) é você, e só com o sim que a pessoa deu: nunca aprove por conta
+  própria para a prova andar.

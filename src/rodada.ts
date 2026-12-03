@@ -120,6 +120,35 @@ export function reportProblems(report: string): string[] {
   return problems;
 }
 
+/**
+ * O canal (o Realtime, pelo comando `canal`): a dona e o atacante ouvem JUNTOS, na mesma janela, a mesma provocação.
+ * Sem a dona recebendo o próprio evento não há veredito (regra 1): "o atacante não recebeu nada" sozinho não prova.
+ */
+export function problemasDoCanal(where: string, r: RoundResult, ev: Partial<Record<'control' | 'attack' | 'undo', Evidence>>): string[] {
+  const out: string[] = [];
+  const c = ev.control?.realtime;
+  const a = ev.attack?.realtime;
+  if (!c && !a) return out;
+  if (c && (c.entrou !== 'ok' || c.entregas === 0)) {
+    out.push(`${where}: no canal, o controle (${r.control}) ${c.entrou !== 'ok' ? `não entrou no canal (${c.entrou})` : 'não recebeu nada'}: sem a dona recebendo o próprio evento não há ${r.verdict} (regra 1); o veredito é inconclusivo.`);
+  }
+  if (r.proof === 'leitura') {
+    if (!c || !a) out.push(`${where}: na leitura pelo canal, o controle e o ataque são as duas contas ouvindo juntas (o mesmo "canal" com --como da dona e do atacante); um deles não é do canal.`);
+    else if (c.grupo !== a.grupo) out.push(`${where}: no canal, o controle (${r.control}) e o ataque (${r.attack}) têm de ser da mesma janela (o mesmo "canal", com as duas contas em --como).`);
+    if (a && r.verdict === 'vazou' && a.entregas === 0) out.push(`${where}: "vazou", mas o ataque (${r.attack}) não recebeu nada no canal.`);
+  } else if (r.proof === 'escrita') {
+    if (a) {
+      if (!a.presenca) out.push(`${where}: na escrita pelo canal, o ataque do canal é o atacante entrando na sala da dona (--provocar-como <atacante> --presenca); o envio de recado é pelo req (POST /realtime/v1/api/broadcast).`);
+      if (!c || c.grupo !== a.grupo) out.push(`${where}: na escrita pela presença, o controle é a dona ouvindo na mesma janela (o mesmo "canal").`);
+    } else if (c && c.provocacao !== r.attack) {
+      out.push(`${where}: na escrita pelo canal, o controle (${r.control}) é a dona ouvindo o canal que o ataque (${r.attack}) provocou (o "canal" com --provocar-como <atacante>).`);
+    }
+  } else {
+    out.push(`${where}: a evidência do canal vale nas provas de leitura (a dona e o atacante ouvindo) e de escrita (o atacante falando no canal da dona).`);
+  }
+  return out;
+}
+
 /** Confere uma rodada. Devolve a rodada lida e a lista do que está errado (vazia = pode fechar). */
 export function checkRound(source: string, ctx: RoundContext): { round?: Round; problems: string[] } {
   let raw: Partial<Round>;
@@ -188,7 +217,9 @@ export function checkRound(source: string, ctx: RoundContext): { round?: Round; 
         p(`${where}: na prova de escrita o controle (${r.control}) é a leitura depois, pela dona do dado (${owner}) ou pelo atacante; foi mandado como ${ev.control.como}.`);
       }
       if (ev.attack && !ev.attack.writes) p(`${where}: na prova de escrita o ataque (${r.attack}) precisa ser uma escrita.`);
-      if (r.verdict === 'vazou') {
+      // O recado e a presença no canal não ficam guardados como linha: não há o que desfazer.
+      const semDesfazer = ev.attack && (ev.attack.realtime !== undefined || /^\/realtime\/v1\/api\/broadcast(?:[?#]|$)/.test(ev.attack.request.pathSent));
+      if (r.verdict === 'vazou' && !semDesfazer) {
         if (r.undo === undefined) p(`${where}: escrita que vazou precisa da evidência do desfazer em "undo".`);
         else if (ev.undo && !ev.undo.writes) p(`${where}: o desfazer (${r.undo}) precisa ser uma escrita.`);
       }
@@ -203,6 +234,7 @@ export function checkRound(source: string, ctx: RoundContext): { round?: Round; 
       }
     }
     if (r.proof === 'limite' && ev.attack && !ev.attack.repeat) p(`${where}: a prova de limite precisa de um ataque com --repetir.`);
+    problems.push(...problemasDoCanal(where, r, ev));
   });
 
   const coverage = raw.coverage as Round['coverage'];

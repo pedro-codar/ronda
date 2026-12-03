@@ -55,6 +55,17 @@ O cenário não tem saldo, vaga nem cota na empresa A: crie o mínimo pela tela 
 pacote com saldo 1, um horário com uma vaga) e apague no fim. Com saldo 1 e dez envios, mais de um sucesso
 é a prova.
 
+Teto de cadastros (pacientes do plano, usuários da conta, inscrições numa turma): cada envio precisa de um
+valor novo, senão o único do banco barra o segundo e esconde a corrida. `{{email_novo}}` gera um e-mail por envio, e `{{n}}` é o número
+do envio; a evidência guarda o que foi em cada um. Se o alvo fala com fora (manda um e-mail de boas-vindas),
+o lote pede a aprovação do dia (`aprovar lote`).
+
+```sh
+req --area <área> --como empresa-a --repetir 20 --paralelo POST /functions/v1/cadastrar-paciente \
+  --body '{"clinica_id":"{{empresa_a}}","email":"{{email_novo}}","nome":"Paciente {{n}}"}'
+req --area <área> --como empresa-a GET '/rest/v1/pacientes?select=id&clinica_id=eq.{{empresa_a}}'
+```
+
 Variações, em ordem de valor:
 
 1. O que move dinheiro ou estoque: crédito, saldo, baixa de estoque, pagamento parcial.
