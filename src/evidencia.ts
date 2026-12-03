@@ -83,7 +83,33 @@ export interface Evidence {
     counts: Record<string, number>;
     distinctBodies: number;
   };
+  /** Só no `canal` (o Realtime, por WebSocket): a entrada, o que chegou e o pedido para refazer. */
+  realtime?: EvidenciaDoCanal;
   curl: string;
+}
+
+/** O que a evidência do `canal` guarda além do pedido e da resposta. */
+export interface EvidenciaDoCanal {
+  /** As contas que ouviram juntas, na mesma janela, têm o mesmo grupo. */
+  grupo: string;
+  /** O tópico do Phoenix: "realtime:<nome>". */
+  canal: string;
+  privado: boolean;
+  /** O que o Realtime respondeu à entrada no canal. */
+  entrou: 'ok' | 'erro' | 'sem resposta';
+  /** Na tabela: a assinatura no banco (o "Subscribed to PostgreSQL"). */
+  postgres?: 'ok' | 'erro' | 'sem resposta';
+  segundos: number;
+  /** Quantas mudanças, recados ou presenças chegaram a esta conta. */
+  entregas: number;
+  /** Todas as contas que ouviram juntas. */
+  ouvintes: string[];
+  /** A evidência do `req` que provocou a mudança no meio da janela. */
+  provocacao?: string;
+  /** Esta conta entrou na sala (presence track) para provocar. */
+  presenca?: boolean;
+  /** O pedido, com as marcas, para refazer o canal inteiro (as mesmas contas, a mesma provocação). */
+  pedido: import('./comandos/canal.ts').CanalPedido;
 }
 
 const JWT = /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+/g;
