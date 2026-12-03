@@ -6,7 +6,23 @@ deixa o Claude da pessoa consertar e prova de novo que fechou sem quebrar quem t
 
 Só roda contra o que está na máquina: banco, API e e-mail do Supabase local. Nunca fala com a produção.
 
-**Estado: etapa 1 (núcleo).** O motor prova um furo com evidência a partir do cenário do projeto; a inspeção completa chega nas próximas etapas.
+**Estado: etapa 2 (iniciar).** Num projeto novo, o Ronda descobre como ele se organiza, pergunta o mínimo e monta
+sozinho o perfil e o cenário de teste; o motor prova um furo com evidência a partir desse cenário. A inspeção
+completa chega nas próximas etapas.
+
+## Começar num projeto
+
+Com o Supabase local do projeto de pé, abra o Claude Code na pasta do projeto e peça "/ronda iniciar". O
+Claude roda o `descobrir`, propõe a empresa, os papéis e as áreas, faz de 3 a 6 perguntas (cada uma com um
+padrão, se você não quiser responder), escreve o cenário com duas empresas de teste, cria e confere até ficar
+verde e mostra o perfil para você aprovar. Fica tudo em `<projeto>/.ronda/`:
+
+| Arquivo | O que é |
+| --- | --- |
+| `perfil.json` | empresa, papéis, áreas, como saber o que está no ar, nível de automação (1 a 4, padrão 2), onde o conserto chega, onde ficam os dados, serviços de fora |
+| `PERFIL.md` | as regras da casa, em texto |
+| `cenario.json` e `cenario/*.sql` | as contas de teste (uma de cada papel em cada empresa), as marcas, os canários e o SQL de criar e apagar |
+| `dados/` | o que o Ronda grava nesta máquina (descoberta, evidências, achados); fica fora do git |
 
 ## Precisa de
 
@@ -40,14 +56,17 @@ do git do projeto.
 
 | Comando | O que faz |
 | --- | --- |
-| `cenario criar\|conferir\|apagar` | o cenário que o perfil declara em `.ronda/cenario.json` (contas de teste, marcas, canários, SQL de criar e apagar). `conferir` prova pela API que a dona de cada canário o lê |
-| `req --area <área> --como <conta\|sem-login> <MÉTODO> <caminho>` | manda à API local e grava a evidência numerada do dia: pedido, resposta, curl, as linhas de antes de cada PATCH/PUT/DELETE, nenhum token. Aceita `--body`, `--body-arquivo`, `--header`, `--rotulo`, `--sessao-nova`, `--repetir N [--paralelo]` e as marcas do cenário (`{{tarefa_a}}`) |
+| `descobrir [--json]` | os fatos do projeto para o perfil, só leitura: portas e serviços do config.toml, tabelas com colunas, chaves e grants, a empresa e o vínculo candidatos (com a evidência), policies, funções, gatilhos, buckets, Edges, pastas do app e git. Grava `.ronda/dados/descoberta.json` |
+| `perfil conferir\|ver` | confere o `perfil.json` e o `PERFIL.md` (forma, coerência com o cenário, nomes que existem no banco local); `ver` mostra o perfil em texto |
+| `cenario criar\|conferir\|apagar` | o cenário que o perfil declara em `.ronda/cenario.json` (contas de teste, marcas, canários, SQL de criar e apagar). `conferir` prova pela API que a dona de cada canário o lê e, com o `perfil.json`, confere o perfil também |
+| `req --area <área> --como <conta\|sem-login> <MÉTODO> <caminho>` | manda à API local e grava a evidência numerada do dia: pedido, resposta, curl, as linhas de antes de cada PATCH/PUT/DELETE, nenhum token. Aceita `--body`, `--body-arquivo`, `--header`, `--rotulo`, `--sessao-nova`, `--repetir N [--paralelo]` e as marcas do cenário (`{{empresa_a}}`) |
 | `achado novo\|muda\|ver` | o registro dos achados F-NNN, com trava entre processos |
 | `fechar --area <área> [--dia]` | confere a forma da rodada e do relatório, recusa vazou sem achado, grava o registro e faz o reteste |
 | `token` | `ANON_KEY` e `TOKEN_<CONTA>` prontos para `eval`, para refazer os curls das evidências |
 | `versao`, `ajuda` | |
 
-O sistema-exemplo já tem o perfil escrito à mão em `exemplo/.ronda/`.
+O sistema-exemplo tem um perfil escrito à mão em `exemplo/.ronda/`, de referência; o `iniciar` chega a um
+equivalente sozinho numa cópia sem ele.
 
 ## Desenvolver
 

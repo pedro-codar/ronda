@@ -1,8 +1,11 @@
-// Leitor mínimo do supabase/config.toml: só o que o Ronda precisa (as portas). Seções [a] e [a.b], linhas
-// `chave = valor` com número, texto entre aspas ou booleano. O resto (listas, tabelas em linha) é ignorado.
+// Leitor mínimo do supabase/config.toml: só o que o Ronda precisa (as portas e os fatos do `descobrir`).
+// Seções [a] e [a.b], linhas `chave = valor` com número, texto entre aspas ou booleano. Listas numa linha só
+// (`schemas = ["public"]`) só com `{ listas: true }`; o resto (tabelas em linha, listas de várias linhas) é
+// ignorado.
 
 export type TomlValue = string | number | boolean;
 export type Toml = Record<string, Record<string, TomlValue>>;
+export type TomlComListas = Record<string, Record<string, TomlValue | TomlValue[]>>;
 
 function parseValue(raw: string): TomlValue | undefined {
   const v = raw.trim();
@@ -11,6 +14,22 @@ function parseValue(raw: string): TomlValue | undefined {
   const quoted = /^"((?:[^"\\]|\\.)*)"$/.exec(v) ?? /^'([^']*)'$/.exec(v);
   if (quoted) return quoted[1]!;
   return undefined;
+}
+
+/** `["a", "b"]` numa linha só; um item que não é valor simples desfaz a lista. */
+function parseList(raw: string): TomlValue[] | undefined {
+  const m = /^\[(.*)\]$/.exec(raw.trim());
+  if (!m) return undefined;
+  const corpo = m[1]!.trim();
+  if (!corpo) return [];
+  const itens = corpo.match(/"(?:[^"\\]|\\.)*"|'[^']*'|[^,\s]+/g) ?? [];
+  const out: TomlValue[] = [];
+  for (const item of itens) {
+    const v = parseValue(item);
+    if (v === undefined) return undefined;
+    out.push(v);
+  }
+  return out;
 }
 
 /** Tira o comentário do fim da linha, sem cortar um "#" dentro de aspas. */
@@ -28,8 +47,10 @@ function stripComment(line: string): string {
 }
 
 /** As seções com as chaves simples. As chaves de fora de seção ficam na seção "". */
-export function parseToml(source: string): Toml {
-  const out: Toml = { '': {} };
+export function parseToml(source: string): Toml;
+export function parseToml(source: string, opts: { listas: true }): TomlComListas;
+export function parseToml(source: string, opts: { listas?: boolean } = {}): TomlComListas {
+  const out: TomlComListas = { '': {} };
   let section = '';
   for (const rawLine of source.split(/\r?\n/)) {
     const line = stripComment(rawLine).trim();
@@ -42,7 +63,7 @@ export function parseToml(source: string): Toml {
     }
     const kv = /^([A-Za-z0-9_-]+)\s*=\s*(.+)$/.exec(line);
     if (!kv) continue;
-    const value = parseValue(kv[2]!);
+    const value = parseValue(kv[2]!) ?? (opts.listas ? parseList(kv[2]!) : undefined);
     if (value !== undefined) out[section]![kv[1]!] = value;
   }
   return out;
