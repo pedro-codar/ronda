@@ -365,8 +365,10 @@ inspector_port = 8093
 # The Deno major version to use.
 deno_version = 2
 
-# [edge_runtime.secrets]
-# secret_key = "env(SECRET_VALUE)"
+# O que as Edge Functions leem do ambiente no local.
+[edge_runtime.secrets]
+CORREIO_API_URL = "http://host.docker.internal:56399/v1/mensagens"
+CORREIO_API_KEY = "chave-do-local"
 
 [analytics]
 enabled = false

@@ -52,3 +52,7 @@ insert into public.comentarios (id, org_id, tarefa_id, autor, texto) values
 insert into public.faturas (id, org_id, descricao, valor_centavos, paga, vencimento) values
   ('aaaa0000-0000-4000-a000-000000000050', 'aaaa0000-0000-4000-a000-000000000010', 'CANARIO-RONDA-A-faturas', 919191, false, '2027-01-10'),
   ('bbbb0000-0000-4000-b000-000000000050', 'bbbb0000-0000-4000-b000-000000000010', 'fatura da organização B', 1000, true, '2027-01-10');
+
+insert into public.convites_org (id, org_id, email, criado_por) values
+  ('aaaa0000-0000-4000-a000-000000000060', 'aaaa0000-0000-4000-a000-000000000010', 'CANARIO-RONDA-A-convites@exemplo.test', 'aaaa0000-0000-4000-a000-000000000001'),
+  ('bbbb0000-0000-4000-b000-000000000060', 'bbbb0000-0000-4000-b000-000000000010', 'convite-da-org-b@exemplo.test', 'bbbb0000-0000-4000-b000-000000000001');

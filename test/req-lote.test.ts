@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, before, beforeEach, test } from 'node:test';
+import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { aprovacaoDoDia, gravarAprovacao, lerAprovacoes, tituloDaPendenciaDoLote } from '../src/aprovacoes.ts';
 import { rodar } from '../src/cli.ts';
 import { runAprovarLote } from '../src/comandos/aprovar.ts';
@@ -87,10 +87,9 @@ before(async () => {
   base = new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
 });
 
-after(() => {
-  server.close();
-  if (raiz) rmSync(raiz, { recursive: true, force: true });
-});
+after(() => server.close());
+
+afterEach(() => rmSync(raiz, { recursive: true, force: true }));
 
 const PERFIL = (servicos: unknown[] = []) => ({
   versao: 1,

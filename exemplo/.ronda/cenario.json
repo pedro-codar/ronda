@@ -21,6 +21,8 @@
     "projeto_b": "bbbb0000-0000-4000-b000-000000000020",
     "tarefa_b": "bbbb0000-0000-4000-b000-000000000030",
     "fatura_b": "bbbb0000-0000-4000-b000-000000000050",
+    "convite_a": "aaaa0000-0000-4000-a000-000000000060",
+    "convite_b": "bbbb0000-0000-4000-b000-000000000060",
     "id_de_ninguem": "00000000-0000-4000-8000-000000000000",
     "canario_a": "CANARIO-RONDA-A"
   },
@@ -30,7 +32,8 @@
     { "tabela": "projetos", "filtro": "id=eq.{{projeto_a}}", "texto": "CANARIO-RONDA-A-projetos", "dono": "dono-a" },
     { "tabela": "tarefas", "filtro": "id=eq.{{tarefa_a}}", "texto": "CANARIO-RONDA-A-tarefas", "dono": "dono-a" },
     { "tabela": "comentarios", "filtro": "id=eq.{{comentario_a}}", "texto": "CANARIO-RONDA-A-comentarios", "dono": "dono-a" },
-    { "tabela": "faturas", "filtro": "id=eq.{{fatura_a}}", "texto": "CANARIO-RONDA-A-faturas", "dono": "dono-a" }
+    { "tabela": "faturas", "filtro": "id=eq.{{fatura_a}}", "texto": "CANARIO-RONDA-A-faturas", "dono": "dono-a" },
+    { "tabela": "convites_org", "filtro": "id=eq.{{convite_a}}", "texto": "CANARIO-RONDA-A-convites@exemplo.test", "dono": "dono-a" }
   ],
   "sql": { "criar": "cenario/criar.sql", "apagar": "cenario/apagar.sql" }
 }
