@@ -35,7 +35,8 @@ Pronto. Não precisa de `npm install`, de Docker nem de conta de teste para o pr
 
 ## O primeiro uso: o modo rápido
 
-Abra o Claude Code na pasta do seu projeto e peça **`/ronda`** (ou "o meu projeto está seguro?"). O Claude:
+Abra o Claude Code na pasta do seu projeto e peça **`/ronda`** (o nome completo é `/ronda:ronda`; ou "o meu projeto
+está seguro?"). O Claude:
 
 1. confere o Node e o que a máquina tem (`ambiente`);
 2. lê o repositório (`rapido ler`): acha a URL do projeto e a chave **pública** no `.env` do front ou no
@@ -56,7 +57,9 @@ reteste` refaz a mesma leitura e fecha o que agora é recusado.
 
 **Permissões do Claude Code.** A skill do Ronda libera só dois comandos: `node --version` e o próprio Ronda
 (`node <plugin>/src/cli.ts ...`). A leitura de fora é feita pelo Ronda, com a trava dele (um host só, só leitura,
-só a chave pública), e só depois do seu sim. Se o Claude Code pedir permissão para algo, o Claude diz o que é e por quê.
+só a chave pública), e só depois do seu sim. A liberação da skill vale no turno em que você a chama; quando você
+responde (o sim do plano), o Claude Code pode pedir para aprovar o comando do Ronda: aprove esse, e só esse. Se o
+Claude Code pedir permissão para algo, o Claude diz o que é e por quê.
 
 ## Começar o completo num projeto
 

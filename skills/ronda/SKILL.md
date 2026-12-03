@@ -4,6 +4,8 @@ description: O Ronda inspeciona a segurança de um projeto Supabase. Sem prepara
 allowed-tools:
   - Bash(node --version)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" *)
+  - PowerShell(node --version)
+  - PowerShell(node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" *)
 ---
 
 # Ronda
@@ -27,9 +29,13 @@ perfil e o cenário estarem conferidos.
 
 **Permissões do Claude Code.** Esta skill declara em `allowed-tools` só dois comandos: `node --version` e o próprio
 Ronda (`node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" ...`), que lê o repositório, grava só em `.ronda/` e passa pelas
-travas dele. Escreva sempre o comando nessa forma exata. O Ronda nunca tenta driblar as proteções do Claude Code:
-se um comando for bloqueado ou a permissão for pedida, diga à pessoa, numa linha, o que aprovar e por quê (ex.: "é o
-Ronda lendo as migrations; ele não escreve fora de `.ronda/`") e siga com o que dá.
+travas dele. Escreva sempre o comando nessa forma exata, um comando por chamada, sem `;` nem `&&`. Essa liberação
+vale só no turno em que a skill foi chamada: depois que a pessoa responde (o sim do plano, por exemplo), o Claude
+Code pode pedir para aprovar o comando do Ronda. Por isso, quando você fizer uma pergunta à pessoa, diga na mesma
+mensagem que isso pode acontecer e o que aprovar (o comando `node "<pasta do plugin>/src/cli.ts" *`, com o caminho
+escrito por extenso). O Ronda nunca tenta driblar as proteções do Claude Code: se um comando for bloqueado, diga à
+pessoa, numa linha, o que aprovar e por quê (ex.: "é o Ronda lendo as migrations; ele não escreve fora de
+`.ronda/`"), não tente outro caminho e siga com o que dá.
 
 **Pedido de inspeção (uma área, o projeto inteiro, "procura furo"):** siga
 `${CLAUDE_PLUGIN_ROOT}/skills/ronda/INSPECIONAR.md` do começo ao fim, sem pular passo.

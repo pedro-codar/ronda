@@ -85,7 +85,7 @@ function provarLeitura(t: string): string {
 }
 const PROVAR_NO_COMPLETO = 'precisa de login de outra empresa: o modo completo prova (contas de teste no Supabase local)';
 
-function suspeitasDaTabela(t: TabelaLida): Suspeita[] {
+function suspeitasDaTabela(t: TabelaLida, doMetadado: readonly FuncaoLida[] = []): Suspeita[] {
   const out: Suspeita[] = [];
   const nome = t.nome;
   const base = { objeto: nome, tipo: (t.tipo === 'tabela' ? 'tabela' : 'view') as TipoDoObjeto, onde: onde(t.onde) };
@@ -148,12 +148,13 @@ function suspeitasDaTabela(t: TabelaLida): Suspeita[] {
         onde: onde(p.onde),
       });
     }
-    if (exprs.some((e) => /user_metadata|raw_user_meta_data/i.test(e))) {
+    const viaFuncao = doMetadado.find((f) => exprs.some((e) => chama(e, f)));
+    if (exprs.some((e) => METADADO.test(e)) || viaFuncao) {
       out.push({
         ...base,
         id: `metadados-do-usuario:${nome}:${p.nome}`,
         classe: 'metadados-do-usuario',
-        motivo: `a policy "${p.nome}" decide pelo user_metadata, que o próprio usuário muda pelo Auth.`,
+        motivo: `a policy "${p.nome}" decide pelo user_metadata${viaFuncao ? ` (pela função ${viaFuncao.nome}())` : ''}, que o próprio usuário muda pelo Auth.`,
         como_provar: PROVAR_NO_COMPLETO,
         de_fora: false,
         perigo: 'alto',
@@ -164,10 +165,54 @@ function suspeitasDaTabela(t: TabelaLida): Suspeita[] {
   return out;
 }
 
-function suspeitasDaFuncao(f: FuncaoLida): Suspeita[] {
+const METADADO = /user_metadata|raw_user_meta_data/i;
+
+const escapar = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** O corpo chama esta função? (com ou sem o schema, com ou sem aspas) */
+function chama(corpo: string, g: FuncaoLida): boolean {
+  const nome = `"?${escapar(g.nome)}"?`;
+  return new RegExp(`(?:^|[^a-z0-9_."])(?:"?${escapar(g.schema)}"?\\s*\\.\\s*)?${nome}\\s*\\(`, 'i').test(corpo);
+}
+
+/**
+ * As funções que conferem quem chama: as que olham a sessão (auth.uid(), auth.jwt(), auth.role()) e, por tabela,
+ * as que chamam uma delas (a guarda que mora num helper, como "é membro desta empresa?").
+ */
+export function funcoesComGuarda(funcoes: readonly FuncaoLida[]): Set<FuncaoLida> {
+  const com = new Set(funcoes.filter((f) => OLHA_A_SESSAO.test(f.corpo) || /auth\s*\.\s*role\s*\(/i.test(f.corpo)));
+  for (let mudou = true; mudou; ) {
+    mudou = false;
+    for (const f of funcoes) {
+      if (com.has(f)) continue;
+      if ([...com].some((g) => g !== f && chama(f.corpo, g))) {
+        com.add(f);
+        mudou = true;
+      }
+    }
+  }
+  return com;
+}
+
+/** As funções que leem o user_metadata, direto ou chamando outra que lê (quem decide por elas confia no usuário). */
+export function funcoesDoMetadado(funcoes: readonly FuncaoLida[]): FuncaoLida[] {
+  const com = new Set(funcoes.filter((f) => METADADO.test(f.corpo)));
+  for (let mudou = true; mudou; ) {
+    mudou = false;
+    for (const f of funcoes) {
+      if (!com.has(f) && [...com].some((g) => g !== f && chama(f.corpo, g))) {
+        com.add(f);
+        mudou = true;
+      }
+    }
+  }
+  return funcoes.filter((f) => com.has(f));
+}
+
+function suspeitasDaFuncao(f: FuncaoLida, comGuarda: ReadonlySet<FuncaoLida>): Suspeita[] {
   if (!f.security_definer) return [];
   const out: Suspeita[] = [];
-  const guarda = OLHA_A_SESSAO.test(f.corpo) || /auth\s*\.\s*role\s*\(/i.test(f.corpo);
+  const guarda = comGuarda.has(f);
   const leitura = f.volatilidade !== 'volatile';
   const deFora = f.anon_executa && leitura && f.obrigatorios === 0;
   if (!guarda) {
@@ -269,6 +314,17 @@ function suspeitasDaEdge(e: Edge): Suspeita[] {
       perigo: e.pergunta_quem_chamou ? 'medio' : 'alto',
     });
   }
+  if (e.conta_e_insere) {
+    out.push({
+      ...base,
+      id: `corrida:edge:${e.nome}`,
+      classe: 'corrida',
+      motivo: 'a Edge conta (select com count) e só depois insere, sem trava: pedidos ao mesmo tempo passam todos pela conta e furam o limite.',
+      como_provar: 'mandar o mesmo pedido várias vezes ao mesmo tempo e contar o que foi gravado: escreve, então o modo rápido não faz; o completo prova no local',
+      de_fora: false,
+      perigo: 'medio',
+    });
+  }
   return out;
 }
 
@@ -289,10 +345,12 @@ function suspeitasDeSegredo(segredos: SegredoExposto[]): Suspeita[] {
 /** Junta as suspeitas de tudo, sem repetir o mesmo id (a primeira vence). */
 export function suspeitasDoSchema(s: SchemaLido, edges: Edge[], segredos: SegredoExposto[], schemas: string[]): Suspeita[] {
   const daApi = (x: { schema: string }) => schemas.includes(x.schema);
+  const comGuarda = funcoesComGuarda(s.funcoes);
+  const doMetadado = funcoesDoMetadado(s.funcoes);
   const todas = [
     ...suspeitasDeSegredo(segredos),
-    ...s.tabelas.filter(daApi).flatMap(suspeitasDaTabela),
-    ...s.funcoes.filter(daApi).flatMap(suspeitasDaFuncao),
+    ...s.tabelas.filter(daApi).flatMap((t) => suspeitasDaTabela(t, doMetadado)),
+    ...s.funcoes.filter(daApi).flatMap((f) => suspeitasDaFuncao(f, comGuarda)),
     ...suspeitasDoStorage(s),
     ...edges.flatMap(suspeitasDaEdge),
   ];

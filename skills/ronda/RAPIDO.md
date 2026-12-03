@@ -58,7 +58,9 @@ ronda rapido plano
 ```
 
 Mostre à pessoa, numa mensagem só e em palavras simples: o host, quantas leituras, o que cada uma lê, e que nada é
-escrito. Pergunte: **"Posso fazer estas N leituras sem login em <host>?"**. Espere a resposta.
+escrito. Pergunte: **"Posso fazer estas N leituras sem login em <host>?"**. Na mesma mensagem, numa linha: "Depois do
+seu sim, o Claude Code pode pedir para aprovar o comando do Ronda (`node "<pasta do plugin>/src/cli.ts" *`); é ele
+que faz as leituras, com a trava de um host só". Espere a resposta.
 
 - **Sim:** `ronda rapido aprovar --por "<nome da pessoa, ou 'a pessoa, na conversa'>"`. A aprovação fica gravada com
   a data e o host; as próximas rodadas no mesmo host não perguntam de novo (o plano ainda é mostrado).

@@ -11,7 +11,7 @@ import { paginaDaSituacao, resposta } from '../src/painel/pagina.ts';
 import { detectarAmbiente } from '../src/rapido/ambiente.ts';
 import { conferirAprovacao, julgar, mascarar, montarPlano, pastasDoRapido, rodarPlano, type Aprovacao, type Rede } from '../src/rapido/de-fora.ts';
 import { acharFonte } from '../src/rapido/fonte.ts';
-import { lerProjeto } from '../src/rapido/leitura.ts';
+import { funcoesComGuarda, funcoesDoMetadado, lerProjeto, suspeitasDoSchema } from '../src/rapido/leitura.ts';
 import { dividirSql, lerSchema } from '../src/rapido/sql.ts';
 
 const jwt = (payload: object) =>
@@ -321,10 +321,15 @@ test('do ler ao provar: o vazou vira achado provado de fora; o reteste fecha; o 
   assert.match(html, /Suspeitas, ainda sem prova/);
   assert.ok(!html.includes('CANARIO-RONDA-A-notas'));
 
-  // O reteste: agora a tabela não entrega nada sem login.
+  // O conserto entra no código (o anon perde a tabela): o plano de hoje já não lê "notas", mas o reteste refaz a
+  // mesma leitura que provou o achado, e é o projeto hospedado que responde.
+  writeFileSync(join(raiz, 'supabase', 'migrations', '20260102000000_conserto.sql'), 'alter table public.notas enable row level security;\nrevoke all on public.notas from anon;\n');
+  assert.ok(!montarPlano(lerProjeto(raiz, { ronda: 'x' }), []).leituras.some((x) => x.objeto === 'notas'));
   const so = objetosDoReteste(arquivo, []);
   assert.deepEqual([...so], ['notas']);
-  await runRapidoProvar(raiz, { ronda: 'x', rede: redeFalsa(false), env, so, agora: new Date('2026-12-03T11:00:00Z') }, escrever);
+  const reteste = redeFalsa(false);
+  await runRapidoProvar(raiz, { ronda: 'x', rede: reteste, env, so, agora: new Date('2026-12-03T11:00:00Z') }, escrever);
+  assert.deepEqual(reteste.pedidos.map((x) => new URL(x.url).pathname), ['/rest/v1/notas'], 'só a leitura do achado');
   assert.equal(loadFindingStates(arquivo)[0]!.status, 'fechado');
 
   // Voltou a vazar, e a pessoa diz que é público de propósito.
@@ -363,4 +368,57 @@ test('o ambiente: RONDA_SEM_DOCKER força o rápido sem rodar o docker; com Dock
   const tem = detectarAmbiente(raiz, { env: {}, rodar, nodeVersao: '24.1.0' });
   assert.equal(tem.modo, 'completo');
   assert.equal(detectarAmbiente(raiz, { env: {}, rodar: () => { throw new Error('não tem'); }, nodeVersao: '22.0.0' }).node.ok, false);
+});
+
+test('a guarda que mora num helper: a função que chama quem olha a sessão não é definer sem guarda', () => {
+  const sql = `
+create function public.eh_membro(p_org uuid) returns boolean language sql stable security definer as $$
+  select exists (select 1 from public.membros m where m.org_id = p_org and m.usuario = auth.uid());
+$$;
+create function public.resumo() returns setof public.notas language sql stable security definer as $$
+  select * from public.notas n where public.eh_membro(n.org_id);
+$$;
+create function public.indireta() returns setof public.notas language sql stable security definer as $$
+  select * from public.resumo();
+$$;
+create function public.aberta() returns setof public.notas language sql stable security definer as $$
+  select * from public.notas;
+$$;`;
+  const s = lerSchema([['m.sql', sql]]);
+  const com = funcoesComGuarda(s.funcoes);
+  assert.deepEqual(s.funcoes.filter((f) => com.has(f)).map((f) => f.nome).sort(), ['eh_membro', 'indireta', 'resumo']);
+  const ids = suspeitasDoSchema(s, [], [], ['public']).map((x) => x.id);
+  assert.ok(ids.includes('definer-sem-guarda:aberta'));
+  assert.ok(!ids.some((i) => /definer-sem-guarda:(resumo|indireta|eh_membro)$/.test(i)));
+});
+
+test('o user_metadata por uma função de apoio: a policy que decide por ela é suspeita', () => {
+  const sql = `
+create table public.itens (id uuid primary key, org_id uuid);
+alter table public.itens enable row level security;
+create function public.org_do_token() returns uuid language sql stable as $$
+  select (auth.jwt() -> 'user_metadata' ->> 'org_id')::uuid;
+$$;
+create function public.minha_org() returns uuid language sql stable as $$ select public.org_do_token(); $$;
+create policy itens_da_org on public.itens for all to authenticated using (org_id = public.minha_org());
+create table public.outros (id uuid primary key, dono uuid);
+alter table public.outros enable row level security;
+create policy outros_do_dono on public.outros for all to authenticated using (dono = auth.uid());`;
+  const s = lerSchema([['m.sql', sql]]);
+  assert.deepEqual(funcoesDoMetadado(s.funcoes).map((f) => f.nome).sort(), ['minha_org', 'org_do_token']);
+  const sus = suspeitasDoSchema(s, [], [], ['public']).filter((x) => x.classe === 'metadados-do-usuario');
+  assert.deepEqual(sus.map((x) => x.objeto), ['itens']);
+  assert.match(sus[0]!.motivo, /pela função minha_org\(\)/);
+});
+
+test('a Edge que conta e depois insere vira suspeita de corrida; a que só insere, não', () => {
+  const raiz = projetoTemporario();
+  mkdirSync(join(raiz, 'supabase', 'functions', 'cota'), { recursive: true });
+  writeFileSync(
+    join(raiz, 'supabase', 'functions', 'cota', 'index.ts'),
+    "const { count } = await banco.from('pedidos').select('id', { count: 'exact', head: true });\nif ((count ?? 0) >= 5) throw new Error('cheio');\nawait banco.from('pedidos').insert({ x: 1 });\n",
+  );
+  const ids = lerProjeto(raiz, { ronda: 'x' }).suspeitas.map((s) => s.id);
+  assert.ok(ids.includes('corrida:edge:cota'));
+  assert.ok(!ids.includes('corrida:edge:avisa'));
 });

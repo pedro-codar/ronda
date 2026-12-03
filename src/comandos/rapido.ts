@@ -19,6 +19,7 @@ import {
   conferirAprovacao,
   gravarPublico,
   gravarRodada,
+  leituraDoReteste,
   lerJson,
   lerPublicos,
   montarPlano,
@@ -266,7 +267,7 @@ const ROTULO: Record<EvidenciaDeFora['veredito'], string> = {
 export interface OpcoesDaProva {
   ronda: string;
   url?: string;
-  /** Só estes objetos (o reteste). */
+  /** O reteste: só estes objetos, cada um com a mesma leitura que o provou (a da evidência gravada). */
   so?: ReadonlySet<string>;
   agora?: Date;
   rede?: Rede;
@@ -279,14 +280,17 @@ export async function runRapidoProvar(projeto: string | undefined, opcoes: Opcoe
   const l = lerEGravar(r, opcoes.ronda, opcoes.url, opcoes.agora);
   if ('erro' in l.projeto) throw new RefusedError(l.projeto.erro);
   const aprovacao = lerJson<Aprovacao>(pastas.aprovacao);
-  const plano = planoDe(r, l, aprovacao?.teto, opcoes.so);
+  const plano = opcoes.so ? planoDoReteste(pastas.evidencias, l, opcoes.so, aprovacao?.teto) : planoDe(r, l, aprovacao?.teto);
   conferirAprovacao(aprovacao, plano);
   if (!plano.leituras.length) {
     out('Nada para ler: o plano ficou vazio.');
     return 0;
   }
   const chave = lerChave(r.raiz, l.projeto.chave_de);
-  const rodada = await rodarPlano(plano, chave, { rpcs: new Set(l.rpcs_de_leitura), buckets: new Set(l.alvos.buckets) }, aprovacao!, {
+  // O reteste refaz a leitura que já foi feita, mesmo que o código de hoje não aponte mais a função ou o bucket.
+  const doPlano = (tipo: string) => plano.leituras.filter((x) => x.tipo === tipo).map((x) => (tipo === 'bucket' ? x.objeto.slice('bucket:'.length) : x.objeto));
+  const permitidas = { rpcs: new Set([...l.rpcs_de_leitura, ...(opcoes.so ? doPlano('função') : [])]), buckets: new Set([...l.alvos.buckets, ...(opcoes.so ? doPlano('bucket') : [])]) };
+  const rodada = await rodarPlano(plano, chave, permitidas, aprovacao!, {
     ...(opcoes.agora ? { agora: opcoes.agora } : {}),
     ...(opcoes.rede ? { rede: opcoes.rede } : {}),
     tabelasDoRepositorio: new Set([...l.alvos.tabelas, ...l.alvos.so_no_app, ...l.alvos.rpcs]),
@@ -312,6 +316,15 @@ export async function runRapidoProvar(projeto: string | undefined, opcoes: Opcoe
   const amb = detectarAmbiente(r.raiz, { env: opcoes.env ?? process.env });
   out(`Próximo passo: situacao --abrir (o painel). ${fraseDoCompleto(amb)}`);
   return 0;
+}
+
+/** O plano do reteste: a mesma leitura de cada achado, tirada da evidência que o provou (não do código de hoje). */
+function planoDoReteste(pastaEvidencias: string, l: Leitura, so: ReadonlySet<string>, teto?: number): Plano {
+  if ('erro' in l.projeto) throw new RefusedError(l.projeto.erro);
+  const host = l.projeto.host;
+  const t = Math.max(1, Math.min(teto ?? TETO_PADRAO, TETO_MAXIMO));
+  const leituras = [...so].map((objeto) => leituraDoReteste(pastaEvidencias, objeto, host, 'reteste'));
+  return { host, origem: l.projeto.url, leituras: leituras.slice(0, t), fora_do_teto: leituras.slice(t).map((x) => x.objeto), publicos: [], teto: t };
 }
 
 /** Os objetos do reteste: os achados provados de fora pedidos (ou todos os que não estão aceitos). */

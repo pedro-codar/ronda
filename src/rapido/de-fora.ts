@@ -2,7 +2,7 @@
 // de fora (guard.ts, assertPedidoDeFora). Só leitura (GET em tabelas, views e funções de leitura, e a listagem de
 // um bucket), com um teto pequeno de pedidos por rodada, um de cada vez, e só com a aprovação gravada para aquele
 // host. A evidência guarda a contagem, os nomes das colunas e uma amostra MASCARADA: nunca um valor real.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assertPedidoDeFora, checarChavePublica, RefusedError, type LeiturasPermitidas, type ProjetoDeFora } from '../guard.ts';
 import { writeFileAtomic } from '../lock.ts';
@@ -123,6 +123,39 @@ export function montarPlano(l: Leitura, publicos: readonly string[], teto = TETO
     publicos: todas.filter((x) => pub.has(x.objeto)).map((x) => x.objeto),
     teto: t,
   };
+}
+
+/**
+ * O reteste é a MESMA leitura que provou o achado: o pedido gravado na última evidência que vazou daquele objeto,
+ * não o que o código de hoje aponta (depois do conserto, o código já não aponta nada, e é justamente o projeto
+ * hospedado que precisa responder). Sem evidência, refaz a leitura padrão do tipo do alvo.
+ */
+export function leituraDoReteste(pastaEvidencias: string, objeto: string, host: string, porque: string): LeituraDeFora {
+  let ultima: EvidenciaDeFora | undefined;
+  const dias = existsSync(pastaEvidencias) ? readdirSync(pastaEvidencias).sort() : [];
+  for (const dia of dias) {
+    const pasta = join(pastaEvidencias, dia);
+    let nomes: string[];
+    try {
+      nomes = readdirSync(pasta).filter((n) => n.endsWith('.json')).sort();
+    } catch {
+      continue;
+    }
+    for (const n of nomes) {
+      const ev = lerJson<EvidenciaDeFora>(join(pasta, n));
+      if (ev && ev.objeto === objeto && ev.veredito === 'vazou') ultima = ev;
+    }
+  }
+  if (ultima) {
+    if (ultima.host !== host) throw new RefusedError(`a evidência de ${objeto} é de ${ultima.host}, e o projeto declarado agora é ${host}: o reteste só refaz a leitura no mesmo host. Rode rapido provar para o host novo.`);
+    const metodo = ultima.pedido.metodo === 'POST' ? 'POST' : 'GET';
+    return { tipo: ultima.tipo, objeto, metodo, caminho: ultima.pedido.caminho, ...(ultima.pedido.body !== undefined ? { body: ultima.pedido.body } : {}), porque };
+  }
+  if (objeto.startsWith('bucket:')) {
+    const b = objeto.slice('bucket:'.length);
+    return { tipo: 'bucket', objeto, metodo: 'POST', caminho: `/storage/v1/object/list/${b}`, body: { prefix: '', limit: 5, offset: 0 }, porque };
+  }
+  return { tipo: 'tabela', objeto, metodo: 'GET', caminho: `/rest/v1/${objeto}?select=*&limit=1`, porque };
 }
 
 /** A aprovação vale para o host do plano, e o plano não passa do teto aprovado. */

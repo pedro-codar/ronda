@@ -156,6 +156,8 @@ export interface Edge {
   pergunta_quem_chamou: boolean;
   /** Do config.toml ([functions.<nome>] verify_jwt); sem a linha, o padrão do Supabase é true. */
   verify_jwt: boolean;
+  /** O código conta (select com count) e depois insere: o desenho que a corrida fura. Só quando é verdade. */
+  conta_e_insere?: true;
 }
 
 export interface PastaDoApp {
@@ -813,6 +815,7 @@ export function lerEdges(raiz: string, verifyJwt: Record<string, boolean>): Edge
     const rpcs = new Set<string>();
     let servico = false;
     let quem = false;
+    let contaEInsere = false;
     for (const arq of arquivos) {
       const texto = readFileSync(arq, 'utf8');
       for (const v of todos(texto, /Deno\.env\.get\(\s*['"`]([A-Za-z0-9_]+)['"`]/g)) variaveis.add(v);
@@ -833,6 +836,8 @@ export function lerEdges(raiz: string, verifyJwt: Record<string, boolean>): Edge
       ch.rpcs.forEach((r) => rpcs.add(r));
       if (/SERVICE_ROLE/.test(texto)) servico = true;
       if (/auth\s*\.\s*getUser\(|auth\s*\.\s*getClaims\(/.test(texto)) quem = true;
+      const conta = /\{\s*count\s*:/.exec(texto);
+      if (conta && /\.\s*(?:insert|upsert)\s*\(/.test(texto.slice(conta.index))) contaEInsere = true;
     }
     // O que ela alcança pelo código compartilhado (../_shared/) e pelas Edges que chama: o mesmo leitor do req.
     for (const h of hostsDaEdge(raiz, nome)) hosts.add(h);
@@ -848,6 +853,7 @@ export function lerEdges(raiz: string, verifyJwt: Record<string, boolean>): Edge
       usa_chave_de_servico: servico,
       pergunta_quem_chamou: quem,
       verify_jwt: verifyJwt[nome] ?? true,
+      ...(contaEInsere ? { conta_e_insere: true as const } : {}),
     });
   }
   return out;
