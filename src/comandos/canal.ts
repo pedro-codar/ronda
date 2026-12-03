@@ -453,6 +453,7 @@ export async function sendCanal(ctx: Contexto, input: CanalInput, deps: CanalDep
       area: plan.area,
       date,
       como: nomes[i]!,
+      pista: ctx.pista,
       rotulo: plan.ouvintes.length > 1 ? `${plan.rotulo} (${nomes[i]})` : plan.rotulo,
       writes: tracked,
       request: {

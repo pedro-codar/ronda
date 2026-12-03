@@ -4,7 +4,9 @@
 import { existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { baseName, DANGERS, loadFindingStates, loadInspections, type Danger, type FindingState, type Inspection, type InspectionResult } from '../achados.ts';
-import { lerHistorico, type Rodada } from '../agenda.ts';
+import { lerEmCurso, lerHistorico, MINUTOS_DA_RODADA, type Rodada } from '../agenda.ts';
+import { exclusivoAtual, pistaDoExclusivo } from '../exclusivo.ts';
+import { reservas } from '../pista.ts';
 import { evidenceFile } from '../evidencia.ts';
 import { lerEstadoDoLab, type EstadoDoLab } from '../laboratorio.ts';
 import { lerPendencias, naCaixa, type Pendencia } from '../pendencias.ts';
@@ -85,6 +87,15 @@ export interface AreaNoPainel {
   fechados: number;
   aceitos: number;
   ultimaRodada?: { data: string; relatorio?: string; caminhoDoRelatorio?: string; escopo: string };
+  /** A área está sendo inspecionada agora, nesta pista (uma pista aberta com ela). */
+  emInspecao?: number;
+}
+
+/** O que corre agora: as pistas abertas, quem está com o exclusivo e a rodada automática em curso. */
+export interface AgoraNoPainel {
+  pistas: Array<{ pista: number; para: string; areas: string[]; desde: string }>;
+  exclusivo?: { para: string; pista: number; ate: string };
+  rodadaAutomatica?: string;
 }
 
 export interface Situacao {
@@ -100,6 +111,8 @@ export interface Situacao {
   pendencias: Pendencia[];
   /** A última rodada automática (do histórico da agenda), se houve. */
   ultimaAutomatica?: Rodada;
+  /** O que corre agora (várias inspeções ao mesmo tempo, cada uma na sua pista). */
+  agora?: AgoraNoPainel;
 }
 
 const ABERTO = (s: FindingState['status']) => s === 'aberto' || s === 'corrigido';
@@ -295,7 +308,9 @@ export function lerSituacao(
   const doPerfil = perfil.estado === 'ok' ? perfil.areas : [];
   const nomes = [...doPerfil.map((a) => a.nome)];
   const deFora = [...new Set([...estados.map((f) => f.area), ...inspecoes.map((i) => i.area)])].filter((n) => !nomes.includes(n)).sort();
+  const pistas = reservas(dados, geradoEm.getTime());
   const areas: AreaNoPainel[] = [...nomes, ...deFora].map((nome) => {
+    const emInspecao = pistas.find((r) => r.areas.includes(nome))?.pista;
     const daArea = estados.filter((f) => f.area === nome);
     const ultima = inspecoes.filter((i) => i.area === nome && !i.live).at(-1);
     const descricao = doPerfil.find((a) => a.nome === nome)?.descricao;
@@ -307,6 +322,7 @@ export function lerSituacao(
       abertos: daArea.filter((f) => EXPOSTO(f.status, f.live)).length,
       fechados: daArea.filter((f) => f.status === 'fechado' && !EXPOSTO(f.status, f.live)).length,
       aceitos: daArea.filter((f) => f.status === 'aceito').length,
+      ...(emInspecao !== undefined ? { emInspecao } : {}),
       ...(ultima
         ? {
             ultimaRodada: {
@@ -327,6 +343,17 @@ export function lerSituacao(
     pendencias = [];
   }
   const ultimaAutomatica = lerHistorico(dados).at(-1);
+  const ex = exclusivoAtual(dados, geradoEm.getTime());
+  const emCurso = lerEmCurso(dados);
+  const rodadaAutomatica = emCurso && geradoEm.getTime() - Date.parse(emCurso.inicio) < MINUTOS_DA_RODADA * 60_000 ? emCurso.inicio : undefined;
+  const agora: AgoraNoPainel | undefined =
+    pistas.length || ex || rodadaAutomatica
+      ? {
+          pistas: pistas.map((r) => ({ pista: r.pista, para: r.para, areas: r.areas, desde: r.desde })),
+          ...(ex ? { exclusivo: { para: ex.para, pista: pistaDoExclusivo(ex), ate: ex.ate } } : {}),
+          ...(rodadaAutomatica ? { rodadaAutomatica } : {}),
+        }
+      : undefined;
 
   return {
     geradoEm,
@@ -338,6 +365,7 @@ export function lerSituacao(
     rodadas: inspecoes.length,
     pendencias,
     ...(ultimaAutomatica ? { ultimaAutomatica } : {}),
+    ...(agora ? { agora } : {}),
   };
 }
 

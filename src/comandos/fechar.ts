@@ -38,6 +38,8 @@ export interface CloseInput {
   merged?: (commit: string) => boolean;
   /** A rodada foi contra o laboratório do ar, neste commit (fechar --lab): o reteste vai para o "no ar". */
   live?: { commit: string };
+  /** A pista em que a rodada correu (vai para o registro). */
+  pista?: number;
   /** O catálogo do projeto: as classes (com quando foram aprovadas) e o que cada rodada (dia e área) ensinou. */
   projectCatalog?: {
     classes: ReadonlyArray<{ id: string; approved?: string }>;
@@ -121,6 +123,7 @@ export function closeRound(input: CloseInput): CloseResult {
     ...(input.date ? { date: input.date } : {}),
     ...(input.merged ? { merged: input.merged } : {}),
     ...(input.live ? { live: input.live } : {}),
+    ...(input.pista ? { pista: input.pista } : {}),
   });
   return { ok: true, round, record };
 }

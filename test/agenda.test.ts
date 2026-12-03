@@ -8,7 +8,8 @@ import { areasDosArquivos, lerHistorico, lerVisto, PARA_DA_RODADA, PROJETO_INTEI
 import { RONDA_DIR, rodar, SAIDA } from '../src/cli.ts';
 import { cronDoIntervalo, runAgendaFim, runAgendaGatilho, runAgendaVer, schtasksDoIntervalo, scriptDoSistema } from '../src/comandos/agenda.ts';
 import { abrirContexto } from '../src/contexto.ts';
-import { exclusivoAtual } from '../src/exclusivo.ts';
+import { exclusivoAtual, pegarExclusivo, soltarExclusivo } from '../src/exclusivo.ts';
+import { reservarPista, soltarPista } from '../src/pista.ts';
 import { lerPendencias, novaPendencia, responderPendencia } from '../src/pendencias.ts';
 import { conferirPerfilCru, lerPerfil, perfilEmTexto } from '../src/perfil-projeto.ts';
 
@@ -70,13 +71,15 @@ test('primeira rodada: tudo; outra ao mesmo tempo é recusada; depois do fim, se
   assert.equal(r1.codigo, 0);
   assert.match(r1.texto, /Primeira rodada[^]*organizacao: primeira rodada[^]*tarefas[^]*cobranca[^]*projeto-inteiro/);
   assert.match(r1.texto, /árvore está limpa, na branch main/);
-  assert.equal(exclusivoAtual(dados)?.para, PARA_DA_RODADA, 'o exclusivo é da rodada');
+  assert.equal(exclusivoAtual(dados), undefined, 'a rodada não segura o exclusivo: as áreas dela correm em pistas');
+  assert.ok(existsSync(join(dados, 'agenda', 'em-curso.json')), 'a rodada fica em curso');
 
   const r2 = await gatilho(dir);
-  assert.equal(r2.codigo, SAIDA.ocupado, 'outra rodada (ou inspeção) com o exclusivo: termina');
+  assert.equal(r2.codigo, SAIDA.ocupado, 'outra rodada em curso: termina');
+  assert.match(r2.texto, /outra rodada automática em curso/);
 
   fim(dir, 'achou 2, consertou 1');
-  assert.equal(exclusivoAtual(dados), undefined, 'o fim solta o exclusivo');
+  assert.equal(existsSync(join(dados, 'agenda', 'em-curso.json')), false, 'o fim tira a rodada de curso');
   assert.ok(lerVisto(dados), 'o que ela viu ficou guardado');
 
   const t0 = Date.now();
@@ -232,4 +235,26 @@ test('agenda ver: o script do agendador só chama o Claude se há trabalho, e o 
   assert.match(texto, /Agenda do perfil: agendador do sistema, a cada 1 h/);
   assert.match(texto, /- sistema \(a do perfil\)[^]*- app[^]*- loop: [^]*\/loop 60m Ronda: rode a rodada automática/);
   assert.doesNotMatch(texto, /https?:\/\//, 'nada de endereço de fora');
+});
+
+test('a rodada não começa com o exclusivo de alguém nem com uma inspeção correndo em pistas', async () => {
+  const dir = projeto();
+  const dados = join(dir, '.ronda', 'dados');
+  const travas = join(dados, 'travas');
+  pegarExclusivo(dados, travas, 'configuração do Auth', { pista: 3 });
+  const r1 = await gatilho(dir);
+  assert.equal(r1.codigo, SAIDA.ocupado);
+  assert.match(r1.texto, /configuração do Auth/);
+  soltarExclusivo(dados, travas);
+
+  reservarPista(dados, travas, 'inspeção da área tarefas', { areas: ['tarefas'] });
+  const r2 = await gatilho(dir);
+  assert.equal(r2.codigo, SAIDA.ocupado);
+  assert.match(r2.texto, /em pistas: pista 2/);
+  soltarPista(dados, travas, 2);
+
+  const r3 = await gatilho(dir);
+  assert.equal(r3.codigo, 0);
+  assert.match(r3.texto, new RegExp(`--para "${PARA_DA_RODADA}"`));
+  assert.deepEqual(lerHistorico(dados).map((r) => r.resultado), ['ocupado', 'ocupado']);
 });

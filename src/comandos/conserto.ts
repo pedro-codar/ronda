@@ -29,6 +29,7 @@ import {
   type RegressionEntry,
 } from '../conserto.ts';
 import type { Contexto } from '../contexto.ts';
+import { pedidoNaPista } from '../pista.ts';
 import { withReadOnly } from '../db.ts';
 import { localDate, readEvidence, type Evidence } from '../evidencia.ts';
 import { changedSince, currentBranch, headCommit, isRepo, refExists, uncommitted } from '../git.ts';
@@ -115,13 +116,15 @@ export async function runConsertoRefazer(ctx: Ctx, ids: readonly string[], deps:
       return { before };
     }
     try {
+      // A prova de outra pista é refeita aqui, na pista 1: os ids, os e-mails e os canários dela viram os da 1.
+      const pedido = pedidoNaPista(ctx.projeto, before.pista, (ctx as Partial<Contexto>).pista ?? 1, before.request);
       const { id: newId, ev } = await send({
         area,
         como: before.como,
         method: before.request.method,
-        path: before.request.path,
-        ...(before.request.body !== undefined ? { body: before.request.body } : {}),
-        ...(before.request.headers ? { headers: headersOf(before) } : {}),
+        path: pedido.path,
+        ...(pedido.body !== undefined ? { body: pedido.body } : {}),
+        ...(pedido.headers ? { headers: headersOf({ ...before, request: pedido }) } : {}),
         ...(before.repeat ? { repetir: before.repeat.times, ...(before.repeat.parallel ? { paralelo: true } : {}) } : {}),
         rotulo,
       });

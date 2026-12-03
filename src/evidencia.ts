@@ -62,6 +62,8 @@ export interface Evidence {
   date: string;
   /** Quem mandou: sem-login ou o apelido da conta do cenário. */
   como: string;
+  /** A pista do cenário em que foi mandada (src/pista.ts): as contas e as marcas são as dela. Sem ela, a 1. */
+  pista?: number;
   rotulo: string;
   /** O pedido escreve (não é GET, ou é Auth ou Edge Function)? */
   writes: boolean;
@@ -101,6 +103,8 @@ export interface Evidence {
   };
   /** Os canários do cenário que vieram na resposta (ajuda a ler; não é veredito). */
   canarios?: string[];
+  /** Os canários de OUTRAS pistas na resposta: a leitura alcança o cenário de outra pista (no controle, é colisão). */
+  outrasPistas?: Array<{ pista: number; textos: string[] }>;
   /** Só com --repetir: o status de cada tentativa e a contagem. */
   repeat?: {
     times: number;

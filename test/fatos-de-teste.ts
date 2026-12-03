@@ -88,6 +88,7 @@ export const perfil: Perfil = {
   no_ar: { fonte: 'branch', ref: 'main' },
   laboratorio: { usar: false, deslocamento: 1000 },
   automacao: 2,
+  pistas: 4,
   conserto: { base: 'main', prefixo: 'ronda/', migrations: 'supabase/migrations' },
   dados: { schemas: ['public'], buckets: [] },
   servicos_de_fora: [],
