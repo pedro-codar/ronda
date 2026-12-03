@@ -77,9 +77,18 @@ Sempre estas três:
 2. **Onde o conserto chega:** a branch de onde o conserto sai e para onde a PR aponta. Padrão: a
    `git.branch_padrao`; sem ela, a `git.branch_atual`; sem git, `main`. O prefixo da branch do conserto é
    `ronda/` e as migrations novas vão para `supabase/migrations`, salvo resposta diferente.
-3. **Como saber o que está no ar:** a branch que está publicada (`"fonte": "branch"`), um padrão de tag
-   (`"tag"`), um jeito que a pessoa descreve (`"manual"`, com `nota`), ou não se sabe (`"desconhecido"`).
-   Padrão: com `git.branch_padrao`, a branch padrão; sem ela, `"desconhecido"`.
+3. **Como saber o que está no ar, e se o Ronda sobe o laboratório do ar:** a branch que está publicada
+   (`"fonte": "branch"`), a tag mais nova de um padrão (`"tag"`, com `"ref": "v*"`), um comando local que
+   escreve o commit na primeira linha (`"comando"`, com `"comando"`; só lê o que está na máquina, ex.: `git
+   describe --tags --abbrev=0`), um jeito que a pessoa descreve (`"manual"`, com `nota`), ou não se sabe
+   (`"desconhecido"`). E se o projeto usa o **laboratório do ar** (um 2º Supabase local com o código do commit
+   publicado e só os dados de teste, para provar o que está no ar sem tocar na produção; veja `LABORATORIO.md`):
+   `"laboratorio": { "usar": true, "deslocamento": 1000 }`, com as portas do `config.toml` mais o deslocamento.
+   Deduza antes de perguntar: com `git.tags.quantas` > 0 e as tags com cara de versão, proponha `"tag"` com o
+   padrão delas; senão, com `git.branch_padrao`, a branch padrão; sem nenhum dos dois, `"desconhecido"`. O
+   padrão do laboratório é **sim** quando o no_ar é branch, tag ou comando, e **não** quando é manual ou
+   desconhecido (sem saber o commit, o laboratório pede o `--commit` toda vez). Se a pessoa já pediu o
+   laboratório no pedido, a resposta é dela: `"laboratorio": "pessoa"` em `origem`.
 
 E só se a descoberta deixou dúvida (cada uma também com o padrão):
 
@@ -212,12 +221,13 @@ pare e mostre à pessoa o que falta e por quê.
   "areas": [ { "nome": "<area>", "descricao": "<o que é>", "tabelas": [], "funcoes": [], "edges": [], "buckets": [], "app": [] } ],
   "sem_canario": [ { "tabela": "<tabela>", "motivo": "<por quê>" } ],
   "no_ar": { "fonte": "branch", "ref": "<branch>" },
+  "laboratorio": { "usar": true, "deslocamento": 1000 },
   "automacao": 2,
   "agenda": { "via": "app | loop | sistema (só no nível 4; sem nível 4, omita)", "intervalo": 60 },
   "conserto": { "base": "<branch>", "prefixo": "ronda/", "migrations": "supabase/migrations" },
   "dados": { "schemas": ["public"], "buckets": [] },
   "servicos_de_fora": [ { "nome": "<serviço>", "edges": [], "hosts": [], "variaveis": [], "no_local": "<o que acontece no local>" } ],
-  "origem": { "automacao": "padrao", "conserto": "padrao", "no_ar": "padrao" }
+  "origem": { "automacao": "padrao", "conserto": "padrao", "no_ar": "padrao", "laboratorio": "padrao" }
 }
 ```
 

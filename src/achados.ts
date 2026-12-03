@@ -6,7 +6,13 @@
 // protegido (controle e ataque gravados pelo `req`). Achado fechado que volta a vazar REABRE sozinho.
 // "Corrigido" é o conserto provado pelo `conserto provar` (o mesmo ataque recusado, quem tem direito ainda
 // consegue, nenhuma regressão), numa branch que ainda não entrou na base; ele leva as evidências de antes e de
-// depois (src/conserto.ts). "Aceito" (aberto de propósito, com o motivo) se marca à mão. Quem lê, muda e grava segura a trava do estado: duas sessões ao mesmo tempo recebem números
+// depois (src/conserto.ts). "Aceito" (aberto de propósito, com o motivo) se marca à mão.
+//
+// O estado é o do CÓDIGO (o desenvolvimento e a base). O que está NO AR é outro eixo, em `live`: a última
+// rodada contra o laboratório do ar (`fechar --lab`, src/laboratorio.ts) diz se o mesmo alvo, com o mesmo
+// atacante, vazou ou foi recusado no commit que está publicado. O reteste contra o ar nunca muda o estado: um
+// achado pode estar fechado no código e ainda no ar (falta publicar), ou aberto só no código (ainda não foi ao
+// ar). Quem lê, muda e grava segura a trava do estado: duas sessões ao mesmo tempo recebem números
 // diferentes e nenhuma apaga a entrada da outra.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -40,6 +46,19 @@ export interface FindingEvent {
   note: string;
 }
 
+/** O que a última rodada contra o laboratório do ar disse do achado. */
+export interface LiveState {
+  verdict: 'vazou' | 'protegido';
+  /** O commit (curto) que estava no laboratório. */
+  commit: string;
+  /** Vazou: o primeiro commit do ar em que o Ronda o viu vazar, sem recusa no meio. */
+  since?: string;
+  /** O dia da rodada (AAAA-MM-DD). */
+  date: string;
+  /** As evidências da rodada (na pasta das evidências do laboratório). */
+  evidence: string[];
+}
+
 export interface FindingState {
   id: string;
   /** O objeto atacado: função, tabela, view ou endpoint (sem a assinatura). */
@@ -53,6 +72,8 @@ export interface FindingState {
   reason?: string;
   /** A prova do conserto (corrigido, e o fechado que passou por ela): as evidências de antes e de depois. */
   fix?: FixProof;
+  /** No ar: a última rodada contra o laboratório (fechar --lab). Sem isto, nunca foi testado no ar. */
+  live?: LiveState;
   history: FindingEvent[];
 }
 
@@ -109,6 +130,12 @@ export function parseFindingStates(source: string, file: string): FindingState[]
       const fx = f.fix as Partial<FixProof>;
       if (!fx || typeof fx !== 'object' || typeof fx.date !== 'string' || typeof fx.before?.attack !== 'string' || typeof fx.after?.attack !== 'string') {
         throw new FindingError(`${where}: "fix" é a prova do conserto (date, before.attack, after.attack): só o conserto provar a grava.`);
+      }
+    }
+    if (f.live !== undefined) {
+      const l = f.live as Partial<LiveState>;
+      if (!l || typeof l !== 'object' || (l.verdict !== 'vazou' && l.verdict !== 'protegido') || typeof l.commit !== 'string' || typeof l.date !== 'string' || !Array.isArray(l.evidence)) {
+        throw new FindingError(`${where}: "live" é o que a rodada contra o laboratório do ar disse (verdict, commit, date, evidence): só o fechar --lab o grava.`);
       }
     }
     if (!Array.isArray(f.history) || f.history.length === 0) throw new FindingError(`${where}: falta "history".`);
@@ -296,6 +323,37 @@ export function applyRoundRetest(
   return { findings: next, closed, reopened, waiting };
 }
 
+/**
+ * O reteste contra o ar, no `fechar --lab`. Para cada achado com resultado na rodada (o mesmo alvo e o MESMO
+ * atacante): algum vazou, o achado está no ar; senão, o ar recusa. Grava em `live` e acrescenta a linha no
+ * histórico; o estado do achado (o do código) não muda.
+ */
+export function applyLiveRetest(
+  findings: readonly FindingState[],
+  outcomes: readonly RoundOutcome[],
+  date: string,
+  scope: string,
+  commit: string,
+): { findings: FindingState[]; leaking: string[]; refused: string[] } {
+  const leaking: string[] = [];
+  const refused: string[] = [];
+  const day = date.slice(0, 10);
+  const next = findings.map((f) => {
+    const mine = outcomes.filter((o) => baseName(o.target) === f.target && o.attacker === f.attacker);
+    if (!mine.length) return f;
+    const leaked = mine.filter((o) => o.outcome === 'vazou');
+    const list = leaked.length ? leaked : mine;
+    const evidence = [...new Set(list.flatMap((o) => o.evidence))];
+    const live: LiveState = leaked.length
+      ? { verdict: 'vazou', commit, since: f.live?.verdict === 'vazou' ? (f.live.since ?? f.live.commit) : commit, date: day, evidence }
+      : { verdict: 'protegido', commit, date: day, evidence };
+    (leaked.length ? leaking : refused).push(f.id);
+    const note = `no ar (${commit}): ${leaked.length ? 'vazou' : 'recusado'} (${scope}; evidências do laboratório ${evidence.join(', ')})`;
+    return { ...f, live, history: [...f.history, { date: day, status: f.status, note }] };
+  });
+  return { findings: next, leaking, refused };
+}
+
 export interface InspectionResult {
   target: string;
   class: string;
@@ -316,8 +374,13 @@ export interface Inspection {
   scope: string;
   attackers: string[];
   who: string;
-  /** O commit do projeto inspecionado, quando é um repositório git. */
+  /** O commit do projeto inspecionado, quando é um repositório git (na rodada do ar, o commit do laboratório). */
   commit?: string;
+  /** A rodada foi contra o laboratório do ar (fechar --lab): as evidências estão na pasta do laboratório. */
+  live?: boolean;
+  /** Na rodada do ar: os achados que vazaram no ar e os que o ar recusou. */
+  liveLeaking?: string[];
+  liveRefused?: string[];
   counts: Record<string, number>;
   leaked: string[];
   closed: string[];
@@ -383,6 +446,8 @@ export interface RecordInput {
   files: StateFiles;
   /** O commit do conserto já entrou na base? (o reteste só fecha o corrigido que entrou) */
   merged?: (commit: string) => boolean;
+  /** A rodada foi contra o laboratório do ar, neste commit: o reteste vai para `live`, e o estado não muda. */
+  live?: { commit: string };
 }
 
 export interface RecordedInspection {
@@ -398,10 +463,20 @@ export interface RecordedInspection {
 export function recordInspection(input: RecordInput): RecordedInspection {
   const date = (input.date ?? new Date()).toISOString();
   const findings = loadFindingStates(input.files.findings);
-  const retest = applyRoundRetest(findings, input.roundOutcomes, date, input.scope, input.merged);
-  if (retest.closed.length || retest.reopened.length) checkedSave(retest.findings, input.files.findings);
+  let retest: { closed: string[]; reopened: string[]; waiting: string[] };
+  let live: { leaking: string[]; refused: string[] } | undefined;
+  if (input.live) {
+    const r = applyLiveRetest(findings, input.roundOutcomes, date, input.scope, input.live.commit);
+    if (r.leaking.length || r.refused.length) checkedSave(r.findings, input.files.findings);
+    retest = { closed: [], reopened: [], waiting: [] };
+    live = r;
+  } else {
+    const r = applyRoundRetest(findings, input.roundOutcomes, date, input.scope, input.merged);
+    if (r.closed.length || r.reopened.length) checkedSave(r.findings, input.files.findings);
+    retest = r;
+  }
   const leaked = [...new Set(input.roundOutcomes.filter((o) => o.outcome === 'vazou').map((o) => baseName(o.target)))].sort();
-  const commit = commitOf(input.repo);
+  const commit = input.live ? input.live.commit : commitOf(input.repo);
   const inspection: Inspection = {
     date,
     area: input.area,
@@ -409,6 +484,7 @@ export function recordInspection(input: RecordInput): RecordedInspection {
     attackers: input.attackers,
     who: whoIsRunning(input.repo),
     ...(commit ? { commit } : {}),
+    ...(live ? { live: true, liveLeaking: live.leaking, liveRefused: live.refused } : {}),
     counts: input.counts,
     leaked,
     closed: retest.closed,
@@ -450,7 +526,7 @@ function replaceSameRound(dir: string, inspection: Inspection): string[] {
     } catch {
       continue;
     }
-    if (old.area !== inspection.area || old.rodada !== inspection.rodada) continue;
+    if (old.area !== inspection.area || old.rodada !== inspection.rodada || Boolean(old.live) !== Boolean(inspection.live)) continue;
     const theirs = evidenceIds(old.results);
     if (mine.size && theirs.size && ![...mine].some((id) => theirs.has(id))) continue;
     const closed = new Set([...(old.closed ?? []), ...inspection.closed]);
@@ -459,6 +535,10 @@ function replaceSameRound(dir: string, inspection: Inspection): string[] {
     for (const id of inspection.reopened) closed.delete(id);
     inspection.closed = [...closed].sort();
     inspection.reopened = [...reopened].sort();
+    if (inspection.live) {
+      inspection.liveLeaking = [...new Set([...(old.liveLeaking ?? []).filter((id) => !inspection.liveRefused?.includes(id)), ...(inspection.liveLeaking ?? [])])].sort();
+      inspection.liveRefused = [...new Set([...(old.liveRefused ?? []).filter((id) => !inspection.liveLeaking?.includes(id)), ...(inspection.liveRefused ?? [])])].sort();
+    }
     unlinkSync(join(dir, f));
     replaced.push(f);
   }

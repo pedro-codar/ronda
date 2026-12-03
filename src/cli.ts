@@ -18,6 +18,7 @@ import { descreverExclusivo, exclusivoAtual, ExclusivoOcupado, pegarExclusivo, s
 import { runSituacao } from './comandos/situacao.ts';
 import { parseBody, runReq, undoGitBashPath } from './comandos/req.ts';
 import { runToken } from './comandos/token.ts';
+import { runLabParar, runLabReteste, runLabSituacao, runLabSubir } from './comandos/laboratorio.ts';
 import { UsageError } from './comandos/uso.ts';
 import { abrirContexto, type Contexto } from './contexto.ts';
 import { isMergedInto } from './git.ts';
@@ -110,15 +111,26 @@ Comandos:
              a caixa de pendências: a rodada guarda a dúvida e segue; a pessoa responde quando puder; a
              rodada seguinte lê a resposta, age e resolve
   token      as chaves e os logins do cenário, para refazer os curls das evidências (eval)
+  lab subir [--commit <commit|tag|branch>] | situacao | parar
+             o laboratório do ar: um 2º Supabase local com o CÓDIGO do commit que está no ar (o perfil
+             diz qual: branch, tag ou comando), em portas e project_id próprios, com o cenário de teste
+             (nunca os dados do ar). "parar" derruba só ele e apaga a cópia
+  lab reteste [F-NNN ...]
+             refaz contra o ar a prova de cada achado e escreve o rascunho da rodada do ar para o
+             Claude julgar; "fechar --lab" grava o "no ar" de cada achado
+
+  --lab      em descobrir, mapa, varredura, req, cenario, token, exclusivo, achado e fechar: fala com o
+             laboratório do ar em vez do Supabase de desenvolvimento
   versao     mostra a versão instalada
   ajuda      esta mensagem
 
 O perfil nasce com o "iniciar" da skill do Ronda (descobrir, perguntas, cenário, conferir).
 A inspeção completa segue o roteiro da skill (skills/ronda/INSPECIONAR.md): mapa, varredura, req, achado, fechar.
 O conserto segue skills/ronda/CONSERTAR.md: conserto refazer, o julgamento, conserto provar.
+O laboratório do ar segue skills/ronda/LABORATORIO.md: lab subir, inspeção com --lab, fechar --lab, lab parar.
 A rodada automática (nível 4) segue skills/ronda/AUTOMATICO.md: agenda gatilho, o que mudou, agenda fim.`;
 
-const PROJETO = { projeto: { type: 'string' } } as const;
+const PROJETO = { projeto: { type: 'string' }, lab: { type: 'boolean' } } as const;
 
 function opcoes<T extends NonNullable<ParseArgsConfig['options']>>(args: string[], options: T) {
   try {
@@ -131,6 +143,16 @@ function opcoes<T extends NonNullable<ParseArgsConfig['options']>>(args: string[
 function exige(valor: string | undefined, nome: string): string {
   if (valor === undefined || !valor.trim()) throw new UsageError(`falta --${nome}.`);
   return valor;
+}
+
+/** O contexto do comando: o desenvolvimento, ou o laboratório do ar com --lab. */
+function contexto(values: { projeto?: string; lab?: boolean }): Contexto {
+  return abrirContexto(values.projeto, undefined, { lab: values.lab === true });
+}
+
+/** O comando não fala com o laboratório: --lab é recusado em vez de ignorado. */
+function semLab(values: { lab?: boolean }, comando: string, porque: string): void {
+  if (values.lab) throw new UsageError(`${comando} não tem --lab: ${porque}`);
 }
 
 function stateFiles(ctx: Contexto) {
@@ -151,10 +173,11 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
       return SAIDA.ok;
     case 'descobrir': {
       const { values } = opcoes(resto, { json: { type: 'boolean' } });
-      return runDescobrir(abrirContexto(values.projeto), versao(), { json: values.json === true }, escrever);
+      return runDescobrir(contexto(values), versao(), { json: values.json === true }, escrever);
     }
     case 'perfil': {
       const { values, positionals } = opcoes(resto, {});
+      semLab(values, 'perfil', 'o perfil é um só, o do projeto.');
       const ctx = abrirContexto(values.projeto);
       if (positionals[0] === 'conferir') return runPerfilConferir(ctx, escrever);
       if (positionals[0] === 'ver') return runPerfilVer(ctx, escrever);
@@ -162,7 +185,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
     }
     case 'cenario': {
       const { values, positionals } = opcoes(resto, {});
-      const ctx = abrirContexto(values.projeto);
+      const ctx = contexto(values);
       if (positionals[0] === 'criar') return runCenarioCriar(ctx, escrever);
       if (positionals[0] === 'conferir') return runCenarioConferir(ctx, escrever);
       if (positionals[0] === 'apagar') return runCenarioApagar(ctx, escrever);
@@ -189,7 +212,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
         values['body-arquivo'] !== undefined
           ? parseBody(readFileSync(values['body-arquivo'], 'utf8'), values['body-arquivo'])
           : parseBody(values.body);
-      const ctx = abrirContexto(values.projeto);
+      const ctx = contexto(values);
       return runReq(
         ctx,
         {
@@ -218,7 +241,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
         estado: { type: 'string' },
         motivo: { type: 'string' },
       });
-      const ctx = abrirContexto(values.projeto);
+      const ctx = contexto(values);
       const [sub, id] = positionals;
       if (sub === 'ver') return runAchadoVer(id, stateFiles(ctx), escrever);
       const contas = Object.keys(ctx.cenario().contas);
@@ -257,10 +280,11 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
     }
     case 'fechar': {
       const { values } = opcoes(resto, { area: { type: 'string' }, dia: { type: 'string' } });
-      const ctx = abrirContexto(values.projeto);
+      const ctx = contexto(values);
       const cenario = ctx.cenario();
-      // O reteste só fecha o corrigido cujo conserto já entrou na base do perfil.
-      const base = temPerfil(ctx.projeto) ? carregarPerfil(ctx.projeto).conserto.base : undefined;
+      // O reteste só fecha o corrigido cujo conserto já entrou na base do perfil. Contra o ar, o reteste vai para
+      // o "no ar" do achado e o estado do código não muda.
+      const base = !ctx.lab && temPerfil(ctx.projeto) ? carregarPerfil(ctx.projeto).conserto.base : undefined;
       return runFechar(
         {
           area: exige(values.area, 'area'),
@@ -271,7 +295,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
           evidenceRoot: ctx.dirs.evidencias,
           reportsDir: ctx.dirs.relatorios,
           files: stateFiles(ctx),
-          repo: ctx.projeto.raiz,
+          ...(ctx.lab ? { live: { commit: ctx.lab.estado.curto } } : { repo: ctx.projeto.raiz }),
           ...(base ? { merged: (commit: string) => isMergedInto(ctx.projeto.raiz, commit, base) !== false } : {}),
         },
         escrever,
@@ -281,6 +305,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
     case 'conserto': {
       const { values, positionals } = opcoes(resto, { dia: { type: 'string' } });
       const [sub, ...ids] = positionals;
+      semLab(values, 'conserto', 'o conserto se aplica e se prova no Supabase de desenvolvimento; o ar se confere com "lab reteste" e "fechar --lab".');
       const ctx = abrirContexto(values.projeto);
       if (sub === 'refazer') {
         if (values.dia !== undefined) throw new UsageError('o refazer é sempre de hoje; --dia é do provar.');
@@ -294,12 +319,12 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
     }
     case 'mapa': {
       const { values } = opcoes(resto, { area: { type: 'string' }, json: { type: 'boolean' } });
-      return runMapa(abrirContexto(values.projeto), versao(), { ...(values.area ? { area: values.area } : {}), json: values.json === true }, escrever);
+      return runMapa(contexto(values), versao(), { ...(values.area ? { area: values.area } : {}), json: values.json === true }, escrever);
     }
     case 'varredura': {
       const { values } = opcoes(resto, { area: { type: 'string' }, 'sem-area': { type: 'boolean' }, 'sem-login': { type: 'boolean' }, como: { type: 'string', multiple: true } });
       return runVarredura(
-        abrirContexto(values.projeto),
+        contexto(values),
         versao(),
         { ...(values.area !== undefined ? { area: values.area } : {}), semArea: values['sem-area'] === true, semLogin: values['sem-login'] === true, ...(values.como ? { como: values.como } : {}) },
         escrever,
@@ -307,7 +332,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
     }
     case 'exclusivo': {
       const { values, positionals } = opcoes(resto, { para: { type: 'string' }, minutos: { type: 'string' } });
-      const ctx = abrirContexto(values.projeto);
+      const ctx = contexto(values);
       if (positionals[0] === 'pegar') {
         const minutos = values.minutos === undefined ? undefined : Number(values.minutos);
         if (minutos !== undefined && (!Number.isInteger(minutos) || minutos < 1 || minutos > 480)) throw new UsageError('--minutos vai de 1 a 480.');
@@ -329,6 +354,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
     }
     case 'situacao': {
       const { values } = opcoes(resto, { abrir: { type: 'boolean' } });
+      semLab(values, 'situacao', 'a página é uma só e já mostra o que está no ar de cada achado.');
       return runSituacao(abrirContexto(values.projeto), { abrir: values.abrir === true, catalogo: join(RONDA_DIR, 'catalogo'), versao: versao() }, escrever);
     }
     case 'agenda': {
@@ -381,7 +407,23 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
     }
     case 'token': {
       const { values } = opcoes(resto, {});
-      return runToken(abrirContexto(values.projeto), escrever);
+      return runToken(contexto(values), escrever);
+    }
+    case 'lab': {
+      const { values, positionals } = opcoes(resto, { commit: { type: 'string' } });
+      const [sub, ...ids] = positionals;
+      if (values.commit !== undefined && sub !== 'subir') throw new UsageError('--commit é do lab subir.');
+      if (sub === 'subir') {
+        if (ids.length) throw new UsageError('use: lab subir [--commit <commit|tag|branch>].');
+        return runLabSubir(values.projeto, values.commit ? { commit: values.commit } : {}, {}, escrever);
+      }
+      if (sub === 'situacao' || sub === 'ver') return runLabSituacao(values.projeto, {}, escrever);
+      if (sub === 'parar') return runLabParar(values.projeto, {}, escrever);
+      if (sub === 'reteste') {
+        const ctx = abrirContexto(values.projeto, undefined, { lab: true });
+        return runLabReteste(ctx, ids, { classIds: classesDoCatalogo(join(RONDA_DIR, 'catalogo')) }, escrever);
+      }
+      throw new UsageError('use: lab subir [--commit <ref>] | lab situacao | lab parar | lab reteste [F-NNN ...].');
     }
     default:
       escrever(`Comando desconhecido: ${comando}\n\n${AJUDA}`);

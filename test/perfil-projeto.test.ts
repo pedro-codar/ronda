@@ -71,7 +71,7 @@ test('as mensagens dizem o campo e o que ele precisa ser', () => {
     [(p) => (p.automacao = 5), /"automacao" é um número de 1 a 4 \(padrão 2\)/],
     [(p) => (p.automacao = '2'), /"automacao" é um número de 1 a 4/],
     [(p) => (p.no_ar = { fonte: 'branch' }), /"no_ar.ref" é a branch que está no ar/],
-    [(p) => (p.no_ar = { fonte: 'producao' }), /"no_ar.fonte" é um de: branch, tag, manual, desconhecido/],
+    [(p) => (p.no_ar = { fonte: 'producao' }), /"no_ar.fonte" é um de: branch, tag, comando, manual, desconhecido/],
     [(p) => (p.no_ar = { fonte: 'manual' }), /"no_ar.nota"/],
     [(p) => (p.papeis[0]!.tipo = 'chefe'), /papeis\[0\]: "tipo" é "equipe"/],
     [(p) => (p.papeis = [{ nome: 'paciente', tipo: 'externo' }]), /pelo menos um papel do tipo "equipe"/],
