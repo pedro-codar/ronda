@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { promisify } from 'node:util';
-import { addFinding, applyRoundRetest, changeFinding, FindingError, loadFindingStates, type StateFiles } from '../src/achados.ts';
+import { addFinding, applyRoundRetest, changeFinding, FindingError, loadFindingStates, recordInspection, type InspectionResult, type StateFiles } from '../src/achados.ts';
 import { closeRound } from '../src/comandos/fechar.ts';
 import { writeEvidence, type Evidence } from '../src/evidencia.ts';
 
@@ -140,4 +140,17 @@ test('o fechar recusa o controle de leitura mandado por quem não é a dona do d
   const problemas = !r.ok ? r.problems.join('\n') : '';
   assert.match(problemas, /controle .* é da dona do dado \(dono-a\)/);
   assert.match(problemas, /relatório "nao-existe.md" não existe/);
+});
+
+test('fechar de novo a mesma rodada substitui o registro; outra rodada da área no mesmo dia (evidências novas) soma', () => {
+  const f = files();
+  const res = (ataque: string, controle: string): InspectionResult[] => [{ target: 'tarefas', class: 'x', attacker: 'dono-b', verdict: 'protegido', attack: ataque, control: controle }];
+  const fechar = (results: InspectionResult[], hora: string) =>
+    recordInspection({ area: 'geral', scope: 'area', attackers: ['dono-b'], counts: { protegido: 1 }, roundOutcomes: [], results, rodada: 'geral/2026-12-03/_rodada.json', date: new Date(`2026-12-03T${hora}Z`), files: f });
+  fechar(res('2026-12-03/002', '2026-12-03/001'), '10:00:00');
+  const deNovo = fechar(res('2026-12-03/002', '2026-12-03/003'), '10:05:00');
+  assert.equal(deNovo.replaced?.length, 1, 'a mesma rodada (evidência em comum): substitui');
+  const outra = fechar(res('2026-12-03/040', '2026-12-03/041'), '15:00:00');
+  assert.equal(outra.replaced, undefined, 'outra rodada do mesmo dia: não apaga a anterior');
+  assert.equal(readdirSync(f.inspections).length, 2);
 });
