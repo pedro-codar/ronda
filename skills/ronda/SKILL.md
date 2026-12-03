@@ -56,6 +56,11 @@ fora do git do projeto.
   (pedido, resposta, curl, as linhas de antes de cada PATCH/PUT/DELETE; nenhum token). O caminho aceita as
   marcas do cenário (`{{empresa_a}}`). Toda requisição de prova passa por aqui; nunca curl à mão. A conta
   recém-cadastrada é `--como nova` e o upload ao Storage é `--arquivo` (o `_COMO-USAR.md` do catálogo diz como).
+- Realtime: `canal --area <área> --como <dona> --como <atacante> (--tabela <t> [--filtro] | --topico <nome>
+  [--privado]) [--provocar-como <conta> (<MÉTODO> <caminho> [--body] | --presenca <json>)]` é o `req` do
+  Realtime: as contas ouvem juntas o WebSocket local, a provocação acontece no meio da janela, e sai uma
+  evidência por conta (a da dona é o controle, a do atacante o ataque). O jeito está em
+  `catalogo/realtime-sem-autorizacao.md`.
 - Achados: `achado novo --area --alvo --atacante --perigo --nota`, `achado muda F-NNN --nota [...]`,
   `achado ver [F-NNN]`. Nunca edite o `achados.json` à mão.
 - Fechar: `fechar --area <área> [--dia AAAA-MM-DD]` confere a forma da rodada (`_rodada.json` na pasta das
@@ -75,7 +80,7 @@ fora do git do projeto.
 - Laboratório do ar: o roteiro está em `LABORATORIO.md`. Usa `lab subir [--commit <ref>]` (o código do commit
   no ar num 2º Supabase local, com portas e project_id próprios e o cenário de teste), `lab situacao`,
   `lab parar` (derruba só ele) e `lab reteste [F-NNN ...]` (refaz contra o ar a prova de cada achado e escreve
-  o rascunho da rodada do ar). Com `--lab`, `mapa`, `descobrir`, `varredura`, `req`, `cenario`, `token`,
+  o rascunho da rodada do ar). Com `--lab`, `mapa`, `descobrir`, `varredura`, `req`, `canal`, `cenario`, `token`,
   `exclusivo`, `achado` e `fechar` falam com o laboratório; o `fechar --lab` grava o "no ar" de cada achado
   (vazou ou recusado, com o commit) sem mudar o estado do código.
 - Situação: `situacao [--abrir]` grava e abre `.ronda/dados/situacao.html`, a página para quem não é especialista (a caixa de pendências no topo, estou seguro?, placar por área, achados abertos com o conserto, fechados, evidências); o conserto de cada achado é o que vem depois de "Conserto:" na nota do `achado novo`.

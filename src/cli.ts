@@ -6,6 +6,7 @@ import { FindingError } from './achados.ts';
 import { classesDoCatalogo } from './catalogo.ts';
 import { runAchadoMuda, runAchadoNovo, runAchadoVer } from './comandos/achado.ts';
 import { runAgendaFim, runAgendaGatilho, runAgendaVer } from './comandos/agenda.ts';
+import { runCanal } from './comandos/canal.ts';
 import { runCenarioApagar, runCenarioConferir, runCenarioCriar } from './comandos/cenario.ts';
 import { runConsertoProvar, runConsertoRefazer } from './comandos/conserto.ts';
 import { runDescobrir } from './comandos/descobrir.ts';
@@ -81,6 +82,13 @@ Comandos:
       [--rotulo <texto>] [--sessao-nova] [--repetir N [--paralelo]]
              manda uma requisição à API local e grava a evidência (sem token nenhum).
              O caminho aceita as marcas do cenário: /rest/v1/tarefas?id=eq.{{tarefa_a}}
+  canal --area <área> --como <conta>... (--tabela <tabela> [--filtro <col>=eq.<valor>] [--evento INSERT|UPDATE|DELETE|*]
+        | --topico <nome> [--privado]) [--segundos N] [--rotulo <texto>] [--header "Nome: valor"]...
+        [--provocar-como <conta> (<MÉTODO> <caminho> [--body <json>] [--provocar-header "N: v"]... | --presenca <json>)]
+             o req do Realtime: abre o WebSocket local como cada conta de --como (repita: a dona e o
+             atacante ouvem juntos), assina a tabela publicada ou o tópico, escuta a janela e grava uma
+             evidência por conta. A provocação (a escrita da dona pelo req, o envio de broadcast, ou a
+             entrada na sala) acontece no meio da janela; o controle é a dona recebendo o próprio evento
   achado novo --area <área> --alvo <objeto> --atacante <conta|sem-login> --perigo <critico|alto|medio|baixo> --nota <texto>
   achado muda F-NNN --nota <texto> [--estado aberto|aceito] [--motivo <texto>] [--perigo ...] [--alvo ...] [--atacante ...]
   achado ver [F-NNN]
@@ -119,7 +127,7 @@ Comandos:
              refaz contra o ar a prova de cada achado e escreve o rascunho da rodada do ar para o
              Claude julgar; "fechar --lab" grava o "no ar" de cada achado
 
-  --lab      em descobrir, mapa, varredura, req, cenario, token, exclusivo, achado e fechar: fala com o
+  --lab      em descobrir, mapa, varredura, req, canal, cenario, token, exclusivo, achado e fechar: fala com o
              laboratório do ar em vez do Supabase de desenvolvimento
   versao     mostra a versão instalada
   ajuda      esta mensagem
@@ -227,6 +235,65 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
           ...(values['sessao-nova'] ? { sessaoNova: true } : {}),
           ...(values.repetir !== undefined ? { repetir: Number(values.repetir) } : {}),
           ...(values.paralelo ? { paralelo: true } : {}),
+        },
+        escrever,
+      );
+    }
+    case 'canal': {
+      const { values, positionals } = opcoes(resto, {
+        area: { type: 'string' },
+        como: { type: 'string', multiple: true },
+        tabela: { type: 'string' },
+        filtro: { type: 'string' },
+        evento: { type: 'string' },
+        topico: { type: 'string' },
+        privado: { type: 'boolean' },
+        segundos: { type: 'string' },
+        rotulo: { type: 'string' },
+        header: { type: 'string', multiple: true },
+        'provocar-como': { type: 'string' },
+        'provocar-header': { type: 'string', multiple: true },
+        body: { type: 'string' },
+        'body-arquivo': { type: 'string' },
+        presenca: { type: 'string' },
+      });
+      if (positionals.length !== 0 && positionals.length !== 2) throw new UsageError('a provocação pelo req é <MÉTODO> <caminho> (os dois), depois das opções.');
+      const temReq = positionals.length === 2;
+      const provoca = values['provocar-como'];
+      if ((temReq || values.presenca !== undefined) && provoca === undefined) throw new UsageError('a provocação precisa de --provocar-como <conta> (quem escreve, ou quem entra na sala).');
+      if (provoca !== undefined && !temReq && values.presenca === undefined) throw new UsageError('--provocar-como sem provocação: passe <MÉTODO> <caminho> (o req) ou --presenca <json>.');
+      if (!temReq && (values.body !== undefined || values['body-arquivo'] !== undefined || values['provocar-header'] !== undefined)) {
+        throw new UsageError('--body, --body-arquivo e --provocar-header são da provocação pelo req (<MÉTODO> <caminho>).');
+      }
+      if (values.body !== undefined && values['body-arquivo'] !== undefined) throw new UsageError('use só um de --body e --body-arquivo.');
+      const body =
+        values['body-arquivo'] !== undefined ? parseBody(readFileSync(values['body-arquivo'], 'utf8'), values['body-arquivo']) : parseBody(values.body);
+      const presenca = values.presenca !== undefined ? parseBody(values.presenca, '--presenca') : undefined;
+      const segundos = values.segundos === undefined ? undefined : Number(values.segundos);
+      return runCanal(
+        contexto(values),
+        {
+          area: exige(values.area, 'area'),
+          como: values.como ?? [],
+          ...(values.tabela !== undefined ? { tabela: values.tabela } : {}),
+          ...(values.filtro !== undefined ? { filtro: values.filtro } : {}),
+          ...(values.evento !== undefined ? { evento: values.evento } : {}),
+          ...(values.topico !== undefined ? { topico: values.topico } : {}),
+          ...(values.privado ? { privado: true } : {}),
+          ...(segundos !== undefined ? { segundos } : {}),
+          ...(values.rotulo ? { rotulo: values.rotulo } : {}),
+          ...(values.header ? { headers: values.header } : {}),
+          ...(provoca !== undefined
+            ? {
+                provocar: {
+                  como: provoca,
+                  ...(temReq ? { method: positionals[0]!, path: undoGitBashPath(positionals[1]!) } : {}),
+                  ...(body !== undefined ? { body } : {}),
+                  ...(values['provocar-header'] ? { headers: values['provocar-header'] } : {}),
+                  ...(presenca !== undefined ? { presenca } : {}),
+                },
+              }
+            : {}),
         },
         escrever,
       );

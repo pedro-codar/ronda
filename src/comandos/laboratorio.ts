@@ -40,6 +40,7 @@ import { carregarPerfil, type Perfil } from '../perfil-projeto.ts';
 import { abrirProjeto, ConfigError, type Projeto } from '../projeto.ts';
 import { OUTSIDE_CATALOG, ROUND_FILE } from '../rodada.ts';
 import { runCenarioCriar, conferir } from './cenario.ts';
+import { canalProvocadoPor, ehDoCanal, refazedorDoCanal, sendCanal, type CanalFeito, type CanalInput } from './canal.ts';
 import { sendReq, type ReqInput } from './req.ts';
 import { UsageError } from './uso.ts';
 
@@ -278,11 +279,12 @@ const headersOf = (ev: Evidence) => Object.entries(ev.request.headers ?? {}).map
 export async function runLabReteste(
   ctx: Contexto,
   ids: readonly string[],
-  opts: { classIds: readonly string[]; enviar?: Enviar; agora?: () => Date },
+  opts: { classIds: readonly string[]; enviar?: Enviar; canal?: (input: CanalInput) => Promise<CanalFeito>; agora?: () => Date },
   out: (t: string) => void = console.log,
 ): Promise<number> {
   if (!ctx.lab) throw new UsageError('o reteste é contra o laboratório: lab reteste [F-NNN ...].');
   const enviar: Enviar = opts.enviar ?? (async (input) => sendReq(ctx, input));
+  const canal = refazedorDoCanal(opts.canal ?? ((input) => sendCanal(ctx, input)));
   const dia = localDate((opts.agora ?? (() => new Date()))());
   for (const id of ids) if (!/^F-\d{3,}$/.test(id)) throw new UsageError(`"${id}" não é um achado (F-NNN).`);
   const findings = loadFindingStates(ctx.dirs.achados);
@@ -326,6 +328,19 @@ export async function runLabReteste(
       if (!antes) {
         manual.push(`${f.id} ${papel}: a evidência ${id} não está mais na pasta; refaça pelo req --lab e ponha o id no rascunho`);
         falhou = true;
+        continue;
+      }
+      // O Realtime: o canal inteiro se refaz numa janela só; a requisição que o provocou sai dele.
+      const provocou = canalProvocadoPor(id, [r.control, r.attack, r.undo].filter((x): x is string => Boolean(x)).map((x) => readEvidence(f.area, x, raizDaProva)));
+      if (ehDoCanal(antes) || provocou) {
+        try {
+          const { id: novoId, ev } = provocou ? await canal.provocacao(f.area, provocou, `ar ${f.id} ${papel}`) : await canal.ouvinte(f.area, antes, `ar ${f.id} ${papel}`);
+          novo[k] = novoId;
+          novo.sinais.push(signal(papel, antes, { id: novoId, ...ev } as Evidence));
+        } catch (err) {
+          manual.push(`${f.id} ${papel}: não deu para refazer o canal de ${id} contra o ar (${(err as Error).message.split(/\r?\n/)[0]}); refaça pelo canal --lab`);
+          falhou = true;
+        }
         continue;
       }
       const porque = notReplayable(antes);

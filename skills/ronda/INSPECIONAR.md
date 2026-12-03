@@ -89,6 +89,7 @@ classe, siga **Onde achar** e **Como provar** da página dela. O mínimo, por ti
 | Gatilho | o que ele lê da linha nova (o pai de outra empresa, o `user_metadata`) e o que grava em outra tabela |
 | Edge Function | `edge-confia-no-pedido` e `sem-autenticacao`; uma chamada pontual pode, em lote só com a aprovação da pessoa (juiz, "Depois do veredito") |
 | Bucket | `storage-sem-separacao` |
+| Tabela na publicação do Realtime, canal que o app abre | `realtime-sem-autorizacao` pelo `canal`: a dona e a B ouvindo juntas, a dona provocando (a mudança na linha marcada, o recado, a presença); no tópico privado, também a B falando no canal da A |
 
 Escreveu, desfaça: o `req` guardou as linhas de antes; desfaça como quem tem direito e leia de novo para
 conferir que voltou. Linha que você criou, apague. O `undo` do resultado é a evidência do desfazer.
@@ -193,7 +194,8 @@ novo. Passou: grava o registro e faz o reteste dos achados.
    nenhuma área cobre (`ronda varredura --sem-area` e o mapa) e as classes do projeto inteiro: a enumeração
    de contas e o limite de tentativas no Auth (`/auth/v1/token`, `/signup`, `/recover`), a conta que age antes
    de confirmar o e-mail, o segredo que chega ao navegador (procure no código do app a chave de serviço e
-   outros segredos), o Realtime e as URLs de retorno. Nas classes que são de uma área, a cobertura desta
+   outros segredos), o Realtime (os canais que o app abre e as policies de `realtime.messages`, pelo `canal`)
+   e as URLs de retorno. Nas classes que são de uma área, a cobertura desta
    rodada diz `não se aplica` com a área que as cobriu.
 5. **O resumo para a pessoa**, numa mensagem: o placar por área (vazou, protegido, inconclusivo), os achados
    novos (o F-NNN, uma frase, o perigo), o que ficou sem teste e por quê, e o que apareceu fora do catálogo.
@@ -210,7 +212,7 @@ novo. Passou: grava o registro e faz o reteste dos achados.
 
 ## O que nunca fazer
 
-- Prova fora do `req` (curl à mão, a tela, o banco): ajuda a explorar, não entra no relatório (regra 11).
+- Prova fora do `req` e do `canal` (curl à mão, um script de WebSocket, a tela, o banco): ajuda a explorar, não entra no relatório (regra 11).
 - Veredito sem as duas evidências (regra 12), ou `protegido` sem o controle passando (regra 1).
 - Mudar o projeto para a prova passar (policy, grant, função, dado de usuário real): a inspeção só lê o
   projeto e escreve pelo `req`, desfazendo.

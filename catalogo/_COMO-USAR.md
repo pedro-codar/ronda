@@ -42,7 +42,7 @@ prova pelas mesmas regras.
 | [url-do-cliente](url-do-cliente.md) | URL de retorno, gravada ou buscada que o cliente escolhe | `diferencial` |
 | [segredo-no-navegador](segredo-no-navegador.md) | Segredo do servidor que chega ao navegador | `leitura` |
 | [storage-sem-separacao](storage-sem-separacao.md) | Arquivo do Storage que outra empresa lê ou grava | `leitura`, `escrita` |
-| [realtime-sem-autorizacao](realtime-sem-autorizacao.md) | Canal do Realtime que entrega o que não devia | `leitura` |
+| [realtime-sem-autorizacao](realtime-sem-autorizacao.md) | Canal do Realtime que entrega o que não devia | `leitura`, `escrita` |
 | [plano-so-na-tela](plano-so-na-tela.md) | Limite do plano ou assinatura imposto só na tela | `escrita` |
 
 Página nova segue o [`_MODELO.md`](_MODELO.md) e entra nesta tabela; o teste `test/catalogo.test.ts` confere
@@ -99,6 +99,21 @@ req --area <área> --como <quem> [--rotulo "<nome>"] [--repetir N [--paralelo]] 
 - **Serviço de fora:** Edge Function que fala com e-mail, mensagem, IA ou cobrança sai da máquina. Uma
   requisição pontual pode, e o `req` avisa; em lote, só com a aprovação da pessoa (o juiz, "Depois do
   veredito").
+
+## O `canal`
+
+O `req` do Realtime (`node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" canal ...`): abre o WebSocket do Realtime
+local como cada conta de `--como` (repita a opção: a dona e o atacante ouvem juntos, na mesma janela),
+assina uma tabela publicada (`--tabela`, com `--filtro` e `--evento`) ou um tópico (`--topico`, com
+`--privado`), escuta `--segundos` e grava uma evidência por conta: a entrada (sem o token), o que chegou e
+os canários. A provocação vai no mesmo comando, depois que todos entraram: `--provocar-como <conta>` com
+`<MÉTODO> <caminho>` (pelo `req`, numa evidência própria) ou com `--presenca <json>`. As marcas valem como
+no `req`. O jeito de provar está em [`realtime-sem-autorizacao`](realtime-sem-autorizacao.md).
+
+```sh
+canal --area <área> --como empresa-a --como empresa-b --tabela <tabela> --filtro 'clinica_id=eq.{{empresa_a}}' \
+  --provocar-como empresa-a PATCH '/rest/v1/<tabela>?id=eq.{{<objeto>_a}}' --body '{"<coluna>":"{{canario_a}}"}'
+```
 
 ## Ler o banco local (só leitura)
 
