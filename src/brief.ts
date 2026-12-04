@@ -397,6 +397,15 @@ export function textoDoBrief(g: Grupo, entrada: EntradaDoBrief): string {
       );
       continue;
     }
+    if (!p && f.nivel === 'confirmada pelo código') {
+      prova.push(
+        `### ${f.id} (confirmada pela leitura do código)`,
+        '',
+        `- O código sozinho prova a vulnerabilidade: ${umaLinha(f.history[0]?.note ?? '')}`,
+        '- O conserto parte do que o código mostra. Depois dele, a conferência do Ronda tenta comprovar que fechou; se ela não puder ser feita, diga isso no relato.',
+      );
+      continue;
+    }
     if (!p) {
       prova.push(`- ${f.id}: a prova original não está numa rodada fechada; veja as notas do achado.`);
       continue;

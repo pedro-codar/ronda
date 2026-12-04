@@ -9,7 +9,8 @@
 //   rapido publico      a pessoa diz que um objeto é público de propósito (vai para o perfil, .ronda/publico.json)
 import { mkdirSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { DANGER_LABELS, loadFindingStates, nextFindingId, saveFindingStates, STATE_LOCK, today, type Danger, type FindingState } from '../achados.ts';
+import { DANGER_LABELS, DO_CODIGO, loadFindingStates, nextFindingId, saveFindingStates, STATE_LOCK, today, type Danger, type FindingState, type TextoDoAchado } from '../achados.ts';
+import { areaDoObjeto, lerMapa } from '../areas.ts';
 import { RefusedError } from '../guard.ts';
 import { withLock, writeFileAtomic } from '../lock.ts';
 import { garantirDados } from '../projeto.ts';
@@ -82,7 +83,7 @@ export function runAmbiente(projeto: string | undefined, opcoes: { json?: boolea
 // ---------------------------------------------------------------------------------------------------------
 // rapido ler
 
-function lerEGravar(r: Raiz, ronda: string, url?: string, agora?: Date): Leitura {
+export function lerEGravar(r: Raiz, ronda: string, url?: string, agora?: Date): Leitura {
   const l = lerProjeto(r.raiz, { ronda, ...(url ? { url } : {}), ...(agora ? { agora } : {}) });
   writeFileAtomic(pastasDoRapido(r.rondaDir).leitura, `${JSON.stringify(l, null, 2)}\n`);
   return l;
@@ -150,6 +151,26 @@ export function linhasDaAutorizacao(host: string, a: Aprovacao | undefined): str
 // ---------------------------------------------------------------------------------------------------------
 // rapido plano / aprovar
 
+/** Os objetos de uma área do mapa que a leitura sem login lê (tabelas, views, funções e buckets dela). */
+export function objetosDaArea(dadosDir: string, area: string): Set<string> {
+  const m = lerMapa(dadosDir);
+  if (!m) throw new UsageError('ainda não há mapa das áreas: o --area precisa dele (areas propor, areas gravar).');
+  const a = m.areas.find((x) => x.nome === area);
+  if (!a) throw new UsageError(`a área "${area}" não está no mapa. As áreas: ${m.areas.map((x) => x.nome).join(', ')}.`);
+  return new Set([...a.tabelas, ...a.funcoes, ...a.buckets.map((b) => `bucket:${b}`)]);
+}
+
+/** A área onde cai o objeto provado de fora (sem mapa, ou fora dele: a área "de-fora"). */
+function areaDeFora(dadosDir: string): (objeto: string) => string {
+  let m: ReturnType<typeof lerMapa>;
+  try {
+    m = lerMapa(dadosDir);
+  } catch {
+    m = undefined;
+  }
+  return (objeto: string) => (m ? areaDoObjeto(m, objeto) : undefined) ?? AREA_DE_FORA;
+}
+
 function planoDe(r: Raiz, l: Leitura, teto?: number, so?: ReadonlySet<string>): Plano {
   const publicos = lerPublicos(pastasDoRapido(r.rondaDir).publico).map((p) => p.objeto);
   return montarPlano(l, publicos, teto ?? TETO_PADRAO, so);
@@ -167,20 +188,22 @@ export function linhasDoPlano(p: Plano): string[] {
   return out;
 }
 
-export function runRapidoPlano(projeto: string | undefined, opcoes: { ronda: string; url?: string; teto?: number }, out: (t: string) => void): number {
+export function runRapidoPlano(projeto: string | undefined, opcoes: { ronda: string; url?: string; teto?: number; area?: string }, out: (t: string) => void): number {
   const r = abrirRaiz(projeto);
   const l = lerEGravar(r, opcoes.ronda, opcoes.url);
-  const p = planoDe(r, l, opcoes.teto);
+  const p = planoDe(r, l, opcoes.teto, opcoes.area ? objetosDaArea(r.dadosDir, opcoes.area) : undefined);
+  if (opcoes.area) out(`Só a área ${opcoes.area}.`);
   writeFileAtomic(pastasDoRapido(r.rondaDir).plano, `${JSON.stringify(p, null, 2)}\n`);
   for (const x of linhasDoPlano(p)) out(x);
   const a = lerJson<Aprovacao>(pastasDoRapido(r.rondaDir).aprovacao);
   out('');
   if (a && a.host === p.host && a.teto >= p.leituras.length) {
-    out(`Comprovação já autorizada por ${a.por} em ${a.data.slice(0, 10)} para ${a.host} (até ${a.teto} por rodada): mostre este plano em poucas linhas, sem perguntar de novo, e rode rapido provar.`);
+    out(`Comprovação já autorizada por ${a.por} em ${a.data.slice(0, 10)} para ${a.host} (até ${a.teto} por rodada): mostre este plano em poucas linhas, sem perguntar de novo, e rode rapido provar${opcoes.area ? ` --area ${opcoes.area}` : ''}.`);
   } else if (a && a.host === p.host) {
     out(`O plano passa do teto autorizado (${a.teto}): rode rapido plano --teto ${a.teto}, ou peça à pessoa um teto maior (rapido aprovar --teto ${p.leituras.length}).`);
   } else {
     for (const x of linhasDaAutorizacao(p.host, a)) out(x);
+    if (opcoes.area) out(`Depois do sim: rapido provar --area ${opcoes.area}.`);
   }
   return 0;
 }
@@ -229,7 +252,47 @@ export interface ResultadoDaRodada {
 }
 
 /** O que a rodada de fora muda nos achados: o vazou novo vira achado provado de fora; o reteste fecha ou reabre. */
-export function aplicarRodada(arquivo: string, locks: string, rodada: Rodada, ids: Map<string, string>, suspeitas: readonly Suspeita[], views: ReadonlySet<string>): ResultadoDaRodada {
+/** O texto do painel do achado provado de fora: para quem não é técnico, o que foi lido, o risco e o que fazer. */
+export function textoDeFora(objeto: string, ev: Pick<EvidenciaDeFora, 'tipo' | 'contagem' | 'colunas'>, views: ReadonlySet<string>, sus?: Pick<Suspeita, 'motivo'>): TextoDoAchado {
+  const n = ev.contagem;
+  const qtos = n === null ? 'registros' : `${n} ${n === 1 ? 'registro' : 'registros'}`;
+  const colunas = ev.colunas.length ? `, com as colunas ${ev.colunas.slice(0, 8).join(', ')}${ev.colunas.length > 8 ? ' e outras' : ''}` : '';
+  const causa = sus?.motivo;
+  if (ev.tipo === 'bucket') {
+    const b = objeto.slice('bucket:'.length);
+    return {
+      titulo: `Os arquivos do armazenamento ${b} podem ser listados sem login`,
+      descricao: `Sem entrar no sistema, apenas com a chave pública que já está no site, foi possível listar ${n === null ? 'os arquivos' : `${n} ${n === 1 ? 'arquivo' : 'arquivos'}`} da pasta de armazenamento ${b}.`,
+      risco: 'Qualquer pessoa na internet pode descobrir e baixar os arquivos guardados ali. Se houver documentos ou imagens de clientes, a exposição pode caracterizar incidente de segurança com dados pessoais.',
+      corrigir: `Tornar a pasta de armazenamento ${b} privada e permitir a leitura somente a quem é dono do arquivo ou da empresa dele, com links temporários quando for preciso compartilhar. Se o conteúdo é público de propósito, registrar essa decisão.`,
+      ...(causa ? { causa } : { causa: `o bucket ${b} é público, ou uma regra de storage.objects deixa o visitante sem login listar.` }),
+      objetos: [`bucket ${b}`],
+    };
+  }
+  if (ev.tipo === 'função') {
+    return {
+      titulo: `A função ${objeto} pode ser executada sem login e devolve dados`,
+      descricao: `Sem entrar no sistema, apenas com a chave pública que já está no site, foi possível executar a função ${objeto}, que devolveu ${qtos}${colunas}.`,
+      risco: 'Qualquer pessoa na internet pode chamar a função e obter o que ela devolve, sem nenhum registro de quem foi.',
+      corrigir: `Exigir login para executar a função ${objeto} e, dentro dela, conferir quem está chamando antes de devolver os dados.`,
+      ...(causa ? { causa } : {}),
+      objetos: [`função ${objeto}`],
+    };
+  }
+  const view = views.has(objeto);
+  return {
+    titulo: `Qualquer pessoa, sem login, consegue ler ${view ? 'a view' : 'a tabela'} ${objeto}`,
+    descricao: `Sem entrar no sistema, apenas com a chave pública que já está no site, foi possível ler ${qtos} de ${objeto}${colunas}.`,
+    risco: 'Qualquer pessoa na internet pode copiar estes dados. Se houver dados pessoais de clientes ou informações internas, a exposição pode caracterizar incidente de segurança.',
+    corrigir: view
+      ? `Fazer a view ${objeto} respeitar as regras de acesso das tabelas de origem e retirar a leitura de quem não fez login, se ninguém sem login deve vê-la.`
+      : `Ativar as regras de acesso por linha na tabela ${objeto}, permitindo a cada usuário ler apenas o que é dele ou da sua empresa, e retirar a leitura de quem não fez login, se ninguém sem login deve vê-la.`,
+    ...(causa ? { causa } : {}),
+    objetos: [`${view ? 'view' : 'tabela'} ${objeto}`],
+  };
+}
+
+export function aplicarRodada(arquivo: string, locks: string, rodada: Rodada, ids: Map<string, string>, suspeitas: readonly Suspeita[], views: ReadonlySet<string>, areaDe: (objeto: string) => string = () => AREA_DE_FORA): ResultadoDaRodada {
   const res: ResultadoDaRodada = { novos: [], comprovados: [], reabertos: [], fechados: [], ja: [] };
   const dia = rodada.data.slice(0, 10) || today();
   return withLock(
@@ -244,8 +307,9 @@ export function aplicarRodada(arquivo: string, locks: string, rodada: Rodada, id
         if (!vazou && !recusou) continue;
         const mesmo = findings.find((f) => f.target === ev.objeto && f.attacker === SEM_LOGIN);
         const sus = suspeitas.find((s) => s.objeto === ev.objeto && s.de_fora);
-        // A suspeita forte (a comprovação não pôde ser feita antes): o vazou a comprova; nada lido não a derruba.
-        if (mesmo?.nivel === 'suspeita forte') {
+        // O que veio da leitura do código (a suspeita forte, a confirmada pelo código): o vazou a comprova; nada lido
+        // não a derruba.
+        if (mesmo?.nivel && DO_CODIGO.includes(mesmo.nivel)) {
           if (vazou && mesmo.status !== 'aceito') {
             mesmo.nivel = 'provado de fora';
             if (mesmo.status === 'fechado') mesmo.status = 'aberto';
@@ -281,11 +345,12 @@ export function aplicarRodada(arquivo: string, locks: string, rodada: Rodada, id
         findings.push({
           id,
           target: ev.objeto,
-          area: AREA_DE_FORA,
+          area: areaDe(ev.objeto),
           attacker: SEM_LOGIN,
           status: 'aberto',
           danger: perigo,
           nivel: 'provado de fora',
+          texto: textoDeFora(ev.objeto, ev, views, sus),
           history: [
             {
               date: dia,
@@ -314,6 +379,8 @@ const ROTULO: Record<EvidenciaDeFora['veredito'], string> = {
 export interface OpcoesDaProva {
   ronda: string;
   url?: string;
+  /** Só os objetos desta área do mapa. */
+  area?: string;
   /** O reteste: só estes objetos, cada um com a mesma leitura que o provou (a da evidência gravada). */
   so?: ReadonlySet<string>;
   agora?: Date;
@@ -331,7 +398,7 @@ export async function runRapidoProvar(projeto: string | undefined, opcoes: Opcoe
   const visto = lerJson<Plano>(pastas.plano);
   const tetoDoPlano = visto && visto.host === l.projeto.host ? visto.teto : TETO_PADRAO;
   const teto = Math.min(tetoDoPlano, aprovacao?.teto ?? tetoDoPlano);
-  const plano = opcoes.so ? planoDoReteste(pastas.evidencias, l, opcoes.so, teto) : planoDe(r, l, teto);
+  const plano = opcoes.so ? planoDoReteste(pastas.evidencias, l, opcoes.so, teto) : planoDe(r, l, teto, opcoes.area ? objetosDaArea(r.dadosDir, opcoes.area) : undefined);
   conferirAprovacao(aprovacao, plano);
   if (!plano.leituras.length) {
     out('Nada para ler: o plano ficou vazio.');
@@ -347,7 +414,7 @@ export async function runRapidoProvar(projeto: string | undefined, opcoes: Opcoe
     tabelasDoRepositorio: new Set([...l.alvos.tabelas, ...l.alvos.so_no_app, ...l.alvos.rpcs]),
   });
   const { arquivo, ids } = gravarRodada(pastas, rodada);
-  const res = aplicarRodada(join(r.dadosDir, 'achados.json'), join(r.dadosDir, 'travas'), rodada, ids, l.suspeitas, new Set(l.views));
+  const res = aplicarRodada(join(r.dadosDir, 'achados.json'), join(r.dadosDir, 'travas'), rodada, ids, l.suspeitas, new Set(l.views), areaDeFora(r.dadosDir));
   out(`Leitura sem login de ${rodada.host}: ${plural(rodada.pedidos, 'pedido', 'pedidos')} (aprovado por ${rodada.aprovacao.por}, até ${rodada.aprovacao.teto}).`);
   for (const ev of rodada.evidencias) {
     const rotulo = ev.tipo === 'api' || ev.tipo === 'buckets' ? (ev.veredito === 'nada-lido' ? 'inventário' : ROTULO[ev.veredito]) : ROTULO[ev.veredito];
