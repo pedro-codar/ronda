@@ -38,10 +38,16 @@ export const DANGER_LABELS: Record<Danger, string> = { critico: 'crítico', alto
  * leitura do modo rápido. "suspeita forte": o código mostra a vulnerabilidade (a tabela sem RLS, a função que não
  * confere quem chama), ainda sem comprovação por requisição: o Claude a julgou forte lendo a área, ou a comprovação
  * não pôde ser feita (o Claude a bloqueou, o modelo trocou; o motivo fica na nota). Sobe de nível quando a leitura
- * de fora ou a rodada completa a comprova. "provado de fora": a leitura sem login do projeto hospedado leu o que não
- * devia. "provado completo": controle e comprovação no Supabase local, com as contas de teste. Sem o campo, completo.
+ * de fora ou a rodada completa a comprova. "confirmada pelo código": o código sozinho já prova a vulnerabilidade, sem
+ * depender de como o sistema está no ar (o bucket criado público, a view que devolve a coluna de custo a qualquer
+ * papel); é vulnerabilidade, não suspeita, e sobe de nível do mesmo jeito. "provado de fora": a leitura sem login do
+ * projeto hospedado leu o que não devia. "provado completo": controle e comprovação no Supabase local, com as contas
+ * de teste. Sem o campo, completo.
  */
-export const NIVEIS = ['suspeita forte', 'provado de fora', 'provado completo'] as const;
+export const NIVEIS = ['suspeita forte', 'confirmada pelo código', 'provado de fora', 'provado completo'] as const;
+
+/** Os níveis que vêm só da leitura do código (sobem quando uma comprovação vier). */
+export const DO_CODIGO: readonly Nivel[] = ['suspeita forte', 'confirmada pelo código'];
 
 /** O motivo padrão da suspeita forte que não pôde ser comprovada: a comprovação foi recusada pelo próprio Claude. */
 export const MOTIVO_DO_BLOQUEIO = 'o Claude bloqueou a comprovação';
@@ -222,6 +228,7 @@ export function nextFindingId(findings: readonly FindingState[]): string {
 
 const PREFIXO_DO_NIVEL: Record<Nivel, string> = {
   'suspeita forte': 'Suspeita forte (o código da área mostra a vulnerabilidade; ainda sem comprovação).',
+  'confirmada pelo código': 'Confirmada pela leitura do código (o código sozinho prova a vulnerabilidade).',
   'provado de fora': 'Provado de fora (leitura sem login do projeto hospedado).',
   'provado completo': 'Registrado na inspeção.',
 };
@@ -294,6 +301,8 @@ export interface FindingChange {
   date?: string;
   /** O texto do painel: os campos dados substituem os de antes. */
   texto?: TextoDoAchado;
+  /** Só entre os níveis da leitura do código (o julgamento refeito); o comprovado não desce. */
+  nivel?: Nivel;
 }
 
 /** Muda um achado e acrescenta a linha no histórico, segurando a trava. */
@@ -316,6 +325,7 @@ export function changeFinding(change: FindingChange, files: StateFiles, contas?:
       if (change.danger !== undefined) f.danger = change.danger as Danger;
       if (change.status !== undefined) f.status = change.status as FindingStatus;
       if (change.reason !== undefined) f.reason = change.reason;
+      if (change.nivel !== undefined && DO_CODIGO.includes(change.nivel) && DO_CODIGO.includes(nivelDe(f))) f.nivel = change.nivel;
       const texto = juntarTexto(f.texto, change.texto);
       if (texto) f.texto = texto;
       // Reaberto à mão (a branch do conserto foi descartada, por exemplo): a prova antiga deixa de valer.
@@ -393,8 +403,9 @@ export function applyRoundRetest(
     if (!mine.length || f.status === 'aceito') return f;
     const leaked = mine.filter((o) => o.outcome === 'vazou');
     if (leaked.length) {
-      // A suspeita forte que a rodada completa provou: sobe de nível, com a conta que provou no lugar da genérica.
-      if (f.nivel === 'suspeita forte' && f.status !== 'fechado') {
+      // O que veio da leitura do código e a rodada completa provou: sobe de nível, com a conta que provou no lugar
+      // da genérica.
+      if (f.nivel && DO_CODIGO.includes(f.nivel) && f.status !== 'fechado') {
         const conta = f.attacker === OUTRA_CONTA ? leaked[0]!.attacker : f.attacker;
         return { ...f, attacker: conta, nivel: 'provado completo' as const, history: [...f.history, { date: day, status: f.status, note: `provado completo (${scope}; evidências ${ids(leaked)})` }] };
       }

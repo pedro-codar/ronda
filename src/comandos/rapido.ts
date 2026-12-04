@@ -9,7 +9,7 @@
 //   rapido publico      a pessoa diz que um objeto é público de propósito (vai para o perfil, .ronda/publico.json)
 import { mkdirSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { DANGER_LABELS, loadFindingStates, nextFindingId, saveFindingStates, STATE_LOCK, today, type Danger, type FindingState, type TextoDoAchado } from '../achados.ts';
+import { DANGER_LABELS, DO_CODIGO, loadFindingStates, nextFindingId, saveFindingStates, STATE_LOCK, today, type Danger, type FindingState, type TextoDoAchado } from '../achados.ts';
 import { areaDoObjeto, lerMapa } from '../areas.ts';
 import { RefusedError } from '../guard.ts';
 import { withLock, writeFileAtomic } from '../lock.ts';
@@ -307,8 +307,9 @@ export function aplicarRodada(arquivo: string, locks: string, rodada: Rodada, id
         if (!vazou && !recusou) continue;
         const mesmo = findings.find((f) => f.target === ev.objeto && f.attacker === SEM_LOGIN);
         const sus = suspeitas.find((s) => s.objeto === ev.objeto && s.de_fora);
-        // A suspeita forte (a comprovação não pôde ser feita antes): o vazou a comprova; nada lido não a derruba.
-        if (mesmo?.nivel === 'suspeita forte') {
+        // O que veio da leitura do código (a suspeita forte, a confirmada pelo código): o vazou a comprova; nada lido
+        // não a derruba.
+        if (mesmo?.nivel && DO_CODIGO.includes(mesmo.nivel)) {
           if (vazou && mesmo.status !== 'aceito') {
             mesmo.nivel = 'provado de fora';
             if (mesmo.status === 'fechado') mesmo.status = 'aberto';

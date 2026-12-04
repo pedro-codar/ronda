@@ -475,7 +475,8 @@ export function ordemPeloRisco(mapa: Pick<MapaDeAreas, 'areas'>, suspeitas: Read
 // ---------------------------------------------------------------------------------------------------------
 // A inspeção de cada área: o sim, o julgamento das pistas e o fim
 
-export type Veredito = 'forte' | 'descartada';
+/** confirmada: o código sozinho prova; forte: o código mostra, falta a comprovação; descartada: não é vulnerabilidade. */
+export type Veredito = 'confirmada' | 'forte' | 'descartada';
 
 export interface Julgamento {
   /** As pistas (o id de cada suspeita) que este julgamento cobre. */

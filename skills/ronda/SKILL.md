@@ -97,7 +97,8 @@ repositório do Ronda por conta dela.
   áreas pelos módulos do app, mais o `projeto-inteiro`), `areas gravar` (confere o rascunho que você ajustou com
   os nomes das telas e grava o mapa, na ordem sugerida pelo risco), `areas ver`, `areas aprovar --por <quem>`,
   `areas comecar <área> --por <quem>` (o sim para AQUELA área), `areas pistas <área>`, `areas julgar <área>
-  --arquivo <json>` (cada pista vira suspeita forte, um achado, ou é descartada com o motivo) e `areas
+  --arquivo <json>` (cada pista vira vulnerabilidade confirmada pelo código, suspeita forte, ou é descartada com o
+  motivo) e `areas
   fechar <área>` (a área fica olhada pelo código). Tudo em `.ronda/dados/areas/`.
 - Modo rápido (o roteiro está em `RAPIDO.md`; não precisa do `supabase/config.toml` nem de Docker): `ambiente`
   (Node, Docker, Supabase CLI, o Supabase local de pé, e qual modo roda), `rapido ler` (as SUSPEITAS do código, cada
@@ -174,12 +175,15 @@ fora do git do projeto.
   feito fora e escreve o rascunho `_reteste.json` para você julgar; `fechar --area <área> --reteste` fecha. O
   achado aberto só fecha quando o código testado está na `base` do perfil.
 - Situação: `situacao [--abrir]` grava e abre `.ronda/dados/situacao.html`, o painel "Segurança do sistema" para
-  quem não é especialista: a caixa de pendências, estou seguro?, os totais de vulnerabilidades por gravidade e
-  "N de M áreas inspecionadas"; depois uma área por bloco (as mais graves primeiro), com o estado (não
-  inspecionada, em inspeção, olhada pelo código, inspecionada) e, dentro, cada vulnerabilidade em duas camadas:
-  Descrição, Risco e Como corrigir; e, fechados, os Detalhes técnicos (objetos, causa, comprovação, o curl com as
-  chaves como variáveis e a resposta mascarada, o brief). Ponto suspeito sem julgamento só aparece como contagem
-  da área. Lê só `.ronda/dados/`.
+  quem não é especialista: no topo, o selo do nível (1, Leitura do código; 2, Comprovação, com a autorização
+  gravada ou o completo), que abre a explicação dos níveis sem script, a caixa de pendências, os totais de
+  vulnerabilidades abertas por gravidade e "N de M áreas inspecionadas"; depois uma área por bloco (as mais graves
+  primeiro), com o status (Vulnerável, Com suspeitas, Sem vulnerabilidades, Em inspeção, Não inspecionada) e,
+  dentro, cada vulnerabilidade em duas camadas: Descrição, Risco e Como corrigir; e, fechados, os Detalhes técnicos
+  (objetos, causa, comprovação, o curl com as chaves como variáveis e a resposta mascarada, o brief). A suspeita
+  forte fica na seção "Suspeitas" da área, fora da contagem, com o que falta para comprovar; ponto sem julgamento
+  só aparece como "N pontos para analisar". No fim da área, a frase para pedir ao Claude Code. Lê só
+  `.ronda/dados/`.
 - Rodada automática: o roteiro está em `AUTOMATICO.md`. Usa `agenda gatilho` (só abre a rodada se algo mudou:
   o commit, as migrations, o config.toml, um conserto que entrou na base, uma resposta na caixa; diz as áreas
   para olhar; sem mudança sai 9 em segundos), `agenda fim --resumo` (guarda o que a rodada viu) e `agenda ver`

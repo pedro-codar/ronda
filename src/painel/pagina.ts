@@ -2,22 +2,23 @@
 // carregar nem rodar nada). Fica em .ronda/dados/situacao.html, fora do git do projeto, porque mostra
 // vulnerabilidades abertas.
 //
-// O desenho: no topo, "Segurança do sistema", a resposta a "estou seguro?", os totais por gravidade e quantas
-// áreas já foram inspecionadas. Depois, "Áreas do sistema": uma área por bloco (as mais graves primeiro), com o
-// estado e as contagens no resumo; dentro, as vulnerabilidades por gravidade, cada uma em duas camadas: a de quem
-// não é técnico (Descrição, Risco, Como corrigir) e, fechada, a técnica (objetos, causa, comprovação, a
-// requisição para reproduzir com as chaves como variáveis e a resposta mascarada).
+// O desenho: no topo, "Segurança do sistema" e, no canto, o selo do nível do Ronda (1, a leitura do código; 2, a
+// comprovação), que abre o modal do nível; depois, os totais das vulnerabilidades abertas por gravidade e quantas
+// áreas já foram inspecionadas. Em "Áreas do sistema", uma área por bloco (primeiro o peso das vulnerabilidades,
+// depois o das suspeitas), com o status (que não depende do nível) e as contagens no resumo; dentro, as
+// vulnerabilidades por gravidade, cada uma em duas camadas: a de quem não é técnico (Descrição, Risco, Como
+// corrigir) e, fechada, a técnica (objetos, causa, comprovação, a requisição para reproduzir com as chaves como
+// variáveis e a resposta mascarada); depois, as suspeitas, com o que falta para comprovar.
 //
-// O placar conta só vulnerabilidade comprovada ou suspeita forte (o código a mostra); o ponto suspeito ainda não julgado só
-// aparece como contagem na área. Tudo o que vem dos dados passa por `texto()`: tira token e senha (a mesma
+// Vulnerabilidade é o que foi confirmado (pela leitura do código, ou por teste); a suspeita forte fica nas suspeitas
+// e não entra nos totais; o ponto ainda não analisado só aparece como contagem na área. Tudo o que vem dos dados passa por `texto()`: tira token e senha (a mesma
 // limpeza das evidências) e escapa o HTML. A página nunca leva corpo de resposta: só a forma mascarada.
 import { pathToFileURL } from 'node:url';
 import { DANGERS, type Danger } from '../achados.ts';
-import { ROTULO_DO_ESTADO } from '../areas.ts';
 import { hasToken, redact } from '../evidencia.ts';
 import { ROTULO_DO_TIPO, type Pendencia } from '../pendencias.ts';
 import { DESCRICAO_DA_VIA, intervaloEmTexto, type ViaDaAgenda } from '../perfil-projeto.ts';
-import { abertosPorPerigo, aindaNoAr, temDados, type AchadoNoPainel, type AreaNoPainel, type EvidenciaNoPainel, type Situacao } from './dados.ts';
+import { abertosPorPerigo, aindaNoAr, ehSuspeita, temDados, type AchadoNoPainel, type AreaNoPainel, type EvidenciaNoPainel, type Situacao } from './dados.ts';
 
 /** Escapa para HTML (texto e atributo). */
 export const esc = (s: string): string =>
@@ -85,16 +86,19 @@ export function resposta(s: Situacao): { tom: Tom; titulo: string; detalhe: stri
   const pontos = s.areas.reduce((n, a) => n + a.pontosSuspeitos, 0);
   const faltamTxt = faltam ? ` ${plural(faltam, 'área ainda não foi inspecionada', 'áreas ainda não foram inspecionadas')}.` : '';
   const pontosTxt = pontos ? ` Há ${pontosSuspeitos(pontos)}: só contam como vulnerabilidade depois de comprovados.` : '';
-  const fortes = s.achados.filter((a) => a.exposto && a.nivel === 'suspeita forte').length;
-  const fortesTxt = fortes ? `${fortes === 1 ? '1 delas é suspeita forte' : `${fortes} delas são suspeitas fortes`}: o código mostra a vulnerabilidade, mas ela ainda não foi comprovada com uma requisição. ` : '';
+  const fortes = s.achados.filter((a) => a.exposto && ehSuspeita(a)).length;
+  const fortesTxt = fortes ? ` Há ${plural(fortes, 'suspeita', 'suspeitas')} que o código indica e que ${fortes === 1 ? 'espera' : 'esperam'} a comprovação: não ${fortes === 1 ? 'entra' : 'entram'} na contagem.` : '';
 
   if (abertos > 0) {
     const grave = porPerigo.some((x) => x.perigo === 'critico' || x.perigo === 'alto');
     return {
       tom: grave ? 'perigo' : 'atencao',
       titulo: `Não. ${abertos === 1 ? 'Há 1 vulnerabilidade aberta' : `Há ${abertos} vulnerabilidades abertas`}: ${listaPorGravidade(porPerigo)}.`,
-      detalhe: `${fortesTxt}${soNoAr ? `${plural(soNoAr, 'já está corrigida no código, mas ainda está no ar', 'já estão corrigidas no código, mas ainda estão no ar')}: falta publicar. ` : ''}${faltaReteste ? `${plural(faltaReteste, 'já tem a correção comprovada numa branch e espera', 'já têm a correção comprovada numa branch e esperam')} entrar no ar. ` : ''}Comece pela área do topo: cada vulnerabilidade traz como corrigir.${faltamTxt}${pontosTxt}`,
+      detalhe: `${soNoAr ? `${plural(soNoAr, 'já está corrigida no código, mas ainda está no ar', 'já estão corrigidas no código, mas ainda estão no ar')}: falta publicar. ` : ''}${faltaReteste ? `${plural(faltaReteste, 'já tem a correção comprovada numa branch e espera', 'já têm a correção comprovada numa branch e esperam')} entrar no ar. ` : ''}Comece pela área do topo: cada vulnerabilidade traz como corrigir.${fortesTxt}${faltamTxt}${pontosTxt}`,
     };
+  }
+  if (fortes) {
+    return { tom: 'atencao', titulo: 'Ainda não dá para dizer que está tudo certo.', detalhe: `Nenhuma vulnerabilidade confirmada.${fortesTxt}${faltamTxt}${pontosTxt}` };
   }
   if (!feitas.length) {
     if (pontos) return { tom: 'atencao', titulo: 'Ainda não dá para dizer que está tudo certo.', detalhe: `Nenhuma área foi inspecionada ainda.${pontosTxt}` };
@@ -111,11 +115,11 @@ export function resposta(s: Situacao): { tom: Tom; titulo: string; detalhe: stri
     };
   }
   const datas = feitas.map((a) => a.ultimaRodada?.data ?? a.olhada?.fim ?? '').filter(Boolean).sort();
-  const soPeloCodigo = feitas.filter((a) => a.estado === 'olhada-pelo-codigo').length;
+  const soPeloCodigo = s.nivel.n === 1 ? feitas.filter((a) => a.estado === 'olhada-pelo-codigo').length : 0;
   return {
     tom: 'ok',
     titulo: 'Sim, até onde o Ronda olhou.',
-    detalhe: `Nenhuma vulnerabilidade aberta ${feitas.length === 1 ? 'na área' : `nas ${feitas.length} áreas`}.${datas.length ? ` A última inspeção foi em ${dia(datas.at(-1)!)}; o que mudou no código depois dela ainda não foi olhado.` : ''}${soPeloCodigo ? ` ${plural(soPeloCodigo, 'área foi olhada só pela leitura do código', 'áreas foram olhadas só pela leitura do código')}: o modo completo comprova com as contas de teste.` : ''}`,
+    detalhe: `Nenhuma vulnerabilidade aberta ${feitas.length === 1 ? 'na área' : `nas ${feitas.length} áreas`}.${datas.length ? ` A última inspeção foi em ${dia(datas.at(-1)!)}; o que mudou no código depois dela ainda não foi olhado.` : ''}${soPeloCodigo ? ` ${plural(soPeloCodigo, 'área foi olhada só pela leitura do código', 'áreas foram olhadas só pela leitura do código')}: o nível 2 comprova o que depende do sistema no ar e do login.` : ''}`,
   };
 }
 
@@ -252,11 +256,16 @@ function estadoDaVulnerabilidade(a: AchadoNoPainel): string {
   if (a.status === 'corrigido') return 'Corrigida numa branch, falta publicar';
   if (a.status === 'fechado') return 'Corrigida';
   if (a.status === 'aceito') return 'Aceita de propósito';
-  if (a.nivel === 'suspeita forte') return 'Suspeita forte';
   return '';
 }
 
 const selo = (g: Gravidade) => `<span class="selo s-${g}">${esc(GRAVIDADE[g].nome)}</span>`;
+
+/** Como a vulnerabilidade foi confirmada: pela leitura do código, ou por teste (de fora ou com as contas de teste). */
+const comoFoiConfirmada = (a: AchadoNoPainel) => (a.nivel === 'confirmada pelo código' ? 'confirmada pela leitura do código' : 'comprovada por teste');
+
+/** A caixa "Peça ao Claude Code", com a frase para copiar (selecionável; a página não tem script). */
+const pedido = (frase: string, classe = '') => `<div class="pedido${classe ? ` ${classe}` : ''}"><b>Peça ao Claude Code</b><span class="frase">“${esc(frase)}”</span></div>`;
 
 function vulnerabilidade(a: AchadoNoPainel): string {
   const g: Gravidade = a.perigo ?? 'sem';
@@ -271,16 +280,9 @@ function vulnerabilidade(a: AchadoNoPainel): string {
     a.status === 'aberto'
       ? `<div class="pequeno">Para corrigir em outra sessão: ${a.brief ? `<a href="${href(a.brief)}">o brief</a> (<code>.ronda/dados/${esc(a.brief)}</code>), pronto para colar.` : `<code>conserto brief ${esc(a.id)}</code> gera o brief.`}</div>`
       : '';
-  const s = a.nivel === 'suspeita forte' && a.suspeita;
-  const porque = s
-    ? `<div class="porque"><div class="rotulo">Por que ainda é suspeita</div><div>A leitura do código mostra a vulnerabilidade, mas ${
-        s.semComprovacao ? `a comprovação não pôde ser feita (${texto(s.semComprovacao)})` : 'ela ainda não foi comprovada com uma requisição'
-      }. Só passa a vulnerabilidade comprovada quando a leitura sem login ou o modo completo a confirmar.</div></div>`
-    : '';
-  return `<details class="vuln${s ? ' suspeita' : ''}">
-          <summary>${selo(g)}<span class="titulo">${texto(a.titulo)}</span>${estado ? `<span class="estado">${esc(estado)}</span>` : ''}<span class="fid">${esc(a.id)}</span></summary>
+  return `<details class="vuln">
+          <summary>${selo(g)}<span class="titulo">${texto(a.titulo)}</span><span class="como">${esc(comoFoiConfirmada(a))}</span>${estado ? `<span class="estado">· ${esc(estado)}</span>` : ''}<span class="fid">${esc(a.id)}</span></summary>
           <div class="corpo">
-            ${porque}
             <div><div class="rotulo">Descrição</div><div>${texto(a.descricao)}</div></div>
             <div><div class="rotulo">Risco</div><div>${texto(a.risco)}</div></div>
             <div><div class="rotulo">Como corrigir</div><div>${corrigir}</div></div>
@@ -290,7 +292,6 @@ function vulnerabilidade(a: AchadoNoPainel): string {
               <div class="tecnico-corpo">
                 <div><b>Objetos envolvidos:</b> ${a.objetos.map((o) => `<code>${texto(o)}</code>`).join(' ')}</div>
                 ${a.causa ? `<div><b>Causa:</b> ${texto(a.causa)}</div>` : ''}
-                ${s && s.mostra ? `<div><b>O que o código mostra:</b> ${texto(s.mostra)}.</div>` : ''}
                 <div><b>Comprovação:</b> ${texto(a.comprovacao)}</div>
                 ${classe ? `<div><b>Classe:</b> ${classe}</div>` : ''}
                 ${
@@ -307,68 +308,150 @@ function vulnerabilidade(a: AchadoNoPainel): string {
         </details>`;
 }
 
-const pesoDaArea = (a: AreaNoPainel) => a.porPerigo.reduce((t, n, i) => t + n * 10 ** (3 - i), 0);
-const ORDEM_DO_ESTADO: Record<AreaNoPainel['estado'], number> = { inspecionada: 3, 'olhada-pelo-codigo': 2, 'em-inspecao': 1, 'nao-inspecionada': 0 };
-const CLASSE_DO_ESTADO: Record<AreaNoPainel['estado'], string> = { inspecionada: 'verde', 'olhada-pelo-codigo': 'azul', 'em-inspecao': 'azul', 'nao-inspecionada': 'cinza' };
+/** A frase do nível 2, a mesma do selo do nível. */
+export const PEDIDO_DO_NIVEL_2 = 'Ronda, quero ativar o nível 2 (comprovação). Me diga o que preciso fornecer e me ajude a configurar.';
 
-/** O rodapé do resumo da área: a data da inspeção ou os pontos suspeitos ainda não verificados. */
-function rodapeDaArea(a: AreaNoPainel): string {
-  const pontos = a.pontosSuspeitos ? pontosSuspeitos(a.pontosSuspeitos) : '';
-  const partes: string[] = [];
-  if (a.estado === 'inspecionada' && a.ultimaRodada) partes.push(`inspecionada em ${dia(a.ultimaRodada.data)}`);
-  else if (a.estado === 'olhada-pelo-codigo' && a.olhada?.fim) partes.push(`olhada pelo código em ${dia(a.olhada.fim)}`);
-  else if (a.estado === 'em-inspecao') partes.push(a.emInspecao !== undefined ? `em inspeção agora (pista ${a.emInspecao})` : a.olhada ? `em inspeção desde ${dia(a.olhada.inicio)}` : 'em inspeção');
-  if (pontos) partes.push(pontos);
-  return partes.join(' · ');
+/** O que falta para comprovar a suspeita: a leitura sem login, ou o teste com uma conta de teste. */
+const FALTA_PARA_COMPROVAR = {
+  semLogin: 'Uma consulta ao sistema no ar, sem login, do jeito que qualquer pessoa da internet faria. Faz parte do nível 2 e só precisa do endereço do projeto e da chave pública.',
+  comLogin: 'Um teste entrando com uma conta de teste, porque o problema só aparece com login. Faz parte do nível 2, com uma cópia local do sistema ou uma conta de teste.',
+};
+
+/** A suspeita (a suspeita forte do achado): o que a leitura do código indica e ainda precisa ser comprovado. */
+function suspeita(a: AchadoNoPainel, area: AreaNoPainel, nivel: 1 | 2): string {
+  const g: Gravidade = a.perigo ?? 'sem';
+  const s = a.suspeita;
+  const porque = `${texto(a.descricao)}${s?.semComprovacao ? ` A comprovação foi tentada e não pôde ser feita (${texto(s.semComprovacao)}).` : ''}`;
+  const falta = a.atacante === 'sem-login' ? FALTA_PARA_COMPROVAR.semLogin : FALTA_PARA_COMPROVAR.comLogin;
+  const frase = nivel === 1 ? PEDIDO_DO_NIVEL_2 : `Ronda, comprove a suspeita ${a.id} da área ${area.titulo}.`;
+  return `<details class="susp">
+          <summary><span class="selo-susp">Suspeita</span><span class="titulo">${texto(a.titulo)}</span><span class="prov">gravidade provável: ${esc(GRAVIDADE[g].um)}</span><span class="req">requer nível 2</span><span class="fid">${esc(a.id)}</span></summary>
+          <div class="corpo">
+            <div><div class="rotulo">Por que é suspeita</div><div>${porque}</div></div>
+            <div><div class="rotulo">O que falta para comprovar</div><div>${esc(falta)}</div></div>
+            ${pedido(frase)}
+            <details class="tecnico">
+              <summary>Detalhes técnicos</summary>
+              <div class="tecnico-corpo">
+                <div><b>Objetos envolvidos:</b> ${a.objetos.map((o) => `<code>${texto(o)}</code>`).join(' ')}</div>
+                ${s?.mostra ? `<div><b>O que o código mostra:</b> ${texto(s.mostra)}.</div>` : ''}
+                ${a.causa ? `<div><b>Causa:</b> ${texto(a.causa)}</div>` : ''}
+                <div><b>Se for confirmada, o risco:</b> ${texto(a.risco)}</div>
+                ${a.corrigir ? `<div><b>E como corrigir:</b> ${texto(a.corrigir)}</div>` : ''}
+                <div><b>Comprovação:</b> ${texto(a.comprovacao)}</div>
+              </div>
+            </details>
+          </div>
+        </details>`;
 }
 
-function proximoDaArea(a: AreaNoPainel, expostas: number): string {
-  if (expostas) return 'Para corrigir as vulnerabilidades desta área, solicite a correção ao Claude Code. Cada correção é testada novamente antes de ser considerada concluída.';
-  if (a.estado === 'em-inspecao') return 'As vulnerabilidades aparecerão aqui à medida que forem comprovadas.';
-  if (a.estado === 'nao-inspecionada') {
-    return a.pontosSuspeitos
-      ? `Esta área ainda não foi inspecionada. ${a.pontosSuspeitos === 1 ? 'O ponto suspeito foi identificado' : `Os ${a.pontosSuspeitos} pontos suspeitos foram identificados`} apenas pela leitura do código e só ${a.pontosSuspeitos === 1 ? 'será considerado vulnerabilidade depois de comprovado' : 'serão considerados vulnerabilidades depois de comprovados'}.`
-      : 'Esta área ainda não foi inspecionada. Peça ao Claude para inspecioná-la com o Ronda.';
-  }
-  const resto = a.pontosSuspeitos ? ` Restam ${pontosSuspeitos(a.pontosSuspeitos)}.` : '';
-  if (a.estado === 'olhada-pelo-codigo') return `A leitura do código não confirmou vulnerabilidades abertas nesta área. O modo completo comprova com as contas de teste no Supabase local.${resto}`;
-  return `Nenhuma vulnerabilidade aberta nesta área na última inspeção.${resto}`;
-}
+type StatusDaArea = 'vulneravel' | 'suspeitas' | 'limpa' | 'andamento' | 'nunca';
+const STATUS_DA_AREA: Record<StatusDaArea, string> = {
+  vulneravel: 'Vulnerável',
+  suspeitas: 'Com suspeitas',
+  limpa: 'Sem vulnerabilidades',
+  andamento: 'Em inspeção',
+  nunca: 'Não inspecionada',
+};
 
-function blocoDaArea(a: AreaNoPainel, achados: readonly AchadoNoPainel[], aberta: boolean): string {
+/** O que a área tem, separado: as vulnerabilidades (confirmadas ou comprovadas) e as suspeitas. */
+function oQueAAreaTem(a: AreaNoPainel, achados: readonly AchadoNoPainel[]) {
   const daArea = achados.filter((x) => x.areaNoPainel === a.nome);
-  const expostas = daArea.filter((x) => x.exposto);
+  const confirmadas = daArea.filter((x) => x.exposto && !ehSuspeita(x));
+  const suspeitas = daArea.filter((x) => x.exposto && ehSuspeita(x));
+  return { daArea, confirmadas, suspeitas };
+}
+
+/** O status da área não depende do nível: o que ela tem e se já foi olhada. */
+export function statusDaArea(a: Pick<AreaNoPainel, 'estado'>, confirmadas: number, suspeitas: number): StatusDaArea {
+  if (confirmadas) return 'vulneravel';
+  if (a.estado === 'em-inspecao') return 'andamento';
+  if (a.estado === 'nao-inspecionada') return suspeitas ? 'suspeitas' : 'nunca';
+  return suspeitas ? 'suspeitas' : 'limpa';
+}
+
+const PESO: Record<Gravidade, number> = { critico: 1000, alto: 100, medio: 10, baixo: 1, sem: 1 };
+const peso = (xs: readonly AchadoNoPainel[]) => xs.reduce((t, x) => t + PESO[x.perigo ?? 'sem'], 0);
+const ORDEM_DO_STATUS: Record<StatusDaArea, number> = { vulneravel: 2, suspeitas: 2, limpa: 2, andamento: 1, nunca: 0 };
+
+/** O rodapé do resumo da área: quando foi olhada, em que pé está, ou quantos pontos esperam análise. */
+function rodapeDaArea(a: AreaNoPainel): string {
+  if (a.estado === 'em-inspecao') return a.emInspecao !== undefined ? `em inspeção agora (pista ${a.emInspecao})` : a.olhada ? `em inspeção desde ${dia(a.olhada.inicio)}` : 'em inspeção';
+  if (a.estado === 'nao-inspecionada') return a.pontosSuspeitos ? plural(a.pontosSuspeitos, 'ponto para analisar', 'pontos para analisar') : '';
+  const datas = [a.ultimaRodada?.data, a.olhada?.fim].filter((x): x is string => Boolean(x)).map((x) => x.slice(0, 10)).sort();
+  return datas.length ? `inspecionada em ${dia(datas.at(-1)!)}` : 'inspecionada';
+}
+
+function proximoDaArea(a: AreaNoPainel, st: StatusDaArea, nivel: 1 | 2): { texto: string; pedido?: string } {
+  if (st === 'vulneravel') return { texto: 'Cada correção é testada novamente antes de ser considerada concluída.', pedido: `Ronda, corrija as vulnerabilidades da área ${a.titulo}.` };
+  if (st === 'andamento') return { texto: 'As vulnerabilidades aparecerão aqui à medida que forem confirmadas.' };
+  if (a.estado === 'nao-inspecionada') {
+    return {
+      texto: a.pontosSuspeitos
+        ? `Esta área ainda não foi inspecionada. A primeira leitura encontrou ${plural(a.pontosSuspeitos, 'ponto para analisar', 'pontos para analisar')}; ao inspecionar, o Ronda confirma o que for vulnerabilidade, marca o que for suspeita e descarta o resto, sempre explicando o motivo.`
+        : 'Esta área ainda não foi inspecionada.',
+      pedido: `Ronda, inspecione a área ${a.titulo}.`,
+    };
+  }
+  if (st === 'suspeitas') {
+    return {
+      texto: nivel === 1
+        ? 'Nenhuma vulnerabilidade confirmada até aqui. As suspeitas acima dependem de um nível maior para serem comprovadas ou descartadas.'
+        : 'Nenhuma vulnerabilidade confirmada até aqui. As suspeitas acima ainda esperam a comprovação.',
+    };
+  }
+  return { texto: 'Nenhuma vulnerabilidade aberta nesta área.' };
+}
+
+function blocoDaArea(a: AreaNoPainel, achados: readonly AchadoNoPainel[], aberta: boolean, nivel: 1 | 2): string {
+  const { daArea, confirmadas, suspeitas } = oQueAAreaTem(a, achados);
+  const st = statusDaArea(a, confirmadas.length, suspeitas.length);
   const corrigidas = daArea.filter((x) => x.status === 'fechado' && !x.exposto);
   const aceitas = daArea.filter((x) => x.status === 'aceito');
-  const grupos = ORDEM_DA_GRAVIDADE.map((g) => ({ g, itens: expostas.filter((x) => (x.perigo ?? 'sem') === g) })).filter((x) => x.itens.length);
+  const grupos = ORDEM_DA_GRAVIDADE.map((g) => ({ g, itens: confirmadas.filter((x) => (x.perigo ?? 'sem') === g) })).filter((x) => x.itens.length);
   const topo = grupos[0]?.g;
   const contagens = grupos.map((x) => `<span class="selo s-${x.g}">${x.itens.length} ${esc(x.itens.length === 1 ? GRAVIDADE[x.g].um : GRAVIDADE[x.g].varios)}</span>`).join('');
+  const chipDasSuspeitas = suspeitas.length ? `<span class="chip-susp">${plural(suspeitas.length, 'suspeita', 'suspeitas')}</span>` : '';
   const rodape = rodapeDaArea(a);
   const explica = [a.descricao ? texto(a.descricao.replace(/\.?$/, '.')) : '', a.telas?.length ? `Telas: ${a.telas.map((t) => texto(t)).join(', ')}.` : '', a.foraDoPerfil && a.nome !== '' ? '<span class="pequeno">(fora do mapa das áreas)</span>' : ''].filter(Boolean).join(' ');
   const relatorio = a.ultimaRodada?.caminhoDoRelatorio ? ` <a href="${href(a.ultimaRodada.caminhoDoRelatorio)}">Relatório da inspeção</a>.` : '';
   const descartadas = a.descartadas.length
-    ? `<details class="descartadas"><summary>${plural(a.descartadas.length, 'ponto suspeito descartado', 'pontos suspeitos descartados')} na leitura do código</summary><ul>${a.descartadas.map((d) => `<li><code>${texto(d.objeto)}</code>: ${texto(d.motivo)}</li>`).join('')}</ul></details>`
+    ? `<details class="descartadas"><summary>${plural(a.descartadas.length, 'ponto descartado', 'pontos descartados')} na leitura do código, com o motivo</summary><ul>${a.descartadas.map((d) => `<li><code>${texto(d.objeto)}</code>: ${texto(d.motivo)}</li>`).join('')}</ul></details>`
     : '';
-  return `<details class="area${topo ? ` barra-${topo}` : ''}"${aberta ? ' open' : ''}>
-      <summary><span class="chip ${CLASSE_DO_ESTADO[a.estado]}">${esc(ROTULO_DO_ESTADO[a.estado])}</span><span class="nome">${texto(a.titulo)}</span>${contagens}${rodape ? `<span class="rodape">${esc(rodape)}</span>` : ''}</summary>
+  const prox = proximoDaArea(a, st, nivel);
+  const secaoDasSuspeitas = suspeitas.length
+    ? `<div class="suspeitas">
+          <h3>Suspeitas (${suspeitas.length})</h3>
+          <p class="pequeno">Pontos que a leitura do código indica, mas que ainda não foram comprovados. Não entram na contagem de vulnerabilidades.</p>
+          ${ORDEM_DA_GRAVIDADE.flatMap((g) => suspeitas.filter((x) => (x.perigo ?? 'sem') === g)).map((x) => suspeita(x, a, nivel)).join('\n          ')}
+        </div>`
+    : '';
+  return `<details class="area st-${st}${topo ? ` barra-${topo}` : ''}"${aberta ? ' open' : ''}>
+      <summary><span class="status st-${st}">${esc(STATUS_DA_AREA[st])}</span><span class="nome">${texto(a.titulo)}</span><span class="contagens">${contagens}${chipDasSuspeitas}${rodape ? `<span class="rodape">${esc(rodape)}</span>` : ''}</span></summary>
       <div class="area-corpo">
         ${explica || relatorio ? `<p class="explica">${explica}${relatorio}</p>` : ''}
         ${grupos.map((x) => `<h3>${esc(GRAVIDADE[x.g].grupo)} (${x.itens.length})</h3>\n        ${x.itens.map(vulnerabilidade).join('\n        ')}`).join('\n        ')}
+        ${secaoDasSuspeitas}
         ${corrigidas.length ? `<p class="pequeno">Já corrigidas nesta área: ${corrigidas.map((x) => `<code>${esc(x.id)}</code> (${texto(x.titulo.charAt(0).toLowerCase() + x.titulo.slice(1))})`).join('; ')}.</p>` : ''}
         ${aceitas.length ? `<p class="pequeno">Aceitas de propósito, por decisão de quem cuida do projeto: ${aceitas.map((x) => `<code>${esc(x.id)}</code> (${texto(x.titulo.charAt(0).toLowerCase() + x.titulo.slice(1))})${x.motivo ? `: ${texto(x.motivo)}` : ''}`).join('; ')}.</p>` : ''}
         ${descartadas}
-        <p class="pequeno">${esc(proximoDaArea(a, expostas.length))}</p>
+        <p class="pequeno">${esc(prox.texto)}</p>
+        ${prox.pedido ? pedido(prox.pedido, 'da-area') : ''}
       </div>
     </details>`;
 }
 
 function secaoDasAreas(s: Situacao): string {
   if (!s.areas.length) return '';
-  const ordenadas = [...s.areas].sort((x, y) => pesoDaArea(y) - pesoDaArea(x) || ORDEM_DO_ESTADO[y.estado] - ORDEM_DO_ESTADO[x.estado] || x.ordem - y.ordem);
+  const chave = s.areas.map((a) => {
+    const { confirmadas, suspeitas } = oQueAAreaTem(a, s.achados);
+    return { a, p: peso(confirmadas), s: peso(suspeitas), o: ORDEM_DO_STATUS[statusDaArea(a, confirmadas.length, suspeitas.length)] };
+  });
+  const ordenadas = chave.sort((x, y) => y.p - x.p || y.s - x.s || y.o - x.o || x.a.ordem - y.a.ordem).map((x) => x.a);
   return `<h2>Áreas do sistema</h2>
-  <p class="pequeno">As áreas com vulnerabilidades mais graves aparecem primeiro. Clique em uma área para ver as vulnerabilidades encontradas nela.</p>
+  <p class="pequeno">As áreas com vulnerabilidades mais graves aparecem primeiro. Clique em uma área para ver o que foi encontrado nela. Vulnerabilidade é o que já foi confirmado; suspeita é o que a leitura do código indica e ainda precisa ser comprovado.</p>
   <div class="areas">
-    ${ordenadas.map((a, i) => blocoDaArea(a, s.achados, i === 0 && pesoDaArea(a) > 0)).join('\n    ')}
+    ${ordenadas.map((a, i) => blocoDaArea(a, s.achados, i === 0, s.nivel.n)).join('\n    ')}
   </div>`;
 }
 
@@ -379,14 +462,85 @@ function totais(s: Situacao): string {
   const n = (g: Gravidade) => porPerigo.find((x) => x.perigo === g)?.n ?? 0;
   const abertas = porPerigo.reduce((t, x) => t + x.n, 0);
   const feitas = contadas.filter(jaInspecionada);
-  const soCodigo = feitas.filter((a) => a.estado === 'olhada-pelo-codigo').length;
   const quadro = (num: string, rotulo: string, classe = '') => `<div class="numero${classe ? ` ${classe}` : ''}"><b>${num}</b><span>${rotulo}</span></div>`;
   return `<div class="numeros">
     ${quadro(String(abertas), esc(abertas === 1 ? 'vulnerabilidade aberta' : 'vulnerabilidades abertas'), 'total')}
     ${DANGERS.map((g) => quadro(String(n(g)), esc(GRAVIDADE[g].varios), `n-${g}`)).join('\n    ')}
     ${n('sem') ? quadro(String(n('sem')), 'sem gravidade definida') : ''}
-    ${contadas.length ? quadro(`${feitas.length} de ${contadas.length}`, `áreas inspecionadas${soCodigo ? ` <span class="pequeno">(${soCodigo} só pelo código)</span>` : ''}`) : ''}
+    ${contadas.length ? quadro(`${feitas.length} de ${contadas.length}`, 'áreas inspecionadas') : ''}
   </div>`;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// O nível do Ronda: o selo no canto do cabeçalho e o modal (sem script: :target abre, as abas são rádios)
+
+const NIVEL = {
+  1: { titulo: 'Leitura do código', cor: '#2F5BD3', fundo: '#EEF3FD' },
+  2: { titulo: 'Comprovação', cor: '#1D6B3A', fundo: '#EAF6EE' },
+} as const;
+const N1_FAZ = ['Monta o mapa do sistema por áreas', 'Aponta as vulnerabilidades que o código já mostra', 'Marca as suspeitas, com o motivo de cada uma', 'Corrige o código com você'];
+const N1_NAO = ['Confirmar se uma suspeita é real ou alarme falso', 'Saber se o sistema no ar está igual ao código', 'Testar o que depende de login', 'Confirmar que a correção funcionou'];
+const N2_GANHA = ['Confirma ou descarta cada suspeita', 'Testa o sistema no ar, sem login', 'Testa o que depende de login, com contas de teste', 'Confirma que cada correção funcionou'];
+const N2_PRECISA = ['Endereço e chave pública do projeto', 'Docker ou uma conta de teste, para o que depende de login', 'Sua autorização, dada uma única vez'];
+
+const anel = (n: 1 | 2) => `conic-gradient(${NIVEL[n].cor} 0 ${n * 50}%, #DFE3E8 ${n * 50}% 100%)`;
+const bola = (n: 1 | 2, tamanho: 'p' | 'g') => `<span class="anel anel-${tamanho}" style="background: ${anel(n)}"><span class="bola" style="background: ${NIVEL[n].cor}">${n}</span></span>`;
+const marca = (m: 'ok' | 'nao' | 'falta') => `<span class="marca m-${m}">${m === 'ok' ? '✓' : m === 'nao' ? '✕' : '○'}</span>`;
+const lista = (xs: readonly string[], m: 'ok' | 'nao' | 'falta') => `<ul class="marcas">${xs.map((x) => `<li>${marca(m)}<span>${esc(x)}</span></li>`).join('')}</ul>`;
+
+/** O selo do nível, no canto do cabeçalho: abre o modal. */
+export function seloDoNivel(s: Pick<Situacao, 'nivel'>): string {
+  const n = s.nivel.n;
+  return `<a class="selo-nivel" href="#nivel" title="Ver o nível do Ronda">${bola(n, 'p')}<span class="selo-texto"><span class="selo-n" style="color: ${NIVEL[n].cor}">Nível ${n} de 2</span><span class="selo-nome">${esc(NIVEL[n].titulo)}</span></span></a>`;
+}
+
+/** O modal do nível: o selo grande, o progresso e as duas abas (o que cada nível faz e o que é preciso). */
+export function modalDoNivel(s: Pick<Situacao, 'nivel' | 'achados'>): string {
+  const n = s.nivel.n;
+  const suspeitas = s.achados.filter((a) => a.exposto && ehSuspeita(a)).length;
+  const aba = (k: 1 | 2) => {
+    const feito = k <= n;
+    const st = k === n ? 'Seu nível atual' : feito ? 'Concluído' : 'Próximo nível';
+    return `<label for="aba-${k}" class="aba-rotulo aba-rotulo-${k}"><span class="aba-bola" style="${feito ? `background: ${NIVEL[k].cor}; color: #fff` : ''}">${feito && k !== n ? '✓' : k}</span><span class="aba-texto"><b>Nível ${k} · ${esc(NIVEL[k].titulo)}</b><span style="${feito ? `color: ${NIVEL[k].cor}` : ''}">${st}</span></span></label>`;
+  };
+  const rodape1 = n === 1 ? `${suspeitas} ${suspeitas === 1 ? 'suspeita espera' : 'suspeitas esperam'} o nível 2 para ter uma conclusão.` : 'Este nível continua ativo junto com o nível 2.';
+  const rodape2 =
+    n === 2
+      ? `Nível ativo${s.nivel.desde ? ` desde ${dia(s.nivel.desde)}` : ''}. Você está no nível máximo.`
+      : `Ao ativar, ${suspeitas} ${suspeitas === 1 ? 'suspeita deste projeto pode ser comprovada ou descartada' : 'suspeitas deste projeto podem ser comprovadas ou descartadas'}.`;
+  return `<div id="nivel" class="modal" role="dialog" aria-label="Seu nível no Ronda">
+  <div class="modal-caixa">
+    <div class="modal-topo" style="background: ${NIVEL[n].fundo}">
+      ${bola(n, 'g')}
+      <div class="modal-titulo">
+        <div class="selo-n" style="color: ${NIVEL[n].cor}">Seu nível no Ronda</div>
+        <div class="modal-nome">Nível ${n} · ${esc(NIVEL[n].titulo)}</div>
+        <div class="barra"><div style="width: ${n * 50}%; background: ${NIVEL[n].cor}"></div></div>
+        <div class="pequeno">${n === 2 ? 'Nível 2 de 2 · nível máximo' : 'Nível 1 de 2 · falta 1 nível para o máximo'}</div>
+      </div>
+      <a class="fechar" href="#" title="Fechar">×</a>
+    </div>
+    <input type="radio" name="aba-do-nivel" id="aba-1" class="aba-radio"${n === 1 ? ' checked' : ''}>
+    <input type="radio" name="aba-do-nivel" id="aba-2" class="aba-radio"${n === 2 ? ' checked' : ''}>
+    <div class="abas">${aba(1)}${aba(2)}</div>
+    <div class="aba aba-1">
+      <div class="colunas">
+        <div><div class="rotulo">O que o Ronda consegue</div>${lista(N1_FAZ, 'ok')}</div>
+        <div><div class="rotulo">${n === 1 ? 'O que ainda não consegue' : 'Liberado no nível 2'}</div>${lista(N1_NAO, n === 1 ? 'nao' : 'ok')}</div>
+      </div>
+      <div class="modal-rodape"><span>${esc(rodape1)}</span>${n === 1 ? '<label for="aba-2" class="botao">Ver o nível 2 →</label>' : ''}</div>
+    </div>
+    <div class="aba aba-2">
+      <div class="colunas">
+        <div><div class="rotulo">${n === 2 ? 'O que o Ronda faz neste nível' : 'O que você ganha'}</div>${lista(N2_GANHA, 'ok')}</div>
+        <div><div class="rotulo">O que é preciso</div>${lista(N2_PRECISA, n === 2 ? 'ok' : 'falta')}</div>
+      </div>
+      <div class="pequeno">No sistema no ar, o Ronda só lê: não altera nada e não guarda dados das suas clientes.</div>
+      <div class="modal-rodape"><span>${esc(rodape2)}</span></div>
+      ${n === 1 ? `<div class="pedido"><b>Para ativar, copie e envie ao Claude Code</b><span class="frase">“${esc(PEDIDO_DO_NIVEL_2)}”</span></div>` : ''}
+    </div>
+  </div>
+</div>`;
 }
 
 const CSS = `
@@ -425,10 +579,6 @@ const CSS = `
   .pendencia .oque { font-weight: 600; overflow-wrap: anywhere; }
   .pendencia ol.opcoes { margin: 2px 0; padding-left: 22px; }
   .resposta-dada { background: var(--verde-f); border-radius: 8px; padding: 4px 10px; font-size: 14px; }
-  .resposta { border-radius: 12px; padding: 14px 18px; margin: 14px 0 12px; border: 1px solid var(--borda); background: var(--cartao); }
-  .resposta .titulo { font-size: 19px; font-weight: 700; line-height: 1.3; }
-  .resposta p { margin: 6px 0 0; }
-  .resposta.perigo .titulo { color: var(--vermelho-t); } .resposta.atencao .titulo { color: var(--amarelo-t); } .resposta.ok .titulo { color: var(--verde-t); }
   .numeros { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 12px 0; }
   .numero { background: var(--cartao); border: 1px solid var(--borda); border-radius: 10px; padding: 12px 14px; }
   .numero b { display: block; font-size: 24px; line-height: 1.25; }
@@ -450,8 +600,8 @@ const CSS = `
   details.area.barra-critico { box-shadow: inset 4px 0 0 var(--critico); } details.area.barra-alto { box-shadow: inset 4px 0 0 var(--alto); }
   details.area.barra-medio { box-shadow: inset 4px 0 0 var(--medio); } details.area.barra-baixo, details.area.barra-sem { box-shadow: inset 4px 0 0 var(--baixo); }
   details.area > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 12px 16px; }
-  details.area > summary .nome { font-weight: 700; }
-  details.area > summary .rodape { color: var(--apagado); font-size: 13px; flex: 1 1 100%; }
+  details.area > summary .nome { font-weight: 600; flex: 1 1 240px; }
+  details.area > summary .rodape { color: var(--apagado); font-size: 13px; }
   .area-corpo { padding: 0 16px 14px; display: grid; gap: 8px; }
   .explica { margin: 0; font-size: 14px; color: var(--corpo); }
   .area-corpo > p { margin: 0; }
@@ -459,9 +609,60 @@ const CSS = `
   details.vuln > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; }
   details.vuln > summary .titulo { font-weight: 600; flex: 1 1 300px; overflow-wrap: anywhere; }
   details.vuln > summary .estado { font-size: 12px; color: var(--apagado); }
-  details.vuln.suspeita { border: 1px dashed var(--apagado); background: transparent; }
-  details.vuln.suspeita > summary .estado { font-style: italic; }
-  .porque { border-left: 3px dashed var(--borda); padding-left: 10px; }
+  details.vuln > summary .como { font-size: 12px; color: var(--apagado); }
+  .cabecalho { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .cabecalho-texto { flex: 1 1 480px; }
+  .selo-nivel { display: flex; align-items: center; gap: 10px; background: var(--cartao); border: 1px solid var(--borda); border-radius: 999px; padding: 4px 14px 4px 4px; text-decoration: none; color: var(--texto); box-shadow: 0 1px 2px rgba(27,31,36,0.06); }
+  .anel { display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; flex: none; }
+  .anel-p { width: 40px; height: 40px; } .anel-p .bola { width: 32px; height: 32px; font-size: 15px; }
+  .anel-g { width: 64px; height: 64px; } .anel-g .bola { width: 52px; height: 52px; font-size: 24px; }
+  .bola { display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; color: #fff; font-weight: 800; }
+  .selo-texto { display: flex; flex-direction: column; line-height: 1.25; }
+  .selo-n { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+  .selo-nome { font-size: 13px; font-weight: 600; }
+  .modal { display: none; position: fixed; inset: 0; background: rgba(27,31,36,0.45); align-items: flex-start; justify-content: center; padding: 64px 16px; z-index: 10; overflow-y: auto; }
+  .modal:target { display: flex; }
+  .modal-caixa { background: var(--cartao); border-radius: 16px; width: 100%; max-width: 620px; box-shadow: 0 12px 40px rgba(27,31,36,0.25); overflow: hidden; }
+  .modal-topo { padding: 22px 24px 18px; display: flex; align-items: center; gap: 16px; position: relative; color: #1b1f24; }
+  .modal-titulo { flex: 1; min-width: 0; }
+  .modal-nome { font-size: 20px; font-weight: 800; }
+  .barra { margin-top: 8px; height: 8px; border-radius: 999px; background: #fff; overflow: hidden; } .barra > div { height: 100%; border-radius: 999px; }
+  .modal-topo .pequeno { color: #5b6470; margin-top: 4px; }
+  .fechar { position: absolute; top: 10px; right: 14px; font-size: 22px; line-height: 1; color: #5b6470; text-decoration: none; }
+  .aba-radio { position: absolute; opacity: 0; pointer-events: none; }
+  .abas { display: flex; gap: 8px; padding: 14px 24px 0; }
+  .aba-rotulo { flex: 1 1 0; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; cursor: pointer; background: var(--fundo); border: 1px solid var(--borda); }
+  #aba-1:checked ~ .abas .aba-rotulo-1 { background: var(--cartao); border: 2px solid #2F5BD3; }
+  #aba-2:checked ~ .abas .aba-rotulo-2 { background: var(--cartao); border: 2px solid #1D6B3A; }
+  .aba-bola { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; font-size: 12px; font-weight: 800; flex: none; background: var(--borda); color: var(--cinza-t); }
+  .aba-texto { display: flex; flex-direction: column; line-height: 1.25; font-size: 14px; } .aba-texto span { font-size: 12px; color: var(--apagado); }
+  .aba { display: none; padding: 16px 24px 22px; gap: 14px; font-size: 14px; }
+  #aba-1:checked ~ .aba-1, #aba-2:checked ~ .aba-2 { display: grid; }
+  .colunas { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px 24px; }
+  ul.marcas { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; }
+  ul.marcas li { display: flex; gap: 8px; align-items: flex-start; }
+  .marca { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 999px; font-size: 11px; font-weight: 800; flex: none; margin-top: 2px; }
+  .m-ok { background: var(--verde-f); color: var(--verde-t); } .m-nao { background: var(--vermelho-f); color: var(--vermelho-t); } .m-falta { background: var(--cinza-f); color: var(--cinza-t); }
+  .modal-rodape { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; background: var(--fundo); border-radius: 10px; padding: 10px 12px; }
+  .modal-rodape span { flex: 1 1 260px; color: var(--corpo); }
+  .botao { border-radius: 8px; padding: 8px 14px; background: #2F5BD3; color: #fff; font-weight: 600; cursor: pointer; }
+  .pedido { border: 1px solid #c9d6f2; background: #f3f6fd; color: #1b1f24; border-radius: 8px; padding: 8px 10px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+  .pedido b { font-size: 12px; color: #1f4fae; }
+  .pedido .frase { user-select: all; }
+  .status { white-space: nowrap; border-radius: 999px; padding: 1px 9px; font-size: 12px; font-weight: 600; border: 1px solid transparent; }
+  .status.st-vulneravel { background: var(--vermelho-f); color: var(--vermelho-t); }
+  .status.st-suspeitas { background: var(--cartao); color: var(--cinza-t); border: 1px dashed #7a848f; }
+  .status.st-limpa { background: var(--verde-f); color: var(--verde-t); }
+  .status.st-andamento { background: var(--azul-f); color: var(--azul-t); }
+  .status.st-nunca { background: var(--cinza-f); color: var(--cinza-t); }
+  details.area > summary .contagens { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .chip-susp, .selo-susp { white-space: nowrap; font-size: 12px; font-weight: 600; border-radius: 6px; padding: 0 7px; border: 1px dashed #7a848f; color: var(--cinza-t); }
+  .suspeitas { display: grid; gap: 8px; } .suspeitas > p { margin: 0; }
+  details.susp { background: var(--cartao); border: 1px dashed var(--selo-borda); border-radius: 8px; }
+  details.susp > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; }
+  details.susp > summary .titulo { font-weight: 600; flex: 1 1 300px; color: var(--corpo); overflow-wrap: anywhere; }
+  details.susp > summary .prov { font-size: 12px; color: var(--apagado); }
+  details.susp > summary .req { font-size: 12px; font-weight: 600; border-radius: 999px; padding: 1px 8px; background: var(--cinza-f); color: var(--cinza-t); }
   .fid { font: 700 13px/1.4 ui-monospace, "Cascadia Code", Consolas, monospace; color: var(--texto); background: var(--cartao); border: 1px solid var(--selo-borda); border-radius: 6px; padding: 2px 8px; }
   .corpo { padding: 2px 12px 14px; display: grid; gap: 10px; font-size: 14px; overflow-wrap: anywhere; }
   .rotulo { font-weight: 700; }
@@ -479,7 +680,6 @@ const CSS = `
 
 /** A página inteira. Recusa gerar se, depois da limpeza, ainda sobrar um token no texto. */
 export function paginaDaSituacao(s: Situacao, versao = ''): string {
-  const r = resposta(s);
   const lab = s.laboratorio;
   const linhaDoLab = lab ? ` · Laboratório do ar: ${lab.commit ? `de pé no commit <code>${esc(lab.commit)}</code>${lab.origem ? ` (${esc(lab.origem)})` : ''}` : 'parado'}` : '';
   const nomeDoProjeto = s.projeto.split(/[\\/]/).filter(Boolean).at(-1) ?? s.projeto;
@@ -499,18 +699,23 @@ export function paginaDaSituacao(s: Situacao, versao = ''): string {
 </head>
 <body>
 <main>
-  <h1>Segurança do sistema</h1>
-  <p class="meta">${esc(nomeDoProjeto)} · Atualizado em ${esc(quando)} · Este painel é apenas de consulta: as correções e as novas inspeções são feitas pelo Claude Code.</p>
+  <header class="cabecalho">
+    <div class="cabecalho-texto">
+      <h1>Segurança do sistema</h1>
+      <p class="meta">${esc(nomeDoProjeto)} · Atualizado em ${esc(quando)} · Este painel é apenas de consulta: as correções e as novas inspeções são feitas pelo Claude Code.</p>
+    </div>
+    ${seloDoNivel(s)}
+  </header>
   <p class="meta">${plural(s.rodadas, 'inspeção completa registrada', 'inspeções completas registradas')}${mapa}${linhaDoLab} · Página local, não se publica: mostra vulnerabilidades abertas.</p>
   ${linhaDaAgenda(s)}
   ${linhaDoAgora(s)}
   ${caixaDePendencias(s.pendencias, s.briefs)}
-  <div class="resposta ${r.tom}"><div class="titulo">${esc(r.titulo)}</div><p>${esc(r.detalhe)}</p></div>
   ${totais(s)}
   ${avisos(s)}
   ${secaoDasAreas(s)}
+  ${modalDoNivel(s)}
   <footer class="pequeno">
-    <p><b>Como ler.</b> Uma <b>vulnerabilidade</b> entra nos totais quando foi comprovada ou quando o código a mostra. <b>Suspeita forte</b>: o Claude leu o código da área e mostrou por que a falha existe, ainda sem comprovação por requisição. <b>Provada de fora</b>: lida sem login no projeto hospedado, apenas com a chave pública do site. <b>Provada completa</b>: quem tem direito ao dado conseguiu (o controle) e quem não tem também conseguiu (o ataque), no Supabase local, com as contas de teste. O <b>ponto suspeito</b> é só o que a leitura do código aponta: aparece como contagem na área e só vira vulnerabilidade depois de comprovado. Uma área <b>olhada pelo código</b> teve todos os pontos suspeitos julgados; <b>inspecionada</b> é a que passou pela inspeção completa, com prova.${s.laboratorio ? ' <b>No ar</b> é o que o laboratório do ar comprovou: o mesmo ataque, contra uma cópia local do código publicado (nunca contra a produção).' : ''}</p>
+    <p><b>Como ler.</b> Uma <b>vulnerabilidade</b> é o que já foi confirmado: <b>pela leitura do código</b>, quando o código sozinho a prova, ou <b>por teste</b>, quando uma requisição a comprovou (sem login no sistema no ar, ou com as contas de teste numa cópia local). Só elas entram nos totais. Uma <b>suspeita</b> é o que a leitura do código indica e ainda precisa ser comprovado; fica na área, com o motivo e o que falta. Os <b>pontos para analisar</b> são o que a primeira leitura apontou numa área ainda não inspecionada. O status da área não depende do nível do Ronda.${s.laboratorio ? ' <b>No ar</b> é o que o laboratório do ar comprovou: o mesmo ataque, contra uma cópia local do código publicado (nunca contra a produção).' : ''}</p>
     <p>Para atualizar esta página: <code>situacao --abrir</code>.${versao ? ` ${esc(versao)}.` : ''}</p>
   </footer>
 </main>

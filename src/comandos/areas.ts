@@ -11,7 +11,7 @@
 //   areas fechar <área>       todas as pistas julgadas: a área fica "olhada pelo código"
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { addFinding, changeFinding, DANGER_LABELS, DANGERS, FindingError, juntarTexto, loadFindingStates, OUTRA_CONTA, today, type Danger, type FindingState, type TextoDoAchado } from '../achados.ts';
+import { addFinding, changeFinding, DANGER_LABELS, DANGERS, DO_CODIGO, FindingError, juntarTexto, loadFindingStates, nivelDe, OUTRA_CONTA, today, type Danger, type FindingState, type TextoDoAchado } from '../achados.ts';
 import {
   areaDoObjeto,
   conferirMapa,
@@ -33,6 +33,7 @@ import {
   type AreaDoMapa,
   type InspecaoDaArea,
   type Julgamento,
+  type Veredito,
   type MapaDeAreas,
 } from '../areas.ts';
 import { writeFileAtomic } from '../lock.ts';
@@ -262,7 +263,7 @@ export function runAreasPistas(projeto: string | undefined, opcoes: { ronda: str
   if (!escolhidas.length) out('  nenhuma: todas julgadas. Próximo passo: areas fechar ' + a.nome + '.');
   else {
     out('');
-    out('Julgue cada pista lendo o código (o arquivo e a linha que ela cita): FORTE quando o código afirma a vulnerabilidade, DESCARTADA com o motivo escrito quando não é. O arquivo do julgamento é uma lista:');
+    out('Julgue cada pista lendo o código (o arquivo e a linha que ela cita): CONFIRMADA quando o código sozinho prova a vulnerabilidade, FORTE quando o código a mostra mas só um teste confirma (vira suspeita), DESCARTADA com o motivo escrito quando não é. O arquivo do julgamento é uma lista:');
     out('  [{ "pistas": ["<id>", ...], "veredito": "forte", "motivo": "<o que o código mostra>", "perigo": "critico|alto|medio|baixo",');
     out('     "titulo": "<frase para quem não é técnico>", "descricao": "...", "risco": "...", "corrigir": "<o que precisa ser feito>", "causa": "<técnico>" },');
     out('   { "pistas": ["<id>"], "veredito": "descartada", "motivo": "<por que não é vulnerabilidade>" }]');
@@ -308,14 +309,14 @@ export function runAreasJulgar(projeto: string | undefined, opcoes: { ronda: str
   const pistas = pistasPorArea(m, l.suspeitas).get(a.nome) ?? [];
   const porId = new Map(pistas.map((p) => [p.id, p]));
   const problemas: string[] = [];
-  const validas: Array<{ e: EntradaDoJulgamento; ids: string[]; veredito: 'forte' | 'descartada'; motivo: string }> = [];
+  const validas: Array<{ e: EntradaDoJulgamento; ids: string[]; veredito: Veredito; motivo: string }> = [];
   entradas.forEach((e, n) => {
     const onde = `julgamento ${n + 1}`;
     const ids = (Array.isArray(e.pistas) ? e.pistas : e.pista !== undefined ? [e.pista] : []).filter((x): x is string => typeof x === 'string');
     // Sem pista: o que o Claude achou lendo o código da área e nenhuma pista automática apontou (o catálogo é
-    // piso, não teto). Só como forte, com o alvo e o perigo ditos.
-    if (!ids.length && (e.veredito !== 'forte' || !txt(e.alvo) || e.perigo === undefined)) {
-      return problemas.push(`${onde}: falta "pistas" (os ids que areas pistas mostra). O que você achou na área sem pista entra como "forte", com "alvo" (a tabela, a função, o canal) e "perigo".`);
+    // piso, não teto). Só como confirmada ou forte, com o alvo e o perigo ditos.
+    if (!ids.length && ((e.veredito !== 'forte' && e.veredito !== 'confirmada') || !txt(e.alvo) || e.perigo === undefined)) {
+      return problemas.push(`${onde}: falta "pistas" (os ids que areas pistas mostra). O que você achou na área sem pista entra como "confirmada" ou "forte", com "alvo" (a tabela, a função, o canal) e "perigo".`);
     }
     if (!ids.length && txt(e.alvo) && m.areas.some((x) => x.nome !== a.nome && areaDoObjeto(m, txt(e.alvo)!) === x.nome)) {
       return problemas.push(`${onde}: "${txt(e.alvo)}" é da área ${areaDoObjeto(m, txt(e.alvo)!)} no mapa; julgue-o quando aquela área for olhada.`);
@@ -323,10 +324,12 @@ export function runAreasJulgar(projeto: string | undefined, opcoes: { ronda: str
     const fora = ids.filter((x) => !porId.has(x));
     if (fora.length) return problemas.push(`${onde}: ${fora.join(', ')} não ${fora.length === 1 ? 'é pista' : 'são pistas'} da área ${a.nome}.`);
     const veredito = e.veredito;
-    if (veredito !== 'forte' && veredito !== 'descartada') return problemas.push(`${onde}: "veredito" é "forte" ou "descartada".`);
+    if (veredito !== 'confirmada' && veredito !== 'forte' && veredito !== 'descartada') {
+      return problemas.push(`${onde}: "veredito" é "confirmada" (o código sozinho prova), "forte" (o código mostra, falta comprovar) ou "descartada".`);
+    }
     const motivo = txt(e.motivo);
     if (!motivo) return problemas.push(`${onde}: falta "motivo" (o que o código mostra; na descartada, por que não é vulnerabilidade).`);
-    if (veredito === 'forte') {
+    if (veredito !== 'descartada') {
       const faltam = (['titulo', 'descricao', 'risco', 'corrigir'] as const).filter((c) => !txt(e[c]));
       if (faltam.length) return problemas.push(`${onde}: a vulnerabilidade precisa de ${faltam.join(', ')} (é o que o painel mostra a quem não é técnico).`);
       if (e.perigo !== undefined && !DANGERS.includes(e.perigo as Danger)) return problemas.push(`${onde}: "perigo" é ${DANGERS.join(', ')}.`);
@@ -350,7 +353,8 @@ export function runAreasJulgar(projeto: string | undefined, opcoes: { ronda: str
   for (const v of validas) {
     const ps = v.ids.map((x) => porId.get(x)!);
     let achado: string | undefined;
-    if (v.veredito === 'forte') {
+    if (v.veredito !== 'descartada') {
+      const nivel = v.veredito === 'confirmada' ? ('confirmada pelo código' as const) : ('suspeita forte' as const);
       const perigo = (v.e.perigo as Danger | undefined) ?? DANGERS.find((d) => ps.some((p) => p.perigo === d))!;
       const alvo = txt(v.e.alvo) ?? ps[0]!.objeto;
       if (!v.ids.length) semPista.push(alvo);
@@ -374,7 +378,8 @@ export function runAreasJulgar(projeto: string | undefined, opcoes: { ronda: str
         const mudaAtacante = txt(v.e.atacante) !== undefined && atacante !== existente.attacker;
         const mudaPerigo = v.e.perigo !== undefined && perigo !== existente.danger;
         const mudaTexto = JSON.stringify(juntarTexto(existente.texto, texto)) !== JSON.stringify(existente.texto);
-        if (mudaAtacante || mudaPerigo || mudaTexto) {
+        const mudaNivel = existente.nivel !== nivel && DO_CODIGO.includes(nivelDe(existente));
+        if (mudaAtacante || mudaPerigo || mudaTexto || mudaNivel) {
           try {
             changeFinding(
               {
@@ -384,6 +389,7 @@ export function runAreasJulgar(projeto: string | undefined, opcoes: { ronda: str
                 texto,
                 ...(mudaAtacante ? { attacker: atacante } : {}),
                 ...(mudaPerigo ? { danger: perigo } : {}),
+                ...(mudaNivel ? { nivel } : {}),
               },
               files,
             );
@@ -401,7 +407,7 @@ export function runAreasJulgar(projeto: string | undefined, opcoes: { ronda: str
               target: alvo,
               attacker: atacante,
               danger: perigo,
-              nivel: 'suspeita forte',
+              nivel,
               date: dia,
               note: `${v.motivo} ${v.ids.length ? `Pistas: ${v.ids.join(', ')}` : 'Sem pista automática: achado lendo o código da área'}. Conserto: ${corrigir}`,
               texto,
@@ -428,7 +434,9 @@ export function runAreasJulgar(projeto: string | undefined, opcoes: { ronda: str
   i.julgamentos = [...new Set(julgamentos.values()), ...extras.values()];
   gravarInspecaoDaArea(r.dadosDir, i);
   const faltam = pistas.filter((p) => !julgamentos.has(p.id));
-  if (novos.length) out(`Suspeitas fortes (o código mostra a vulnerabilidade): ${novos.join(', ')}.`);
+  const novosDe = (n: string) => novos.filter((id) => loadFindingStates(arquivoDosAchados).find((f) => f.id === id)?.nivel === n);
+  if (novosDe('confirmada pelo código').length) out(`Vulnerabilidades confirmadas pela leitura do código: ${novosDe('confirmada pelo código').join(', ')}.`);
+  if (novosDe('suspeita forte').length) out(`Suspeitas fortes (o código mostra, falta comprovar): ${novosDe('suspeita forte').join(', ')}.`);
   if (semPista.length) out(`Sem pista automática, achadas lendo a área: ${semPista.join(', ')}.`);
   if (atualizados.length) out(`Atualizadas com o julgamento novo (o texto do painel, quem explora ou o perigo): ${[...new Set(atualizados)].join(', ')}.`);
   if (ja.length) out(`Já registradas antes, sem mudança: ${[...new Set(ja)].join(', ')}.`);
@@ -453,8 +461,9 @@ export function runAreasFechar(projeto: string | undefined, opcoes: { ronda: str
   i.fim = (opcoes.agora ?? new Date()).toISOString();
   gravarInspecaoDaArea(r.dadosDir, i);
   const fortes = new Set(i.julgamentos.filter((j) => j.veredito === 'forte').map((j) => j.achado));
+  const confirmadas = new Set(i.julgamentos.filter((j) => j.veredito === 'confirmada').map((j) => j.achado));
   const desc = i.julgamentos.filter((j) => j.veredito === 'descartada').flatMap((j) => j.pistas).length;
-  out(`A área ${a.titulo} [${a.nome}] fica OLHADA PELO CÓDIGO: ${plural(fortes.size, 'suspeita forte', 'suspeitas fortes')}${fortes.size ? ` (${[...fortes].join(', ')})` : ''}, ${plural(desc, 'pista descartada', 'pistas descartadas')} com o motivo.`);
+  out(`A área ${a.titulo} [${a.nome}] fica OLHADA PELO CÓDIGO: ${plural(confirmadas.size, 'vulnerabilidade confirmada pelo código', 'vulnerabilidades confirmadas pelo código')}${confirmadas.size ? ` (${[...confirmadas].join(', ')})` : ''}, ${plural(fortes.size, 'suspeita forte', 'suspeitas fortes')}${fortes.size ? ` (${[...fortes].join(', ')})` : ''}, ${plural(desc, 'pista descartada', 'pistas descartadas')} com o motivo.`);
   const proxima = m.ordem.map((n) => m.areas.find((x) => x.nome === n)!).find((x) => x.nome !== a.nome && !lerInspecaoDaArea(r.dadosDir, x.nome)?.fim);
   out(`Próximo passo: situacao --abrir (o painel). ${proxima ? `A próxima área pelo risco é ${proxima.titulo} [${proxima.nome}]: pergunte à pessoa antes de começar.` : 'Todas as áreas foram olhadas pelo código.'} O que precisa de login só o completo prova.`);
   return 0;

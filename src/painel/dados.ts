@@ -124,7 +124,7 @@ export interface AreaNoPainel {
   /** A área não está no mapa nem no perfil (achado ou rodada de uma área que saiu ou de antes deles). */
   foraDoPerfil: boolean;
   estado: EstadoDaArea;
-  /** As vulnerabilidades expostas, por gravidade: [crítica, alta, média, baixa]. */
+  /** As vulnerabilidades expostas (sem as suspeitas fortes), por gravidade: [crítica, alta, média, baixa]. */
   porPerigo: number[];
   /** As pistas da leitura do código ainda não julgadas nem provadas: só contagem, não vulnerabilidade. */
   pontosSuspeitos: number;
@@ -170,7 +170,27 @@ export interface Situacao {
   agora?: AgoraNoPainel;
   /** O mapa das áreas: aprovado ou não, ou o erro de leitura. Sem mapa: undefined. */
   mapa?: { aprovado?: { por: string; data: string }; erro?: string };
+  /**
+   * O nível do Ronda neste projeto: 1, a leitura do código (só o plugin); 2, a comprovação (a autorização da leitura
+   * sem login gravada, ou o perfil do completo, com as contas de teste, conferido). `desde`: a data da autorização.
+   */
+  nivel: { n: 1 | 2; desde?: string };
 }
+
+/** O nível do Ronda, pelo que existe em .ronda/dados (a autorização do rápido, o perfil do completo). */
+export function nivelDoProjeto(rondaDir: string, perfil: Pick<EstadoDoPerfil, 'estado'>): Situacao['nivel'] {
+  let aprovacao: { data?: string } | undefined;
+  try {
+    aprovacao = lerJson<{ data?: string }>(pastasDoRapido(rondaDir).aprovacao);
+  } catch {
+    aprovacao = undefined;
+  }
+  if (aprovacao) return { n: 2, ...(aprovacao.data ? { desde: aprovacao.data } : {}) };
+  return perfil.estado === 'ok' ? { n: 2 } : { n: 1 };
+}
+
+/** A suspeita forte não é vulnerabilidade confirmada: no painel, fica nas suspeitas da área. */
+export const ehSuspeita = (a: Pick<AchadoNoPainel, 'nivel'>) => a.nivel === 'suspeita forte';
 
 const ABERTO = (s: FindingState['status']) => s === 'aberto' || s === 'corrigido';
 /** Ainda expõe: aberto ou corrigido no código, ou fechado no código e ainda no ar. Aceito fica de fora. */
@@ -196,7 +216,7 @@ export function ondeEsta(f: Pick<FindingState, 'status' | 'live'>, testadoNoCodi
   return `Aceito; o que está no ar (commit ${l.commit}) recusa.`;
 }
 const ID_DE_EVIDENCIA = /\b\d{4}-\d{2}-\d{2}\/\d{3,}\b/g;
-const PREFIXO_DO_REGISTRO = /^(?:Registrado na inspeção\.|Provado de fora \([^)]*\)\.|Suspeita forte \([^)]*\)\.|Suspeita forte, sem comprovação: [^)]*\)\.)\s*/;
+const PREFIXO_DO_REGISTRO = /^(?:Registrado na inspeção\.|Provado de fora \([^)]*\)\.|Suspeita forte \([^)]*\)\.|Confirmada pela leitura do código \([^)]*\)\.|Suspeita forte, sem comprovação: [^)]*\)\.)\s*/;
 const CONSERTO = /\bconserto(?: proposto)?\s*:\s*/i;
 
 /**
@@ -454,7 +474,9 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
     repro?.comprovacao ??
     (nivel === 'suspeita forte'
       ? `Suspeita forte: a leitura do código em ${dataCurta(f.history[0]?.date ?? '')} mostra a vulnerabilidade, mas ela ainda não foi comprovada com uma requisição. ${f.attacker === SEM_LOGIN ? 'A leitura sem login do projeto hospedado prova, com o sim da pessoa.' : 'O modo completo prova, com as contas de teste no Supabase local.'}`
-      : nivel === 'provado de fora'
+      : nivel === 'confirmada pelo código'
+        ? `Confirmada pela leitura do código em ${dataCurta(f.history[0]?.date ?? '')}: o código sozinho prova a vulnerabilidade, sem depender de como o sistema está no ar. A comprovação por requisição confirma também que a correção funcionou.`
+        : nivel === 'provado de fora'
         ? 'Provada de fora, pela leitura sem login do projeto hospedado (a evidência está nos arquivos abaixo).'
         : 'Provada no ambiente local, com uma conta que tem direito (o controle) e uma que não tem (o ataque); as evidências estão nos arquivos abaixo.');
   const conserto = consertoDoAchado ?? daClasse;
@@ -597,7 +619,8 @@ export function lerSituacao(
     const pendentesDaArea = pistasDe.get(nome) ?? [];
     const titulo =
       doMapa?.titulo ?? (nome === '' ? 'Fora do mapa das áreas' : nome === SEM_MAPA && !mapa && !nomes.includes(nome) ? 'O sistema (ainda sem o mapa das áreas)' : nome === 'de-fora' ? 'Lido de fora, sem login' : nome.charAt(0).toUpperCase() + nome.slice(1).replace(/-/g, ' '));
-    const expostos = daArea.filter((f) => EXPOSTO(f.status, f.live));
+    // As vulnerabilidades (sem as suspeitas fortes, que ficam nas suspeitas da área).
+    const expostos = daArea.filter((f) => EXPOSTO(f.status, f.live) && nivelDe(f) !== 'suspeita forte');
     return {
       nome,
       titulo,
@@ -667,6 +690,7 @@ export function lerSituacao(
     briefs,
     ...(agora ? { agora } : {}),
     ...(mapa ? { mapa: { ...(mapa.aprovado ? { aprovado: mapa.aprovado } : {}) } } : erroDoMapa ? { mapa: { erro: erroDoMapa } } : {}),
+    nivel: nivelDoProjeto(p.rondaDir, perfil),
   };
 }
 
@@ -682,9 +706,9 @@ function lerTodasAsSuspeitas(rondaDir: string): Suspeita[] | undefined {
 /** Há alguma coisa em .ronda/dados/ que o painel mostra? */
 export const temDados = (s: Situacao) => s.achados.length > 0 || s.rodadas > 0;
 
-/** Abertos (aberto e corrigido) por perigo, na ordem da régua; "sem" é o achado sem perigo dito. */
-export function abertosPorPerigo(s: Situacao): Array<{ perigo: Danger | 'sem'; n: number }> {
-  const abertos = s.achados.filter((a) => a.exposto);
+/** As vulnerabilidades abertas (aberto e corrigido) por perigo, na ordem da régua; sem as suspeitas fortes. */
+export function abertosPorPerigo(s: Pick<Situacao, 'achados'>): Array<{ perigo: Danger | 'sem'; n: number }> {
+  const abertos = s.achados.filter((a) => a.exposto && !ehSuspeita(a));
   return [...DANGERS, 'sem' as const]
     .map((perigo) => ({ perigo, n: abertos.filter((a) => (a.perigo ?? 'sem') === perigo).length }))
     .filter((x) => x.n > 0);

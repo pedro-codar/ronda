@@ -30,9 +30,10 @@ guardado, nada no ar além da leitura sem login, e o que fazer quando o Claude b
    repita.
 4. **Sem dado real.** A evidência guarda a contagem, os nomes das colunas e uma amostra mascarada. Nunca peça,
    mostre ou copie um valor lido.
-5. **Ponto suspeito não é vulnerabilidade.** A pista da leitura do código só vira vulnerabilidade quando você a
-   julga FORTE lendo o código (suspeita forte: o código a mostra) ou quando a leitura sem login a prova (provada
-   de fora). O painel conta só essas; a pista não julgada aparece só como "N pontos suspeitos" da área.
+5. **Vulnerabilidade é o que foi confirmado.** A pista vira vulnerabilidade quando você a julga CONFIRMADA (o
+   código sozinho a prova) ou quando a leitura sem login a prova (provada de fora). A FORTE (o código mostra, mas
+   depende de como o sistema está no ar ou do login) é **suspeita**: fica na área, fora da contagem, até uma
+   comprovação. A pista ainda não julgada aparece só como "N pontos para analisar".
 6. **Nunca "tudo certo".** O rápido vê o código e o que um visitante sem login vê. O que precisa de login, a
    escrita e as Edges só o completo prova.
 7. **Pergunte só o necessário:** o sim do mapa (com a autorização da comprovação, na mesma mensagem), o sim de
@@ -113,8 +114,14 @@ ronda areas pistas <área>
 Para cada pista, abra o arquivo e a linha que ela cita e a página da classe em `${CLAUDE_PLUGIN_ROOT}/catalogo/`
 (o "como provar" diz o que confirmar no código). Decida:
 
-- **FORTE**: o código afirma a vulnerabilidade (a tabela sem RLS com o anon lendo, a policy `using (true)` numa
-  tabela de outra empresa, a função `security definer` sem conferir quem chama). O `motivo` é o que o código mostra.
+- **CONFIRMADA**: o código sozinho prova a vulnerabilidade, sem depender de como o sistema está no ar nem de
+  um teste (o bucket criado público na migration, a view que devolve a coluna de custo a qualquer papel, a função
+  que usa a loja recebida no pedido). O painel a mostra como vulnerabilidade "confirmada pela leitura do código".
+- **FORTE**: o código mostra a vulnerabilidade, mas só um teste confirma (a tabela sem RLS com o anon lendo, que
+  pode estar diferente no ar; a policy frouxa que só um login de outra empresa prova; a função `security definer`
+  sem conferir quem chama). O painel a mostra como **suspeita**, com o que falta para comprovar. Na dúvida entre as
+  duas, é FORTE.
+  O `motivo` é o que o código mostra.
 - **DESCARTADA**: não é vulnerabilidade, com o motivo escrito (a policy de outra migration fecha, a tabela é
   pública de propósito, a coluna não existe mais). Nunca descarte sem ler o código.
 
@@ -139,19 +146,22 @@ Quem explora: sem o campo, `sem-login` quando a pista é das que a leitura sem l
 "sem-login"` ou `"atacante": "outra-conta"` no julgamento.
 
 O `titulo`, a `descricao`, o `risco` e o `corrigir` vão para o painel na camada de quem não é técnico: linguagem
-formal e direta, um pouco descritiva, sempre "vulnerabilidade" (nunca "furo", nem no `motivo`), sem nome de tabela quando der para
-dizer pela tela ("o cadastro de clientes", não "public.clientes"). O técnico (`motivo`, `causa`, os objetos) vai
-nos "Detalhes técnicos".
+formal e direta, um pouco descritiva, sempre "vulnerabilidade" (nunca "furo", nem no `motivo`), sem nome de tabela
+quando der para dizer pela tela ("o cadastro de clientes", não "public.clientes"). Na FORTE, o `titulo` é uma
+possibilidade ("Uma loja pode estar conseguindo consultar as vendas de outra loja") e a `descricao` é o porquê da
+suspeita, em palavras simples (o painel a mostra em "Por que é suspeita"). O técnico (`motivo`, `causa`, os objetos)
+vai nos "Detalhes técnicos".
 
 ```sh
 ronda areas julgar <área> --arquivo .ronda/dados/areas/julgar-<área>.json
 ```
 
-Cada FORTE vira um achado `F-NNN` com o nível **suspeita forte**; cada descartada fica no painel com o motivo.
-Julgar de novo a mesma pista não duplica o achado: atualiza o texto dele.
+Cada CONFIRMADA vira um achado `F-NNN` com o nível **confirmada pelo código**; cada FORTE, com o nível **suspeita
+forte**; cada descartada fica no painel com o motivo. Julgar de novo a mesma pista não duplica o achado: atualiza o
+texto dele (e passa de FORTE para CONFIRMADA, ou o contrário, enquanto nenhum teste o comprovou).
 
 **Achou lendo a área uma vulnerabilidade que nenhuma pista aponta?** Ela entra no mesmo arquivo, sem `"pistas"`,
-como FORTE, com o `"alvo"` (o objeto da área: a tabela, a função, `realtime:<canal>`, `bucket:<nome>`) e o
+como CONFIRMADA ou FORTE, com o `"alvo"` (o objeto da área: a tabela, a função, `realtime:<canal>`, `bucket:<nome>`) e o
 `"perigo"`, mais os mesmos textos. Não a deixe nas pendências: pendência é decisão da pessoa, não vulnerabilidade.
 O alvo precisa ser desta área (o de outra área espera a vez dela).
 
@@ -190,12 +200,14 @@ ronda areas fechar <área>
 ronda situacao --abrir
 ```
 
-O `fechar` recusa se faltar pista sem julgamento. Fechada, a área fica **olhada pelo código** no painel (o
-"inspecionada" é do completo, com a prova de cada vulnerabilidade). Sem navegador, ou numa rodada sem conversa,
+O `fechar` recusa se faltar pista sem julgamento. Fechada, a área conta como inspecionada no painel, com o status
+pelo que ela tem: **Vulnerável** (alguma vulnerabilidade confirmada ou comprovada), **Com suspeitas** ou **Sem
+vulnerabilidades**. O selo no canto do painel diz o nível do Ronda no projeto: 1 (a leitura do código) ou 2 (a
+comprovação, com a autorização gravada ou o completo configurado). Sem navegador, ou numa rodada sem conversa,
 `ronda situacao`. Escreva para quem não é especialista, curto:
 
 1. **O que a área tem:** cada vulnerabilidade numa linha, com o que permite e o que precisa ser feito para
-   corrigir; e quantos pontos suspeitos foram descartados.
+   corrigir; as suspeitas à parte, com o que falta para comprová-las; e quantos pontos foram descartados.
 2. **A frase honesta:** o que foi olhado (esta área, pelo código, e o que foi provado de fora) e o que falta (as
    outras áreas; o que precisa de login, que só o completo prova). Nunca "está seguro".
 3. **A próxima área:** "A próxima pelo risco é <título>, com N pontos suspeitos. Posso olhar?" E espere.

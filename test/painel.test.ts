@@ -6,8 +6,8 @@ import { after, test } from 'node:test';
 import { RONDA_DIR, rodar, SAIDA } from '../src/cli.ts';
 import { runSituacao } from '../src/comandos/situacao.ts';
 import { consertoEmUmaLinha, fichasDoCatalogo } from '../src/painel/catalogo.ts';
-import { lerSituacao, separarNota } from '../src/painel/dados.ts';
-import { esc, paginaDaSituacao, resposta } from '../src/painel/pagina.ts';
+import { lerSituacao, nivelDoProjeto, separarNota } from '../src/painel/dados.ts';
+import { esc, modalDoNivel, paginaDaSituacao, resposta, seloDoNivel, statusDaArea } from '../src/painel/pagina.ts';
 
 const raiz = mkdtempSync(join(tmpdir(), 'ronda-painel-'));
 after(() => rmSync(raiz, { recursive: true, force: true }));
@@ -156,8 +156,11 @@ test('sem perfil e sem dados: a página avisa que falta o iniciar', async () => 
   assert.match(html, /<h1>Segurança do sistema<\/h1>/);
   assert.match(html, /Ainda não há o mapa das áreas/);
   assert.match(html, /Peça ao Claude "\/ronda"/);
-  assert.match(html, /Ainda não dá para dizer/);
+  assert.match(saida.join('\n'), /Ainda não dá para dizer/);
   assert.doesNotMatch(html, /Áreas do sistema/);
+  // Só o plugin: nível 1, no selo do cabeçalho e no modal.
+  assert.match(html, /<a class="selo-nivel" href="#nivel"[^>]*>[^]*?Nível 1 de 2<\/span><span class="selo-nome">Leitura do código<\/span><\/span><\/a>/);
+  assert.match(html, /<div id="nivel" class="modal"/);
   assert.doesNotMatch(html, /furo/i, 'o painel fala em vulnerabilidade');
   assert.match(saida.join('\n'), /situacao\.html/);
 });
@@ -233,14 +236,14 @@ test('com achados: o topo responde, o crítico vem primeiro, cada um com classe,
   assert.match(html, /<a href="evidencias\/tarefas\/2026-12-02\/002-ataque\.json"><code>2026-12-02\/002<\/code><\/a>/);
   assert.match(html, /<a href="relatorios\/2026-12-02-tarefas\.md">Relatório da inspeção<\/a>/);
   assert.match(html, /Já corrigidas nesta área: <code>F-004<\/code> \(projetos de outra organização aparecem na lista\)/);
-  assert.match(html, /<span class="estado">Corrigida numa branch, falta publicar<\/span><span class="fid">F-003<\/span>/);
+  assert.match(html, /<span class="como">comprovada por teste<\/span><span class="estado">· Corrigida numa branch, falta publicar<\/span><span class="fid">F-003<\/span>/);
   assert.match(html, /<b>Antes da correção<\/b>[^]*?<a href="evidencias\/tarefas\/2026-12-02\/002-ataque\.json">/);
   assert.match(html, /<b>Depois da correção<\/b>[^]*?branch <code>ronda\/conserto-2026-12-02<\/code>, commit <code>abc1234<\/code>[^]*?ataque recusado <a href="evidencias\/tarefas\/2026-12-02\/005-depois-ataque\.json">/);
   assert.match(html, /controle ainda passa <a href="evidencias\/tarefas\/2026-12-02\/004-depois-controle\.json">/);
   assert.match(html, /Sem regressão: 7 provas de proteção refeitas/);
   assert.match(html, /Aceitas de propósito[^]*lista pública de propósito/);
   assert.match(html, />Não inspecionada</);
-  assert.match(html, />Inspecionada<\/span><span class="nome">Tarefas<\/span>/);
+  assert.match(html, /<span class="status st-vulneravel">Vulnerável<\/span><span class="nome">Tarefas<\/span>/);
   assert.match(html, /inspecionada em 02\/12\/2026/);
 
   // O topo: os totais por gravidade e as áreas inspecionadas.
@@ -249,8 +252,12 @@ test('com achados: o topo responde, o crítico vem primeiro, cada um com classe,
   assert.match(html, /<b>1 de 4<\/b><span>áreas inspecionadas/);
   // A área mais grave vem primeiro e abre; a vulnerabilidade tem o selo da gravidade, o título e o F-NNN.
   assert.ok(html.indexOf('<span class="nome">Cobranca</span>') < html.indexOf('<span class="nome">Tarefas</span>'), 'a área com a crítica vem antes');
-  assert.match(html, /<details class="area barra-critico" open>/);
-  assert.match(html, /<span class="selo s-alto">Alta<\/span><span class="titulo">Um membro de outra organização lê as tarefas desta<\/span><span class="fid">F-001<\/span>/);
+  assert.match(html, /<details class="area st-vulneravel barra-critico" open>/);
+  assert.match(html, /<span class="selo s-alto">Alta<\/span><span class="titulo">Um membro de outra organização lê as tarefas desta<\/span><span class="como">comprovada por teste<\/span><span class="fid">F-001<\/span>/);
+  assert.match(html, /<div class="pedido da-area"><b>Peça ao Claude Code<\/b><span class="frase">“Ronda, corrija as vulnerabilidades da área Tarefas\.”<\/span><\/div>/);
+  assert.match(html, /“Ronda, inspecione a área [^”]+\.”/, 'a área não inspecionada pede a inspeção');
+  // O perfil do completo conferido: nível 2, com as contas de teste.
+  assert.match(html, /Nível 2 de 2<\/span><span class="selo-nome">Comprovação<\/span>/);
   assert.doesNotMatch(html, />Aberta</, 'o painel nunca escreve "Aberta"');
   assert.doesNotMatch(html, /furo/i, 'o painel fala em vulnerabilidade');
   // As duas camadas: a de quem não é técnico e, fechada, a técnica com o curl de variáveis e a resposta mascarada.
@@ -351,4 +358,47 @@ test('a caixa de pendências aparece no topo, antes da resposta; vazia, a seçã
   assert.doesNotMatch(html, /P-003/, 'a resolvida sai da caixa');
   assert.match(html, /Rodada automática pela agenda \(tarefa agendada do app Claude, a cada 2 h\) · última rodada em [^:]+:\d\d: nada mudou/);
   assert.doesNotMatch(html, /<script|https?:\/\//i);
+});
+
+test('o nível do Ronda: 1 só com o plugin; 2 com a autorização da leitura sem login ou com o perfil do completo', () => {
+  const ronda = mkdtempSync(join(tmpdir(), 'ronda-nivel-'));
+  assert.deepEqual(nivelDoProjeto(ronda, { estado: 'falta' }), { n: 1 });
+  assert.deepEqual(nivelDoProjeto(ronda, { estado: 'ok' }), { n: 2 }, 'o perfil do completo conferido');
+  mkdirSync(join(ronda, 'dados', 'rapido'), { recursive: true });
+  writeFileSync(join(ronda, 'dados', 'rapido', 'aprovacao.json'), JSON.stringify({ host: 'exemplo.supabase.co', por: 'a pessoa', data: '2026-12-04T10:00:00.000Z', teto: 60 }));
+  assert.deepEqual(nivelDoProjeto(ronda, { estado: 'falta' }), { n: 2, desde: '2026-12-04T10:00:00.000Z' });
+  rmSync(ronda, { recursive: true, force: true });
+});
+
+test('o status da área não depende do nível: vulnerável, com suspeitas, sem vulnerabilidades, em inspeção, não inspecionada', () => {
+  assert.equal(statusDaArea({ estado: 'olhada-pelo-codigo' }, 1, 2), 'vulneravel');
+  assert.equal(statusDaArea({ estado: 'nao-inspecionada' }, 1, 0), 'vulneravel', 'a vulnerabilidade lida de fora vale antes da inspeção');
+  assert.equal(statusDaArea({ estado: 'inspecionada' }, 0, 1), 'suspeitas');
+  assert.equal(statusDaArea({ estado: 'olhada-pelo-codigo' }, 0, 0), 'limpa');
+  assert.equal(statusDaArea({ estado: 'em-inspecao' }, 0, 1), 'andamento');
+  assert.equal(statusDaArea({ estado: 'nao-inspecionada' }, 0, 0), 'nunca');
+});
+
+test('o selo e o modal do nível 2: verde, cheio, a aba 2 marcada, o nível 1 concluído e nada a ativar', () => {
+  const s = { nivel: { n: 2 as const, desde: '2026-12-04' }, achados: [] };
+  const selo = seloDoNivel(s);
+  assert.match(selo, /conic-gradient\(#1D6B3A 0 100%, #DFE3E8 100% 100%\)/);
+  assert.match(selo, />Nível 2 de 2<\/span><span class="selo-nome">Comprovação</);
+  const m = modalDoNivel(s);
+  assert.match(m, /<div class="modal-nome">Nível 2 · Comprovação<\/div>/);
+  assert.match(m, /Nível 2 de 2 · nível máximo/);
+  assert.match(m, /id="aba-2" class="aba-radio" checked>/);
+  assert.match(m, /<span class="aba-bola" style="background: #2F5BD3; color: #fff">✓<\/span><span class="aba-texto"><b>Nível 1 · Leitura do código<\/b><span style="color: #2F5BD3">Concluído<\/span>/);
+  assert.match(m, /Liberado no nível 2/);
+  assert.match(m, /O que o Ronda faz neste nível/);
+  assert.match(m, /<span class="marca m-ok">✓<\/span><span>Sua autorização, dada uma única vez<\/span>/);
+  assert.match(m, /Nível ativo desde 04\/12\/2026\. Você está no nível máximo\./);
+  assert.match(m, /No sistema no ar, o Ronda só lê: não altera nada e não guarda dados das suas clientes\./);
+  assert.doesNotMatch(m, /Para ativar, copie|Ver o nível 2/);
+  const m1 = modalDoNivel({ nivel: { n: 1 }, achados: [] });
+  assert.match(m1, /<span class="marca m-nao">✕<\/span><span>Testar o que depende de login<\/span>/);
+  assert.match(m1, /<span class="marca m-falta">○<\/span><span>Endereço e chave pública do projeto<\/span>/);
+  assert.match(m1, /Para ativar, copie e envie ao Claude Code/);
+  assert.match(m1, /Ao ativar, 0 suspeitas deste projeto podem ser comprovadas ou descartadas\./);
+  assert.match(m1, /<a class="fechar" href="#" title="Fechar">×<\/a>/);
 });

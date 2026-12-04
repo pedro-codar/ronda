@@ -323,7 +323,10 @@ test('do ler ao provar: o vazou vira achado provado de fora; o reteste fecha; o 
   assert.match(html, /<b>Comprovação:<\/b> Em 03\/12\/2026, sem login e apenas com a chave pública que está no site, a leitura de notas/);
   assert.match(html, /<pre>curl [^<]*\$SUPABASE_URL\/rest\/v1\/notas[^<]*apikey: \$ANON_KEY/);
   assert.match(html, /Ainda não há o mapa das áreas/);
-  assert.match(html, /pontos? suspeitos? no código, ainda não verificados?/, 'as suspeitas sem prova só aparecem como contagem');
+  assert.match(html, /\d+ pontos? para analisar/, 'as pistas sem prova só aparecem como contagem');
+  // A autorização da leitura sem login gravada: nível 2.
+  assert.match(html, /Nível 2 de 2<\/span><span class="selo-nome">Comprovação<\/span>/);
+  assert.match(html, /Nível ativo desde \d\d\/\d\d\/\d{4}\. Você está no nível máximo\./);
   assert.doesNotMatch(html, /abcdefghijklmnop/, 'o endereço do projeto vira $SUPABASE_URL');
   assert.ok(!html.includes('CANARIO-RONDA-A-notas'));
 
@@ -555,9 +558,11 @@ test('o brief e o painel da suspeita forte: sem prova, com o motivo, e o painel 
   mkdirSync(join(raiz, '.ronda', 'dados'), { recursive: true });
   writeFileSync(join(raiz, '.ronda', 'dados', 'achados.json'), JSON.stringify({ findings: [f] }));
   const s = lerSituacao({ raiz, rondaDir: join(raiz, '.ronda'), dadosDir: join(raiz, '.ronda', 'dados') }, new Map());
-  assert.match(resposta(s).detalhe, /1 delas é suspeita forte/);
+  assert.equal(resposta(s).titulo, 'Ainda não dá para dizer que está tudo certo.');
+  assert.match(resposta(s).detalhe, /Nenhuma vulnerabilidade confirmada\. Há 1 suspeita que o código indica e que espera a comprovação/);
   const html = paginaDaSituacao(s);
-  assert.match(html, /<details class="vuln suspeita">/);
-  assert.match(html, /mostra a vulnerabilidade, mas a comprovação não pôde ser feita \(o Claude bloqueou a comprovação\)\./);
+  assert.match(html, /<details class="susp">/);
   assert.match(html, /<b>O que o código mostra:<\/b> A tabela não tem RLS\./);
+  assert.match(html, /A comprovação foi tentada e não pôde ser feita \(o Claude bloqueou a comprovação\)\./);
+  assert.match(html, /<b>0<\/b><span>vulnerabilidades abertas<\/span>/, 'a suspeita não entra na contagem');
 });

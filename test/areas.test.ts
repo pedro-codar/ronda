@@ -197,7 +197,9 @@ test('o primeiro /ronda: propor, gravar, aprovar; depois área por área, sempre
   let html = paginaDaSituacao(s);
   assert.match(html, /<b>0 de 3<\/b><span>áreas inspecionadas/);
   assert.match(html, /<b>0<\/b><span>vulnerabilidades abertas<\/span>/, 'ponto suspeito não conta como vulnerabilidade');
-  assert.match(html, /<span class="nome">Clientes<\/span><span class="rodape">\d+ pontos? suspeitos? no código, ainda não verificados?<\/span>/);
+  assert.match(html, /<span class="status st-nunca">Não inspecionada<\/span><span class="nome">Clientes<\/span><span class="contagens"><span class="rodape">\d+ pontos? para analisar<\/span>/);
+  assert.match(html, /“Ronda, inspecione a área Clientes\.”/);
+  assert.match(html, /Nível 1 de 2/, 'sem autorização nem perfil: nível 1');
   assert.match(resposta(s).titulo, /Ainda não dá para dizer que está tudo certo/);
 
   // A área: o sim, as pistas, o julgamento.
@@ -233,7 +235,7 @@ test('o primeiro /ronda: propor, gravar, aprovar; depois área por área, sempre
   );
   const j = saida();
   assert.equal(await rodar(['areas', 'julgar', 'clientes', '--arquivo', julg, '--projeto', dir], j.escrever), SAIDA.ok);
-  assert.match(j.texto(), /Suspeitas fortes \(o código mostra a vulnerabilidade\): F-001/);
+  assert.match(j.texto(), /Suspeitas fortes \(o código mostra, falta comprovar\): F-001/);
   const [f] = loadFindingStates(join(dados, 'achados.json'));
   assert.equal(f!.nivel, 'suspeita forte');
   assert.equal(f!.area, 'clientes');
@@ -272,10 +274,16 @@ test('o primeiro /ronda: propor, gravar, aprovar; depois área por área, sempre
   assert.equal(await rodar(['areas', 'julgar', 'clientes', '--arquivo', extra, '--projeto', dir], () => {}), SAIDA.ok);
   assert.equal(loadFindingStates(join(dados, 'achados.json')).length, 2, 'julgar de novo o achado sem pista não duplica');
   assert.equal(lerInspecaoDaArea(dados, 'clientes')!.julgamentos.filter((j) => j.alvo === 'realtime:clientes').length, 1);
+  // Julgada de novo como "confirmada" (o código sozinho prova): o mesmo achado muda de nível.
+  writeFileSync(extra, JSON.stringify([{ ...textoExtra, veredito: 'confirmada', alvo: 'realtime:clientes', perigo: 'medio' }]));
+  const conf = saida();
+  assert.equal(await rodar(['areas', 'julgar', 'clientes', '--arquivo', extra, '--projeto', dir], conf.escrever), SAIDA.ok);
+  assert.match(conf.texto(), /Atualizadas com o julgamento novo[^:]*: F-002/);
+  assert.equal(loadFindingStates(join(dados, 'achados.json')).find((f) => f.id === 'F-002')!.nivel, 'confirmada pelo código');
 
   const fe = saida();
   assert.equal(await rodar(['areas', 'fechar', 'clientes', '--projeto', dir], fe.escrever), SAIDA.ok);
-  assert.match(fe.texto(), /2 suspeitas fortes \(F-001, F-002\)/);
+  assert.match(fe.texto(), /1 vulnerabilidade confirmada pelo código \(F-002\), 1 suspeita forte \(F-001\)/);
   assert.match(fe.texto(), /OLHADA PELO CÓDIGO/);
   assert.match(fe.texto(), /A próxima área pelo risco é Vendas \[vendas\]: pergunte à pessoa antes de começar/);
   assert.ok(lerInspecaoDaArea(dados, 'clientes')?.fim);
@@ -285,21 +293,28 @@ test('o primeiro /ronda: propor, gravar, aprovar; depois área por área, sempre
   const c = s.areas.find((a) => a.nome === 'clientes')!;
   assert.equal(c.estado, 'olhada-pelo-codigo');
   assert.equal(c.pontosSuspeitos, 0);
-  assert.deepEqual(c.porPerigo, [1, 0, 1, 0]);
+  assert.deepEqual(c.porPerigo, [0, 0, 1, 0], 'a suspeita forte não entra na contagem');
   assert.equal(c.descartadas.length, resto.length);
   html = paginaDaSituacao(s);
-  assert.match(html, /<b>1 de 3<\/b><span>áreas inspecionadas <span class="pequeno">\(1 só pelo código\)<\/span>/);
-  assert.match(html, /<details class="area barra-critico" open>\s*<summary><span class="chip azul">Olhada pelo código<\/span><span class="nome">Clientes<\/span><span class="selo s-critico">1 crítica<\/span><span class="selo s-medio">1 média<\/span><span class="rodape">olhada pelo código em 04\/12\/2026<\/span>/);
-  assert.match(html, /<span class="titulo">Qualquer pessoa consegue ler o cadastro de clientes<\/span><span class="estado">Suspeita forte<\/span><span class="fid">F-001<\/span>/);
-  assert.match(html, /<div class="rotulo">Como corrigir<\/div><div>Ligar as regras de acesso por linha/);
-  // A suspeita forte aparece como suspeita: borda tracejada e o porquê, com o motivo do julgamento mais novo.
-  assert.match(html, /<details class="vuln suspeita">\s*<summary><span class="selo s-critico">Crítica<\/span><span class="titulo">Qualquer pessoa consegue ler o cadastro de clientes/);
-  assert.match(html, /<div class="rotulo">Por que ainda é suspeita<\/div><div>A leitura do código mostra a vulnerabilidade, mas ela ainda não foi comprovada com uma requisição\./);
+  assert.match(html, /<b>1 de 3<\/b><span>áreas inspecionadas<\/span>/);
+  assert.match(html, /<b>1<\/b><span>vulnerabilidade aberta<\/span>/);
+  // A área: Vulnerável (a confirmada pelo código), com o chip tracejado da suspeita, aberta por ser a primeira.
+  assert.match(html, /<details class="area st-vulneravel barra-medio" open>\s*<summary><span class="status st-vulneravel">Vulnerável<\/span><span class="nome">Clientes<\/span><span class="contagens"><span class="selo s-medio">1 média<\/span><span class="chip-susp">1 suspeita<\/span><span class="rodape">inspecionada em 04\/12\/2026<\/span>/);
+  assert.match(html, /<span class="titulo">O canal de clientes avisa contas de outras lojas<\/span><span class="como">confirmada pela leitura do código<\/span><span class="fid">F-002<\/span>/);
+  // A suspeita forte fica nas suspeitas da área: tracejada, gravidade provável, o que falta e o pedido do nível 2.
+  assert.match(html, /<h3>Suspeitas \(1\)<\/h3>\s*<p class="pequeno">Pontos que a leitura do código indica, mas que ainda não foram comprovados\. Não entram na contagem de vulnerabilidades\.<\/p>/);
+  assert.match(html, /<details class="susp">\s*<summary><span class="selo-susp">Suspeita<\/span><span class="titulo">Qualquer pessoa consegue ler o cadastro de clientes<\/span><span class="prov">gravidade provável: crítica<\/span><span class="req">requer nível 2<\/span><span class="fid">F-001<\/span>/);
+  assert.match(html, /<div class="rotulo">O que falta para comprovar<\/div><div>Um teste entrando com uma conta de teste/, 'outra-conta: o que falta é o teste com login');
+  assert.match(html, /“Ronda, quero ativar o nível 2 \(comprovação\)\. Me diga o que preciso fornecer e me ajude a configurar\.”/);
   assert.match(html, /<b>O que o código mostra:<\/b> [^<]+\./);
-  assert.match(html, /details\.vuln\.suspeita \{ border: 1px dashed/);
+  assert.match(html, /details\.susp \{ [^}]*border: 1px dashed/);
   assert.match(html, /<b>Causa:<\/b> RLS desligado em public.clientes/);
-  assert.match(html, /<b>Comprovação:<\/b> Suspeita forte: a leitura do código em 04\/12\/2026 mostra a vulnerabilidade, mas ela ainda não foi comprovada/);
-  assert.match(resposta(s).titulo, /^Não\. Há 2 vulnerabilidades abertas: 1 crítica e 1 média\.$/);
+  assert.match(html, /“Ronda, corrija as vulnerabilidades da área Clientes\.”/);
+  // O modal do nível 1: "1 suspeita espera o nível 2" e o botão que troca de aba (sem script).
+  assert.match(html, /1 suspeita espera o nível 2 para ter uma conclusão\./);
+  assert.match(html, /<label for="aba-2" class="botao">Ver o nível 2 →<\/label>/);
+  assert.match(html, /<input type="radio" name="aba-do-nivel" id="aba-1" class="aba-radio" checked>/);
+  assert.match(resposta(s).titulo, /^Não\. Há 1 vulnerabilidade aberta: 1 média\.$/);
   assert.doesNotMatch(html, /furo|<script|https?:\/\//i);
 });
 
