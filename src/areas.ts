@@ -485,6 +485,8 @@ export interface Julgamento {
   motivo: string;
   /** Forte: o achado que ela virou. */
   achado?: string;
+  /** Sem pista (o que o Claude achou lendo o código da área): o alvo do achado. */
+  alvo?: string;
   data: string;
 }
 

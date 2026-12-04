@@ -257,8 +257,25 @@ test('o primeiro /ronda: propor, gravar, aprovar; depois área por área, sempre
   assert.equal(depois[0]!.texto?.titulo, 'Qualquer pessoa consegue ler o cadastro de clientes');
   assert.match(depois[0]!.history.at(-1)!.note, /^Julgamento refeito na leitura da área/);
 
+  // O que o Claude achou lendo a área sem pista automática: entra como forte, com alvo e perigo; o de outra área, não.
+  const extra = join(dir, 'extra.json');
+  const textoExtra = { veredito: 'forte', motivo: 'O canal da tela de clientes não confere a loja de quem assina.', titulo: 'O canal de clientes avisa contas de outras lojas', descricao: 'd', risco: 'r', corrigir: 'c' };
+  writeFileSync(extra, JSON.stringify([{ ...textoExtra, alvo: 'realtime:clientes' }]));
+  assert.equal(await rodar(['areas', 'julgar', 'clientes', '--arquivo', extra, '--projeto', dir], () => {}), SAIDA.uso, 'sem pista, precisa do perigo');
+  writeFileSync(extra, JSON.stringify([{ ...textoExtra, alvo: 'pedidos', perigo: 'medio' }]));
+  const outra = saida();
+  assert.equal(await rodar(['areas', 'julgar', 'clientes', '--arquivo', extra, '--projeto', dir], outra.escrever), SAIDA.uso);
+  writeFileSync(extra, JSON.stringify([{ ...textoExtra, alvo: 'realtime:clientes', perigo: 'medio' }]));
+  const sp = saida();
+  assert.equal(await rodar(['areas', 'julgar', 'clientes', '--arquivo', extra, '--projeto', dir], sp.escrever), SAIDA.ok);
+  assert.match(sp.texto(), /Sem pista automática, achadas lendo a área: realtime:clientes/);
+  assert.equal(await rodar(['areas', 'julgar', 'clientes', '--arquivo', extra, '--projeto', dir], () => {}), SAIDA.ok);
+  assert.equal(loadFindingStates(join(dados, 'achados.json')).length, 2, 'julgar de novo o achado sem pista não duplica');
+  assert.equal(lerInspecaoDaArea(dados, 'clientes')!.julgamentos.filter((j) => j.alvo === 'realtime:clientes').length, 1);
+
   const fe = saida();
   assert.equal(await rodar(['areas', 'fechar', 'clientes', '--projeto', dir], fe.escrever), SAIDA.ok);
+  assert.match(fe.texto(), /2 suspeitas fortes \(F-001, F-002\)/);
   assert.match(fe.texto(), /OLHADA PELO CÓDIGO/);
   assert.match(fe.texto(), /A próxima área pelo risco é Vendas \[vendas\]: pergunte à pessoa antes de começar/);
   assert.ok(lerInspecaoDaArea(dados, 'clientes')?.fim);
@@ -268,16 +285,16 @@ test('o primeiro /ronda: propor, gravar, aprovar; depois área por área, sempre
   const c = s.areas.find((a) => a.nome === 'clientes')!;
   assert.equal(c.estado, 'olhada-pelo-codigo');
   assert.equal(c.pontosSuspeitos, 0);
-  assert.deepEqual(c.porPerigo, [1, 0, 0, 0]);
+  assert.deepEqual(c.porPerigo, [1, 0, 1, 0]);
   assert.equal(c.descartadas.length, resto.length);
   html = paginaDaSituacao(s);
   assert.match(html, /<b>1 de 3<\/b><span>áreas inspecionadas <span class="pequeno">\(1 só pelo código\)<\/span>/);
-  assert.match(html, /<details class="area barra-critico" open>\s*<summary><span class="chip azul">Olhada pelo código<\/span><span class="nome">Clientes<\/span><span class="selo s-critico">1 crítica<\/span><span class="rodape">olhada pelo código em 04\/12\/2026<\/span>/);
+  assert.match(html, /<details class="area barra-critico" open>\s*<summary><span class="chip azul">Olhada pelo código<\/span><span class="nome">Clientes<\/span><span class="selo s-critico">1 crítica<\/span><span class="selo s-medio">1 média<\/span><span class="rodape">olhada pelo código em 04\/12\/2026<\/span>/);
   assert.match(html, /<span class="titulo">Qualquer pessoa consegue ler o cadastro de clientes<\/span><span class="estado">Suspeita forte<\/span><span class="fid">F-001<\/span>/);
   assert.match(html, /<div class="rotulo">Como corrigir<\/div><div>Ligar as regras de acesso por linha/);
   assert.match(html, /<b>Causa:<\/b> RLS desligado em public.clientes/);
   assert.match(html, /<b>Comprovação:<\/b> Suspeita forte: a leitura do código em 04\/12\/2026 mostra a vulnerabilidade, mas ela ainda não foi comprovada/);
-  assert.match(resposta(s).titulo, /^Não\. Há 1 vulnerabilidade aberta: 1 crítica\.$/);
+  assert.match(resposta(s).titulo, /^Não\. Há 2 vulnerabilidades abertas: 1 crítica e 1 média\.$/);
   assert.doesNotMatch(html, /furo|<script|https?:\/\//i);
 });
 

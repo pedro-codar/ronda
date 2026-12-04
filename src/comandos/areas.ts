@@ -311,7 +311,14 @@ export function runAreasJulgar(projeto: string | undefined, opcoes: { ronda: str
   entradas.forEach((e, n) => {
     const onde = `julgamento ${n + 1}`;
     const ids = (Array.isArray(e.pistas) ? e.pistas : e.pista !== undefined ? [e.pista] : []).filter((x): x is string => typeof x === 'string');
-    if (!ids.length) return problemas.push(`${onde}: falta "pistas" (os ids que areas pistas mostra).`);
+    // Sem pista: o que o Claude achou lendo o código da área e nenhuma pista automática apontou (o catálogo é
+    // piso, não teto). Só como forte, com o alvo e o perigo ditos.
+    if (!ids.length && (e.veredito !== 'forte' || !txt(e.alvo) || e.perigo === undefined)) {
+      return problemas.push(`${onde}: falta "pistas" (os ids que areas pistas mostra). O que você achou na área sem pista entra como "forte", com "alvo" (a tabela, a função, o canal) e "perigo".`);
+    }
+    if (!ids.length && txt(e.alvo) && m.areas.some((x) => x.nome !== a.nome && areaDoObjeto(m, txt(e.alvo)!) === x.nome)) {
+      return problemas.push(`${onde}: "${txt(e.alvo)}" é da área ${areaDoObjeto(m, txt(e.alvo)!)} no mapa; julgue-o quando aquela área for olhada.`);
+    }
     const fora = ids.filter((x) => !porId.has(x));
     if (fora.length) return problemas.push(`${onde}: ${fora.join(', ')} não ${fora.length === 1 ? 'é pista' : 'são pistas'} da área ${a.nome}.`);
     const veredito = e.veredito;
@@ -336,15 +343,19 @@ export function runAreasJulgar(projeto: string | undefined, opcoes: { ronda: str
   const seguemAbertos: string[] = [];
   const descartadas: string[] = [];
   const julgamentos = new Map<string, Julgamento>([...julgadas(i)].map(([k, v]) => [k, v]));
+  // Os achados sem pista (o que o Claude achou lendo a área), um por alvo.
+  const extras = new Map<string, Julgamento>(i.julgamentos.filter((j) => !j.pistas.length && j.alvo).map((j) => [j.alvo!, j]));
+  const semPista: string[] = [];
   for (const v of validas) {
     const ps = v.ids.map((x) => porId.get(x)!);
     let achado: string | undefined;
     if (v.veredito === 'forte') {
       const perigo = (v.e.perigo as Danger | undefined) ?? DANGERS.find((d) => ps.some((p) => p.perigo === d))!;
       const alvo = txt(v.e.alvo) ?? ps[0]!.objeto;
+      if (!v.ids.length) semPista.push(alvo);
       const atacante = txt(v.e.atacante) ?? (ps.some((p) => p.de_fora) ? SEM_LOGIN : OUTRA_CONTA);
       const corrigir = txt(v.e.corrigir)!;
-      const objetos = Array.isArray(v.e.objetos) ? v.e.objetos.filter((x): x is string => typeof x === 'string') : [...new Set(ps.map((p) => `${p.tipo} ${p.objeto.replace(/^(bucket|edge):/, '')}`))];
+      const objetos = Array.isArray(v.e.objetos) ? v.e.objetos.filter((x): x is string => typeof x === 'string') : ps.length ? [...new Set(ps.map((p) => `${p.tipo} ${p.objeto.replace(/^(bucket|edge):/, '')}`))] : [alvo];
       const texto: TextoDoAchado = {
         titulo: txt(v.e.titulo)!,
         descricao: txt(v.e.descricao)!,
@@ -355,7 +366,7 @@ export function runAreasJulgar(projeto: string | undefined, opcoes: { ronda: str
       };
       // Julgar de novo as mesmas pistas atualiza o achado delas (o texto, quem explora, o perigo), nunca duplica.
       const todos = loadFindingStates(arquivoDosAchados);
-      const anterior = [...julgadas(i).values()].find((j) => j.achado && v.ids.some((x) => j.pistas.includes(x)))?.achado;
+      const anterior = [...julgadas(i).values()].find((j) => j.achado && v.ids.some((x) => j.pistas.includes(x)))?.achado ?? (v.ids.length ? undefined : i.julgamentos.find((j) => !j.pistas.length && j.alvo === alvo)?.achado);
       const existente = todos.find((f: FindingState) => f.id === anterior) ?? todos.find((f: FindingState) => f.target === alvo && f.attacker === atacante);
       if (existente) {
         achado = existente.id;
@@ -368,7 +379,7 @@ export function runAreasJulgar(projeto: string | undefined, opcoes: { ronda: str
               {
                 id: existente.id,
                 date: dia,
-                note: `Julgamento refeito na leitura da área (${v.ids.join(', ')}): ${v.motivo}`,
+                note: `Julgamento refeito na leitura da área (${v.ids.join(', ') || alvo}): ${v.motivo}`,
                 texto,
                 ...(mudaAtacante ? { attacker: atacante } : {}),
                 ...(mudaPerigo ? { danger: perigo } : {}),
@@ -391,7 +402,7 @@ export function runAreasJulgar(projeto: string | undefined, opcoes: { ronda: str
               danger: perigo,
               nivel: 'suspeita forte',
               date: dia,
-              note: `${v.motivo} Pistas: ${v.ids.join(', ')}. Conserto: ${corrigir}`,
+              note: `${v.motivo} ${v.ids.length ? `Pistas: ${v.ids.join(', ')}` : 'Sem pista automática: achado lendo o código da área'}. Conserto: ${corrigir}`,
               texto,
             },
             files,
@@ -408,14 +419,16 @@ export function runAreasJulgar(projeto: string | undefined, opcoes: { ronda: str
       const antes = [...julgadas(i).values()].find((j) => j.achado && v.ids.some((x) => j.pistas.includes(x)))?.achado;
       if (antes) seguemAbertos.push(antes);
     }
-    const j: Julgamento = { pistas: v.ids, veredito: v.veredito, motivo: v.motivo, ...(achado ? { achado } : {}), data: dia };
+    const j: Julgamento = { pistas: v.ids, veredito: v.veredito, motivo: v.motivo, ...(achado ? { achado } : {}), ...(v.ids.length ? {} : { alvo: txt(v.e.alvo)! }), data: dia };
     for (const id of v.ids) julgamentos.set(id, j);
+    if (!v.ids.length) extras.set(j.alvo!, j);
   }
   // Um julgamento por grupo de pistas (o mesmo objeto j, sem repetir).
-  i.julgamentos = [...new Set(julgamentos.values())];
+  i.julgamentos = [...new Set(julgamentos.values()), ...extras.values()];
   gravarInspecaoDaArea(r.dadosDir, i);
   const faltam = pistas.filter((p) => !julgamentos.has(p.id));
   if (novos.length) out(`Suspeitas fortes (o código mostra a vulnerabilidade): ${novos.join(', ')}.`);
+  if (semPista.length) out(`Sem pista automática, achadas lendo a área: ${semPista.join(', ')}.`);
   if (atualizados.length) out(`Atualizadas com o julgamento novo (o texto do painel, quem explora ou o perigo): ${[...new Set(atualizados)].join(', ')}.`);
   if (ja.length) out(`Já registradas antes, sem mudança: ${[...new Set(ja)].join(', ')}.`);
   if (seguemAbertos.length) out(`Atenção: ${[...new Set(seguemAbertos)].join(', ')} ${seguemAbertos.length === 1 ? 'vinha' : 'vinham'} de pista agora descartada e ${seguemAbertos.length === 1 ? 'continua aberto' : 'continuam abertos'}: diga à pessoa; quem decide fechar ou aceitar é ela.`);

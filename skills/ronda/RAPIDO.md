@@ -15,6 +15,8 @@ raiz do repositório (a que tem `supabase/`, ou o app).
 
 1. **Área por área, sempre com o sim.** Nunca "inspeciono tudo de uma vez": você sugere a próxima área pela ordem
    do risco, pergunta, e só começa com o sim (`areas comecar` recusa sem ele). Terminou uma área, pergunta de novo.
+   Se a pessoa autorizar de uma vez todas as que faltam, ainda assim vá uma por uma (`comecar` com as palavras
+   dela, `fechar` em cada), e mostre o painel no fim.
 2. **Só leitura, só o próprio projeto, só com o sim.** Nenhum pedido sai antes de a pessoa ver o plano e dizer
    sim. Nada de escrita, cadastro, login, Edge ou rajada: a trava do Ronda recusa, e você não tenta outro jeito
    (nem curl, nem WebFetch, nem o navegador).
@@ -129,7 +131,12 @@ ronda areas julgar <área> --arquivo .ronda/dados/areas/julgar-<área>.json
 ```
 
 Cada FORTE vira um achado `F-NNN` com o nível **suspeita forte**; cada descartada fica no painel com o motivo.
-Julgar de novo a mesma pista não duplica o achado.
+Julgar de novo a mesma pista não duplica o achado: atualiza o texto dele.
+
+**Achou lendo a área uma vulnerabilidade que nenhuma pista aponta?** Ela entra no mesmo arquivo, sem `"pistas"`,
+como FORTE, com o `"alvo"` (o objeto da área: a tabela, a função, `realtime:<canal>`, `bucket:<nome>`) e o
+`"perigo"`, mais os mesmos textos. Não a deixe nas pendências: pendência é decisão da pessoa, não vulnerabilidade.
+O alvo precisa ser desta área (o de outra área espera a vez dela).
 
 ## 5. A prova de fora da área (se o projeto hospedado foi achado)
 
@@ -150,8 +157,8 @@ ninguém para responder: não aprove por ela; siga para o passo 6.
 ronda rapido provar --area <área>
 ```
 
-Leia o resultado pelo [juiz](JUIZ.md) (a regra "provado de fora"). O que vazou vira achado `provado de fora` (o
-a suspeita forte que vazou sobe de nível, com a evidência). Se algo vazou, pergunte **uma vez, numa mensagem
+Leia o resultado pelo [juiz](JUIZ.md) (a regra "provado de fora"). O que vazou vira achado `provado de fora` (a
+suspeita forte que vazou sobe de nível, com a evidência). Se algo vazou, pergunte **uma vez, numa mensagem
 só**, se algum é público de propósito (a vitrine do site, a lista de planos), com o padrão "não é público" para
 quem não responder. O que ela confirmar: `ronda rapido publico <objeto> --motivo "<as palavras dela>" --por
 "<quem>"`.
