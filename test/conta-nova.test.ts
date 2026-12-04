@@ -128,7 +128,7 @@ beforeEach(() => {
     emailUrl: base,
   };
   mkdirSync(projeto.dadosDir, { recursive: true });
-  ctx = { projeto, dirs: caminhos(projeto), cenario: () => cenario, anon: () => 'anon-de-teste' };
+  ctx = { projeto, dirs: caminhos(projeto), pista: 1, cenario: () => cenario, anon: () => 'anon-de-teste' };
 });
 
 /** Todo o texto das evidências gravadas. */

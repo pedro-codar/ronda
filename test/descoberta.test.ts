@@ -338,6 +338,12 @@ test('as Edges: variáveis (só o nome), hosts de fora, pacotes, tabelas e o ver
   assert.equal(e.usa_chave_de_servico, true);
   assert.equal(e.pergunta_quem_chamou, true);
   assert.equal(e.verify_jwt, false);
+
+  // o serviço de fora que a Edge alcança pelo código compartilhado (import relativo) também conta
+  mkdirSync(join(fn, 'avisar'), { recursive: true });
+  writeFileSync(join(fn, 'avisar', 'index.ts'), "import { mandar } from '../_compartilhado/sms.ts';\nDeno.serve(() => mandar());\n");
+  writeFileSync(join(fn, '_compartilhado', 'sms.ts'), "export const mandar = () => fetch(Deno.env.get('SMS_URL') ?? 'https://api.sms.exemplo/v2/enviar');\n");
+  assert.deepEqual(lerEdges(raiz, {}).find((x) => x.nome === 'avisar')!.hosts, ['api.sms.exemplo']);
   assert.equal(edges[0]!.verify_jwt, true);
   assert.deepEqual(lerEdges(join(dir, 'sem-edges'), {}), []);
 });

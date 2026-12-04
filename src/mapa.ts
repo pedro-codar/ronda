@@ -280,7 +280,10 @@ export function avaliarTabela(t: Tabela, f: Fatos, deOnde: string[] = []): ItemD
     }
   }
   if (d.banco.realtime.includes(`${t.schema}.${t.nome}`)) {
-    sinais.push('está na publicação do Realtime');
+    const assinam = d.app.filter((p) => (p.tempo_real ?? []).includes(t.nome)).map((p) => p.pasta);
+    sinais.push(
+      `está na publicação do Realtime${assinam.length ? ` (o app assina em ${assinam.join(', ')})` : ''}: prove pelo canal, a dona e o atacante ouvindo juntos (canal --tabela ${t.schema === 'public' ? t.nome : `${t.schema}.${t.nome}`})`,
+    );
     classes.add('realtime-sem-autorizacao');
   }
   if (policies.some((p) => usaUserMetadata(p.using) || usaUserMetadata(p.with_check))) {
@@ -549,6 +552,24 @@ export function mapaDaArea(area: Area, d: Descoberta, perfil: Perfil, f: Fatos =
   return { area: area.nome, ...(area.descricao ? { descricao: area.descricao } : {}), app: area.app, itens, faltando };
 }
 
+/** Os fatos do Realtime: as tabelas publicadas, as policies dos canais privados e os canais que o app abre. */
+export function fatosDoRealtime(d: Descoberta): string[] {
+  const resumo = (x: string | null) => (x ? x.replace(/\s+/g, ' ').slice(0, 500) : '-');
+  const policies = d.banco.policies.filter((p) => p.schema === 'realtime' && p.tabela === 'messages');
+  const canais = d.app.filter((p) => p.canais?.length);
+  const fatos = [
+    ...(d.banco.realtime.length ? [`tabelas na publicação do Realtime: ${d.banco.realtime.join(', ')}`] : []),
+    ...policies.map((p) => `policy dos canais privados (realtime.messages) ${p.nome}: ${p.comando} para ${p.papeis.join(', ')}; using ${resumo(p.using)}; with check ${resumo(p.with_check)}`),
+    ...canais.map((p) => `${p.pasta} abre os canais: ${p.canais!.join(', ')}${p.tempo_real?.length ? `; assina as tabelas ${p.tempo_real.join(', ')}` : ''}`),
+  ];
+  if (!fatos.length) return [];
+  if (!policies.length && canais.some((p) => p.canais!.some((c) => c.endsWith('(privado)')))) {
+    fatos.push('o app abre canal privado e não há policy em realtime.messages: ninguém entra (confira o controle) ou a policy está em outro lugar');
+  }
+  fatos.push('prove pelo canal: a dona e o atacante ouvindo juntos, com a provocação da dona no meio da janela (catalogo/realtime-sem-autorizacao.md)');
+  return fatos;
+}
+
 /** As classes que valem para o projeto inteiro, com os fatos que as fazem valer. */
 export function classesDoProjeto(d: Descoberta, perfil: Perfil): ItemDoProjeto[] {
   const out: ItemDoProjeto[] = [];
@@ -579,7 +600,7 @@ export function classesDoProjeto(d: Descoberta, perfil: Perfil): ItemDoProjeto[]
     ...d.app.filter((p) => p.variaveis.some((v) => /SERVICE_ROLE|SECRET/i.test(v))).map((p) => `${p.pasta} lê ${p.variaveis.filter((v) => /SERVICE_ROLE|SECRET/i.test(v)).join(', ')}`),
   ]);
   add('metadados-do-usuario', d.jwt.filter((j) => j.campos.some((c) => c.startsWith('user_metadata'))).map((j) => `${j.tipo} ${j.objeto} lê ${j.campos.join(', ')}`));
-  add('realtime-sem-autorizacao', d.banco.realtime.length ? [`tabelas na publicação do Realtime: ${d.banco.realtime.join(', ')}`] : []);
+  add('realtime-sem-autorizacao', fatosDoRealtime(d));
   const urls = [auth.site_url, auth.additional_redirect_urls].flat().filter((x) => x !== undefined);
   add('url-do-cliente', urls.length ? [`URLs de retorno do Auth: ${urls.map(String).join(', ')}`] : []);
   return out;
@@ -606,24 +627,102 @@ export function mapaDoProjeto(d: Descoberta, perfil: Perfil): MapaDoProjeto {
 }
 
 // ---------------------------------------------------------------------------------------------------------
+// O catálogo do projeto no mapa
+
+/**
+ * Uma classe do catálogo do projeto, como o mapa a usa: o frontmatter `tipos:` diz em que objetos ela vale
+ * (tabela, view, funcao, gatilho, edge, bucket, separados por vírgula) e o `sinal:` opcional é uma expressão
+ * regular (sem maiúsculas e minúsculas) procurada no nome e no código do objeto (o corpo da função, as colunas da
+ * tabela, as tabelas e RPCs da Edge). Sem `tipos`, a classe só aparece na lista do projeto inteiro.
+ */
+export interface ClasseDoProjetoNoMapa {
+  id: string;
+  titulo: string;
+  abertura: string;
+  tipos: TipoDoItem[];
+  sinal?: RegExp;
+}
+
+const TIPOS_DO_FRONTMATTER: Record<string, TipoDoItem[]> = {
+  tabela: ['tabela', 'tabela particionada', 'tabela estrangeira'],
+  view: ['view', 'view materializada'],
+  funcao: ['função'],
+  'função': ['função'],
+  gatilho: ['gatilho'],
+  edge: ['edge'],
+  bucket: ['bucket'],
+};
+
+/** As classes do projeto para o mapa, e o que está errado no frontmatter delas. */
+export function classesDoProjetoNoMapa(classes: ReadonlyArray<{ id: string; titulo: string; abertura: string; frente: Record<string, string> }>): { classes: ClasseDoProjetoNoMapa[]; problemas: string[] } {
+  const out: ClasseDoProjetoNoMapa[] = [];
+  const problemas: string[] = [];
+  for (const c of classes) {
+    const tipos: TipoDoItem[] = [];
+    for (const t of (c.frente.tipos ?? '').split(/[,\s]+/).filter(Boolean)) {
+      const lista = TIPOS_DO_FRONTMATTER[t.toLowerCase()];
+      if (lista) tipos.push(...lista);
+      else problemas.push(`${c.id}: o tipo "${t}" em "tipos:" não é um de ${Object.keys(TIPOS_DO_FRONTMATTER).filter((k) => k !== 'função').join(', ')}.`);
+    }
+    let sinal: RegExp | undefined;
+    if (c.frente.sinal) {
+      try {
+        sinal = new RegExp(c.frente.sinal, 'i');
+      } catch {
+        problemas.push(`${c.id}: o "sinal:" não é uma expressão regular válida.`);
+      }
+    }
+    out.push({ id: c.id, titulo: c.titulo, abertura: c.abertura, tipos: [...new Set(tipos)], ...(sinal ? { sinal } : {}) });
+  }
+  return { classes: out, problemas };
+}
+
+/** O texto em que o sinal de uma classe do projeto é procurado: o nome e o código do objeto. */
+function codigoDoItem(i: ItemDoMapa, d: Descoberta): string {
+  if (i.tipo === 'função' || i.tipo === 'gatilho') {
+    // O item da função leva a assinatura no nome: "buscar(p_texto text)".
+    const fns = d.banco.funcoes.filter((f) => i.nome === f.nome || i.nome === `${f.nome}(${f.argumentos})`);
+    return [i.nome, ...fns.map((f) => `${f.argumentos}\n${f.corpo}`)].join('\n');
+  }
+  if (i.tipo === 'edge') {
+    const e = d.edges.find((x) => x.nome === i.nome);
+    return [i.nome, ...(e ? [...e.tabelas, ...e.rpcs, ...e.variaveis] : [])].join('\n');
+  }
+  if (i.tipo === 'bucket') return i.nome;
+  const t = d.banco.tabelas.find((x) => x.nome === i.nome);
+  return [i.nome, ...(t ? t.colunas.map((c) => c.nome) : [])].join('\n');
+}
+
+/** Acrescenta as classes do projeto aos objetos em que valem (o tipo do objeto e, se há, o sinal no código). */
+export function marcarClassesDoProjeto(itens: ItemDoMapa[], classes: readonly ClasseDoProjetoNoMapa[], d: Descoberta): void {
+  for (const i of itens) {
+    for (const c of classes) {
+      if (!c.tipos.includes(i.tipo) || i.classes.includes(c.id)) continue;
+      if (c.sinal && !c.sinal.test(codigoDoItem(i, d))) continue;
+      i.classes.push(c.id);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------
 // Em texto
 
-function linhasDoItem(i: ItemDoMapa): string[] {
+function linhasDoItem(i: ItemDoMapa, doProjeto: ReadonlySet<string> = new Set()): string[] {
   const out = [`   ${i.tipo} ${i.nome}`, `       por quê:  ${i.motivos.join('; ')}`];
   for (const s of i.sinais) out.push(`       sinal:    ${s}`);
-  if (i.classes.length) out.push(`       classes:  ${i.classes.join(', ')}`);
+  if (i.classes.length) out.push(`       classes:  ${i.classes.map((c) => (doProjeto.has(c) ? `${c} (do projeto)` : c)).join(', ')}`);
   out.push(`       de onde:  ${i.de_onde.join('; ')}`);
   return out;
 }
 
-export function mapaEmTexto(m: MapaDaArea): string[] {
+export function mapaEmTexto(m: MapaDaArea, doProjeto: ReadonlySet<string> = new Set()): string[] {
   const out = [`Área ${m.area}${m.descricao ? `: ${m.descricao}` : ''}`];
   if (m.app.length) out.push(`  app: ${m.app.join(', ')}`);
   out.push('');
   for (const risco of [1, 2, 3, 4] as const) {
     const itens = m.itens.filter((i) => i.risco === risco);
     out.push(`${risco}. ${TITULOS_DO_RISCO[risco]} (${itens.length})`);
-    for (const i of itens) out.push(...linhasDoItem(i));
+    for (const i of itens) out.push(...linhasDoItem(i, doProjeto));
     out.push('');
   }
   const fora = m.itens.filter((i) => i.risco === 'fora');
@@ -632,10 +731,10 @@ export function mapaEmTexto(m: MapaDaArea): string[] {
   return out;
 }
 
-export function projetoEmTexto(p: MapaDoProjeto): string[] {
+export function projetoEmTexto(p: MapaDoProjeto, doProjeto: ReadonlySet<string> = new Set()): string[] {
   const out: string[] = [];
   out.push(`Sem área no perfil (${p.sem_area.length}): a inspeção do projeto inteiro prova estes também`);
-  for (const i of p.sem_area) out.push(...linhasDoItem(i));
+  for (const i of p.sem_area) out.push(...linhasDoItem(i, doProjeto));
   out.push('', 'O projeto inteiro (classes que não são de uma área só):');
   for (const c of p.projeto) {
     out.push(`   ${c.classe}`);

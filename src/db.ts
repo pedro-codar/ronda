@@ -1,6 +1,23 @@
 // O banco local do projeto. A inspeção só lê (withReadOnly); quem escreve é o cenário (withWrite).
-import pg from 'pg';
+// O pacote pg é carregado só quando o banco é usado: o modo rápido roda sem `npm install` (o plugin recém-instalado
+// não traz node_modules), e só o completo precisa dele.
+import type pg from 'pg';
+import { join } from 'node:path';
 import { assertLocalUrl } from './guard.ts';
+import { ConfigError } from './projeto.ts';
+
+let pgCarregado: typeof pg | undefined;
+
+async function carregarPg(): Promise<typeof pg> {
+  if (pgCarregado) return pgCarregado;
+  try {
+    pgCarregado = (await import('pg')).default;
+    return pgCarregado;
+  } catch {
+    const pasta = join(import.meta.dirname, '..');
+    throw new ConfigError(`o modo completo precisa do pacote pg, que ainda não está instalado no Ronda. Rode uma vez: npm install --omit=dev --prefix "${pasta}"`);
+  }
+}
 
 /**
  * Monta a configuração do cliente pg campo a campo, a partir de uma URL já validada. Nunca se entrega
@@ -28,7 +45,8 @@ export function clientConfig(dbUrl: URL): pg.ClientConfig {
  * escrever, o Postgres recusaria (SQLSTATE 25006).
  */
 export async function withReadOnly<T>(dbUrl: URL, work: (client: pg.Client) => Promise<T>): Promise<T> {
-  const client = new pg.Client(clientConfig(dbUrl));
+  const { Client } = await carregarPg();
+  const client = new Client(clientConfig(dbUrl));
   await client.connect();
   try {
     await client.query('BEGIN TRANSACTION READ ONLY');
@@ -50,7 +68,8 @@ export async function withReadOnly<T>(dbUrl: URL, work: (client: pg.Client) => P
 export async function withWrite<T>(dbUrl: URL, work: (client: pg.Client) => Promise<T>): Promise<T> {
   const config = clientConfig(dbUrl);
   config.options = '-c statement_timeout=60000';
-  const client = new pg.Client(config);
+  const { Client } = await carregarPg();
+  const client = new Client(config);
   await client.connect();
   try {
     await client.query('BEGIN');

@@ -66,8 +66,14 @@ export function resposta(s: Situacao): { tom: Tom; titulo: string; detalhe: stri
   const abertos = porPerigo.reduce((n, x) => n + x.n, 0);
   const faltaReteste = s.achados.filter((a) => a.status === 'corrigido').length;
   const soNoAr = s.achados.filter(aindaNoAr).length;
+  const fortes = s.achados.filter((a) => a.exposto && a.nivel === 'suspeita forte').length;
+  const fortesTxt = fortes ? `${fortes === 1 ? '1 delas é suspeita forte' : `${fortes} delas são suspeitas fortes`}: o código mostra, mas a comprovação não pôde ser feita. ` : '';
   const nuncaTxt = nunca.length ? ` ${plural(nunca.length, 'área ainda não foi inspecionada', 'áreas ainda não foram inspecionadas')}.` : '';
 
+  const q = s.rapido;
+  // Só o modo rápido rodou: nunca "tudo certo". Diz o que é suspeita, o que foi provado de fora e o que falta.
+  const soRapido = q !== undefined && s.rodadas === 0;
+  const doRapido = q ? `${plural(q.suspeitas.length, 'suspeita', 'suspeitas')}, ${plural(q.provadas, 'provada de fora', 'provadas de fora')}; o completo prova o resto.` : '';
   if (abertos > 0) {
     const partes = porPerigo.map((x) => `${x.n} ${PLURAL_DO_PERIGO[x.perigo][x.n === 1 ? 0 : 1]}`);
     const lista = partes.length > 1 ? `${partes.slice(0, -1).join(', ')} e ${partes.at(-1)}` : partes[0]!;
@@ -75,7 +81,14 @@ export function resposta(s: Situacao): { tom: Tom; titulo: string; detalhe: stri
     return {
       tom: grave ? 'perigo' : 'atencao',
       titulo: `Não. ${abertos === 1 ? 'Há 1 furo aberto' : `Há ${abertos} furos abertos`}: ${lista}.`,
-      detalhe: `${soNoAr ? `${plural(soNoAr, 'já está fechado no código, mas ainda está no ar', 'já estão fechados no código, mas ainda estão no ar')}: falta publicar. ` : ''}${faltaReteste ? `${plural(faltaReteste, 'já tem o conserto provado numa branch e espera', 'já têm o conserto provado numa branch e esperam')} entrar no ar. ` : ''}Comece pelo de cima: cada um traz o conserto proposto.${nuncaTxt}`,
+      detalhe: `${soRapido ? `${doRapido} ` : ''}${fortesTxt}${soNoAr ? `${plural(soNoAr, 'já está fechado no código, mas ainda está no ar', 'já estão fechados no código, mas ainda estão no ar')}: falta publicar. ` : ''}${faltaReteste ? `${plural(faltaReteste, 'já tem o conserto provado numa branch e espera', 'já têm o conserto provado numa branch e esperam')} entrar no ar. ` : ''}Comece pelo de cima: cada um traz o conserto proposto.${nuncaTxt}`,
+    };
+  }
+  if (soRapido) {
+    return {
+      tom: q!.suspeitas.length ? 'atencao' : 'neutro',
+      titulo: 'Ainda não dá para dizer que está tudo certo.',
+      detalhe: `${doRapido.charAt(0).toUpperCase()}${doRapido.slice(1)} O modo rápido leu o código e, sem login, o projeto hospedado: o que precisa de login, escrita ou Edge só o completo prova.`,
     };
   }
   if (!inspecionadas.length) {
@@ -101,7 +114,9 @@ export function resposta(s: Situacao): { tom: Tom; titulo: string; detalhe: stri
 
 function avisos(s: Situacao): string {
   const out: string[] = [];
-  if (s.perfil.estado === 'falta') {
+  if (s.perfil.estado === 'falta' && s.rapido) {
+    out.push('<div class="aviso"><b>Só o modo rápido rodou.</b> Ele não precisa de perfil: lê o código e, com o seu sim, lê sem login o projeto hospedado. O modo completo (Docker e Supabase local) monta o perfil com as contas de teste e prova o que precisa de login, escrita ou Edge: peça ao Claude "/ronda completo".</div>');
+  } else if (s.perfil.estado === 'falta') {
     out.push('<div class="aviso"><b>Falta o perfil do projeto.</b> Sem ele o Ronda não sabe quais são as áreas do sistema. Peça ao Claude "/ronda iniciar": ele monta o perfil e as contas de teste.</div>');
   } else if (s.perfil.estado === 'invalido') {
     out.push(
@@ -117,10 +132,10 @@ function avisos(s: Situacao): string {
   return out.join('\n  ');
 }
 
-function itemDaCaixa(p: Pendencia): string {
+function itemDaCaixa(p: Pendencia, briefs: Readonly<Record<string, string>> = {}): string {
   const meta = [
     p.area ? `área <b>${esc(p.area)}</b>` : '',
-    p.achados?.length ? p.achados.map((a) => `<code>${esc(a)}</code>`).join(', ') : '',
+    p.achados?.length ? p.achados.map((a) => (briefs[a] ? `<code>${esc(a)}</code> (<a href="${href(briefs[a])}">brief</a>)` : `<code>${esc(a)}</code>`)).join(', ') : '',
     p.onde ? `em ${texto(p.onde)}` : '',
     p.origem ? `de: ${texto(p.origem)}` : '',
     `desde ${esc(dataBr(p.criada))}`,
@@ -136,6 +151,7 @@ function itemDaCaixa(p: Pendencia): string {
       <div class="topo"><b class="id">${esc(p.id)}</b> <span class="chip ${p.estado === 'respondida' ? 'verde' : p.tipo === 'aviso' ? 'amarelo' : 'cinza'}">${esc(p.estado === 'respondida' ? 'respondida' : ROTULO_DO_TIPO[p.tipo])}</span> <span class="pequeno">${meta.join(' · ')}</span></div>
       <div class="oque">${texto(p.titulo)}</div>
       ${p.detalhe ? `<div class="pequeno">${texto(p.detalhe)}</div>` : ''}
+      ${p.proposta ? `<div class="pequeno">O texto da classe proposta: <a href="${href(p.proposta.arquivo)}"><code>${esc(p.proposta.arquivo)}</code></a>. Aprovada, ela vai para <code>.ronda/catalogo/${esc(p.proposta.classe)}.md</code>, no repositório do projeto; nada sai da máquina.</div>` : ''}
       ${opcoes}
       ${resposta}
       ${comoResponder}
@@ -146,15 +162,15 @@ function itemDaCaixa(p: Pendencia): string {
  * A caixa de pendências, no topo: o que espera uma decisão de quem cuida do projeto. Vazia, a seção fica sem
  * nada dentro e some (o CSS esconde a vazia).
  */
-export function caixaDePendencias(lista: readonly Pendencia[]): string {
+export function caixaDePendencias(lista: readonly Pendencia[], briefs: Readonly<Record<string, string>> = {}): string {
   if (!lista.length) return '<section id="pendencias" class="pendencias" aria-label="Pendências"></section>';
   const abertas = lista.filter((p) => p.estado === 'aberta');
   const respondidas = lista.filter((p) => p.estado === 'respondida');
   return `<section id="pendencias" class="pendencias" aria-label="Pendências">
     <h2>Esperando você${abertas.length ? ` (${abertas.length})` : ''}</h2>
     <p class="pequeno">A rodada não para para perguntar: faz o que pode e deixa aqui o que só você decide. Responda quando puder; a rodada seguinte lê a resposta.</p>
-    ${abertas.length ? `<ul class="lista caixa">${abertas.map(itemDaCaixa).join('')}</ul>` : ''}
-    ${respondidas.length ? `<h3>Respondidas, a próxima rodada lê (${respondidas.length})</h3>\n    <ul class="lista caixa">${respondidas.map(itemDaCaixa).join('')}</ul>` : ''}
+    ${abertas.length ? `<ul class="lista caixa">${abertas.map((p) => itemDaCaixa(p, briefs)).join('')}</ul>` : ''}
+    ${respondidas.length ? `<h3>Respondidas, a próxima rodada lê (${respondidas.length})</h3>\n    <ul class="lista caixa">${respondidas.map((p) => itemDaCaixa(p, briefs)).join('')}</ul>` : ''}
   </section>`;
 }
 
@@ -170,8 +186,21 @@ function linhaDaAgenda(s: Situacao): string {
   return `<p class="meta agenda">Rodada automática ${onde}${ultima}.</p>`;
 }
 
+/** O que corre agora: várias inspeções podem estar rodando ao mesmo tempo, cada uma na sua pista. */
+function linhaDoAgora(s: Situacao): string {
+  const a = s.agora;
+  if (!a) return '';
+  const partes: string[] = [];
+  if (a.rodadaAutomatica) partes.push(`a rodada automática começou às ${esc(dataBr(a.rodadaAutomatica))}`);
+  for (const p of a.pistas) partes.push(`pista ${p.pista}: ${esc(p.para)}${p.areas.length ? ` (${esc(p.areas.join(', '))})` : ''}, desde ${esc(dataBr(p.desde))}`);
+  if (a.exclusivo) partes.push(`o exclusivo está com a pista ${a.exclusivo.pista} (${esc(a.exclusivo.para)}) até ${esc(dataBr(a.exclusivo.ate))}`);
+  return `<p class="meta agora">Correndo agora: ${partes.join(' · ')}. Esta página é um retrato: as rodadas em curso entram no placar quando fecham.</p>`;
+}
+
 function linhaDaArea(a: AreaNoPainel): string {
-  const situacao = a.abertos
+  const situacao = a.emInspecao !== undefined
+    ? `<span class="chip cinza">em inspeção agora (pista ${a.emInspecao})</span>${a.abertos ? ` <span class="chip vermelho">${plural(a.abertos, 'aberto', 'abertos')}</span>` : ''}`
+    : a.abertos
     ? `<span class="chip vermelho">${plural(a.abertos, 'aberto', 'abertos')}</span>`
     : a.ultimaRodada
       ? '<span class="chip verde">nada aberto</span>'
@@ -206,7 +235,8 @@ function linkDaClasse(a: AchadoNoPainel): string {
   if (!c) return '<span class="pequeno">classe ainda não registrada numa rodada</span>';
   if (c.fora !== undefined) return `fora do catálogo${c.fora ? `: ${texto(c.fora)}` : ''}`;
   const nome = texto(c.titulo ?? c.id);
-  return c.arquivo ? `<a href="${esc(pathToFileURL(c.arquivo).href)}">${nome}</a>` : nome;
+  const camada = c.camada === 'projeto' ? ' <span class="pequeno">(do catálogo do projeto)</span>' : c.camada === 'ronda' ? ' <span class="pequeno">(do catálogo do Ronda)</span>' : '';
+  return `${c.arquivo ? `<a href="${esc(pathToFileURL(c.arquivo).href)}">${nome}</a>` : nome}${camada}`;
 }
 
 function evidencias(a: AchadoNoPainel): string {
@@ -242,17 +272,44 @@ export function antesEDepois(a: AchadoNoPainel): string {
 function cartaoDoAchado(a: AchadoNoPainel): string {
   const perigo = a.perigo ? `<span class="chip p-${a.perigo}">perigo ${esc(DANGER_LABELS[a.perigo])}</span>` : '<span class="chip cinza">perigo não dito</span>';
   const estado = a.status === 'aberto' ? '' : ` <span class="chip ${a.status === 'fechado' ? 'verde' : a.status === 'corrigido' ? 'amarelo' : 'cinza'}">${esc(ESTADO_DO_ACHADO[a.status])}</span>`;
+  const dica = a.nivel === 'provado de fora' ? 'lido sem login no projeto hospedado, só com a chave pública' : a.nivel === 'suspeita forte' ? 'o código mostra a vulnerabilidade, mas a comprovação não pôde ser feita (o motivo está na nota)' : 'controle e comprovação no Supabase local, com as contas de teste';
+  const nivel = ` <span class="chip ${a.nivel === 'suspeita forte' ? 'amarelo' : 'cinza'}" title="${dica}">${esc(a.nivel)}</span>`;
   const conserto = a.conserto
     ? `<div class="conserto"><b>Conserto proposto:</b> ${texto(a.conserto.texto)}${a.conserto.deOnde === 'classe' ? ' <span class="pequeno">(o padrão da classe; o passo a passo está na página dela)</span>' : ''}</div>`
     : '<div class="conserto pequeno">O conserto está na página da classe, em "Como consertar".</div>';
   return `<li class="achado${a.perigo ? ` borda-${a.perigo}` : ''}">
-      <div class="topo"><b class="id">${esc(a.id)}</b> ${perigo}${estado} <span class="pequeno">área <b>${esc(a.area)}</b> · desde ${esc(dataBr(a.desde))}</span></div>
+      <div class="topo"><b class="id">${esc(a.id)}</b> ${perigo}${estado}${nivel} <span class="pequeno">área <b>${esc(a.area)}</b> · desde ${esc(dataBr(a.desde))}</span></div>
       <div class="oque">${a.oQueE ? texto(a.oQueE) : `<code>${esc(a.alvo)}</code>`}</div>
       ${a.onde ? `<div class="onde${a.noAr?.estado === 'vazou' ? ' no-ar' : ''}">${texto(a.onde)}</div>` : ''}
       <div class="pequeno">Onde: <code>${esc(a.alvo)}</code> · quem consegue: ${quemExplora(a.atacante)} · classe: ${linkDaClasse(a)}</div>
       ${a.prova ? antesEDepois(a) : conserto}
+      ${a.status === 'aberto' ? `<div class="pequeno">${a.brief ? `Para consertar em outra sessão: <a href="${href(a.brief)}">o brief</a> (<code>.ronda/dados/${esc(a.brief)}</code>), pronto para colar.` : `Para consertar em outra sessão: <code>conserto brief ${esc(a.id)}</code> gera o brief.`}</div>` : ''}
       <div class="pequeno">Evidências: ${evidencias(a)}</div>
     </li>`;
+}
+
+const VEREDITO_DE_FORA: Record<string, string> = {
+  vazou: 'a leitura sem login leu',
+  'nada-lido': 'a leitura sem login não leu nada',
+  recusado: 'a leitura sem login foi recusada',
+  'nao-existe': 'não existe no projeto hospedado',
+  inconclusivo: 'a leitura sem login não concluiu',
+};
+
+/** As suspeitas do modo rápido: o que o código aponta e ainda não tem prova. */
+export function secaoDeSuspeitas(s: Situacao): string {
+  const q = s.rapido;
+  if (!q || !q.suspeitas.length) return '';
+  const itens = q.suspeitas.map(
+    (x) => `<li><span class="chip p-${x.perigo}">perigo ${esc(DANGER_LABELS[x.perigo])}</span> <span class="chip cinza">suspeita</span> <code>${esc(x.objeto)}</code> · ${esc(x.classe)}
+      <div>${texto(x.motivo)}</div>
+      <div class="pequeno">Onde: <code>${esc(x.onde)}</code> · como provar: ${texto(x.como_provar)}${x.deFora ? ` · última leitura de fora: ${esc(VEREDITO_DE_FORA[x.deFora] ?? x.deFora)}` : ''}</div>
+    </li>`,
+  );
+  const ultima = q.ultimaRodada ? ` A última leitura sem login${q.host ? ` de <code>${esc(q.host)}</code>` : ''} foi em ${esc(dataBr(q.ultimaRodada.data))} (${plural(q.ultimaRodada.pedidos, 'pedido', 'pedidos')}, aprovada por ${esc(q.ultimaRodada.por)}).` : '';
+  return `<h2>Suspeitas, ainda sem prova (${q.suspeitas.length})</h2>
+  <p class="pequeno">O modo rápido leu o código do projeto (migrations, policies, funções, buckets, Edges) e aponta o que vale provar. Suspeita não é furo: a leitura sem login prova algumas; o resto, só o modo completo.${ultima}</p>
+  <ul class="lista">${itens.join('')}</ul>`;
 }
 
 function itemFechado(a: AchadoNoPainel): string {
@@ -378,7 +435,8 @@ export function paginaDaSituacao(s: Situacao, versao = ''): string {
   <h1>Segurança de ${esc(nomeDoProjeto)}</h1>
   <p class="meta">Gerado em ${esc(dataBr(s.geradoEm.toISOString()))}${s.perfil.estado === 'ok' ? ` · ${plural(s.areas.filter((a) => !a.foraDoPerfil).length, 'área', 'áreas')} no perfil` : ''} · ${plural(s.rodadas, 'inspeção registrada', 'inspeções registradas')}${linhaDoLab} · página local, não se publica (mostra furos abertos).</p>
   ${linhaDaAgenda(s)}
-  ${caixaDePendencias(s.pendencias)}
+  ${linhaDoAgora(s)}
+  ${caixaDePendencias(s.pendencias, s.briefs)}
   <div class="resposta ${r.tom}"><div class="titulo">${esc(r.titulo)}</div><p>${esc(r.detalhe)}</p></div>
   ${numeros}
   ${avisos(s)}
@@ -389,9 +447,10 @@ export function paginaDaSituacao(s: Situacao, versao = ''): string {
   <ul class="achados">${noAr.map(cartaoDoAchado).join('')}</ul>` : ''}
   ${corrigidos.length ? `<h2>Corrigidos numa branch, esperando entrar no ar (${corrigidos.length})</h2>\n  <p class="pequeno">O conserto foi aplicado no ambiente local e provado: o mesmo ataque agora é recusado e quem tem direito continua conseguindo. Ainda não está no ar: o achado fecha no reteste depois que a branch for mesclada.</p>\n  <ul class="achados">${corrigidos.map(cartaoDoAchado).join('')}</ul>` : ''}
   ${aceitos.length ? `<h2>Aceitos de propósito (${aceitos.length})</h2>\n  <p class="pequeno">Continuam abertos, por decisão de quem cuida do projeto, com o motivo.</p>\n  <ul class="lista">${aceitos.map(itemFechado).join('')}</ul>` : ''}
+  ${secaoDeSuspeitas(s)}
   ${fechados.length ? `<h2>Já fechados (${fechados.length})</h2>\n  <p class="pequeno">O mesmo ataque foi repetido depois do conserto e agora é recusado.</p>\n  <ul class="lista">${fechados.map(itemFechado).join('')}</ul>` : ''}
   <footer class="pequeno">
-    <p><b>Como ler.</b> Um <b>achado</b> é um furo que o Ronda provou no ambiente local: quem tem direito ao dado conseguiu (o controle) e quem não tem também conseguiu (o ataque). Cada um guarda as duas requisições como evidência, sem senha nem token. <b>Fechado</b> é quando o mesmo ataque, refeito depois do conserto, é recusado.${s.laboratorio ? ' <b>No ar</b> é o que o laboratório do ar provou: o mesmo ataque, contra uma cópia local do código que está publicado (nunca contra a produção).' : ''}</p>
+    <p><b>Como ler.</b> Um <b>achado</b> é um furo que o Ronda provou no ambiente local: quem tem direito ao dado conseguiu (o controle) e quem não tem também conseguiu (o ataque). Cada um guarda as duas requisições como evidência, sem senha nem token. <b>Fechado</b> é quando o mesmo ataque, refeito depois do conserto, é recusado. Cada achado diz até onde foi provado: <b>provado de fora</b> (lido sem login no projeto hospedado, só com a chave pública do site) ou <b>provado completo</b> (controle e ataque no Supabase local, com as contas de teste); a <b>suspeita</b> é só o que o código aponta.${s.laboratorio ? ' <b>No ar</b> é o que o laboratório do ar provou: o mesmo ataque, contra uma cópia local do código que está publicado (nunca contra a produção).' : ''}</p>
     <p>Para atualizar esta página: <code>situacao --abrir</code>.${versao ? ` ${esc(versao)}.` : ''}</p>
   </footer>
 </main>

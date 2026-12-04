@@ -10,8 +10,14 @@
 //     "contas": { "dono-a": { "email": "dono-a@exemplo.test", "lado": "A" }, ... },
 //     "marcas": { "empresa_a": "<uuid>", ... },
 //     "canarios": [ { "tabela": "tarefas", "filtro": "id=eq.{{tarefa_a}}", "texto": "CANARIO-...", "dono": "dono-a" } ],
-//     "sql": { "criar": "cenario/criar.sql", "apagar": "cenario/apagar.sql" }
+//     "sql": { "criar": "cenario/criar.sql", "apagar": "cenario/apagar.sql" },
+//     "autorizacoes": { "parceiro": { "variavel": "PARCEIRO_TOKEN_LOCAL", "descricao": "token do parceiro, só do local" } }
 //   }
+//
+// `autorizacoes` (opcional): o Authorization próprio que o projeto aceita além do login (token de parceiro, chave de
+// API do próprio projeto), só os de teste do local. O `req --autorizacao <nome>` manda com ele, no lugar do login;
+// o valor ("Bearer ..." inteiro) vem de "valor" ou de uma variável de ambiente ("variavel") e nunca vai para a
+// evidência. A trava recusa chave de produção e a service_role (src/guard.ts, checarAutorizacaoPropria).
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join, normalize, relative } from 'node:path';
 import { CONTA_NOVA, MARCAS_DA_CONTA_NOVA } from './contas-novas.ts';
@@ -47,7 +53,23 @@ export interface Cenario {
   marcas: Record<string, string>;
   canarios: Canario[];
   sql: { criar: string; apagar: string };
+  /** A pista deste cenário (src/pista.ts): o número que trocou o marcador {{pista}}. Sem pista, a 1. */
+  pista?: number;
+  /** O Authorization próprio declarado (token de parceiro, chave de API do projeto), pelo nome. */
+  autorizacoes?: Record<string, Autorizacao>;
 }
+
+export interface Autorizacao {
+  nome: string;
+  /** O valor inteiro do cabeçalho (ex.: "Bearer tok-..."), quando escrito no cenário. */
+  valor?: string;
+  /** Ou a variável de ambiente que o guarda. */
+  variavel?: string;
+  descricao?: string;
+}
+
+/** As marcas que o req preenche sozinho: a conta nova e o número do envio ({{n}}, 1 a N no --repetir). */
+export const MARCA_DO_ENVIO = 'n';
 
 const APELIDO = /^[a-z][a-z0-9-]*$/;
 const MARCA = /^[a-z][a-z0-9_]*$/;
@@ -101,6 +123,8 @@ export function lerCenario(source: string, rondaDir: string): Cenario {
   for (const [nome, valor] of Object.entries(marcasRaw)) {
     if (!MARCA.test(nome)) p(`a marca "${nome}" precisa ser minúscula com sublinhado.`);
     if ((MARCAS_DA_CONTA_NOVA as readonly string[]).includes(nome)) p(`a marca "${nome}" é do req (a conta nova): escolha outro nome.`);
+    if (nome === 'pista') p('a marca "pista" é do motor (o número da pista, src/pista.ts): escolha outro nome.');
+    if (nome === MARCA_DO_ENVIO) p(`a marca "${nome}" é do req (o número do envio no --repetir): escolha outro nome.`);
     if (typeof valor !== 'string') p(`a marca "${nome}" precisa ser texto.`);
     marcas[nome] = valor as string;
   }
@@ -115,6 +139,25 @@ export function lerCenario(source: string, rondaDir: string): Cenario {
     return { tabela: String(c.tabela), filtro: String(c.filtro), texto: String(c.texto), dono: String(c.dono) };
   });
 
+  let autorizacoes: Record<string, Autorizacao> | undefined;
+  if (raw.autorizacoes !== undefined) {
+    const a = raw.autorizacoes as Record<string, Record<string, unknown>>;
+    if (!a || typeof a !== 'object' || Array.isArray(a)) p('"autorizacoes" é { "<nome>": { "valor" | "variavel", "descricao" } }.');
+    autorizacoes = {};
+    for (const [nome, x] of Object.entries(a)) {
+      if (!APELIDO.test(nome)) p(`a autorização "${nome}" precisa de nome minúsculo com hífen.`);
+      if (!x || typeof x !== 'object') p(`a autorização ${nome} não é um objeto.`);
+      if (texto(x.valor) === texto(x.variavel)) p(`a autorização ${nome} tem "valor" (o cabeçalho inteiro, ex.: "Bearer tok-...") ou "variavel" (o nome da variável de ambiente), um dos dois.`);
+      if (texto(x.variavel) && !/^[A-Z][A-Z0-9_]*$/.test(x.variavel)) p(`a autorização ${nome}: "variavel" é o nome da variável de ambiente, em maiúsculas.`);
+      autorizacoes[nome] = {
+        nome,
+        ...(texto(x.valor) ? { valor: x.valor.trim() } : {}),
+        ...(texto(x.variavel) ? { variavel: x.variavel } : {}),
+        ...(texto(x.descricao) ? { descricao: x.descricao } : {}),
+      };
+    }
+  }
+
   const sql = (raw.sql ?? {}) as Record<string, unknown>;
   return {
     senha: String(raw.senha),
@@ -123,16 +166,17 @@ export function lerCenario(source: string, rondaDir: string): Cenario {
     marcas,
     canarios,
     sql: { criar: sqlDentro(rondaDir, sql.criar, 'criar'), apagar: sqlDentro(rondaDir, sql.apagar, 'apagar') },
+    ...(autorizacoes ? { autorizacoes } : {}),
   };
 }
 
-/** O cenário do projeto, de <projeto>/.ronda/cenario.json. */
+/** O cenário do projeto, de <projeto>/.ronda/cenario.json, na pista 1 (as outras pistas: src/pista.ts). */
 export function carregarCenario(p: Pick<Projeto, 'rondaDir'>): Cenario {
   const file = join(p.rondaDir, PERFIL_CENARIO);
   if (!existsSync(file)) {
     throw new ConfigError(`o projeto não tem o cenário: falta ${file}. O perfil do projeto (etapa "iniciar") declara as contas e as marcas.`);
   }
-  return lerCenario(readFileSync(file, 'utf8'), p.rondaDir);
+  return lerCenario(readFileSync(file, 'utf8').replaceAll('{{pista}}', '1'), p.rondaDir);
 }
 
 /** A conta pelo apelido ou pelo e-mail. */
@@ -141,9 +185,9 @@ export function contaDe(cenario: Cenario, como: string): Conta | undefined {
   return cenario.contas[c] ?? Object.values(cenario.contas).find((x) => x.email === c);
 }
 
-/** Os valores das marcas: as do perfil, mais o e-mail de cada conta (email_<apelido com _>). */
+/** Os valores das marcas: as do perfil, mais o e-mail de cada conta (email_<apelido com _>) e o número da pista. */
 export function valoresDasMarcas(cenario: Cenario): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = { pista: String(cenario.pista ?? 1) };
   for (const c of Object.values(cenario.contas)) out[`email_${c.apelido.replaceAll('-', '_')}`] = c.email;
   return { ...out, ...cenario.marcas };
 }

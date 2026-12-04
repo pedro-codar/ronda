@@ -65,8 +65,8 @@ Variações, em ordem de valor:
    `req --area <área> --como sem-login --repetir 10 POST /auth/v1/recover --body '{"email":"{{email_a}}"}'`.
 3. Função do banco que só enfileira o envio: o `--repetir` nela prova a falta de limite sem mandar nada.
 4. Edge Function paga: leia o código antes (conta por usuário, por empresa, por destinatário?). Uma chamada
-   pontual pode; o `--repetir` contra serviço de fora só com a aprovação da pessoa, no mínimo que prova, e
-   para endereço de teste, nunca de gente de verdade.
+   pontual pode, com aviso; o `--repetir` contra serviço de fora o `req` só manda com a aprovação do dia
+   (`aprovar lote`), no mínimo que prova, e para endereço de teste, nunca de gente de verdade.
 
 Armadilhas: o `--repetir` queima o limite do IP local por alguns minutos (rode por último, ou o resto da
 rodada recebe 429 e parece protegido); o 200 com erro de limite no corpo é recusa (regra 5); N abaixo do

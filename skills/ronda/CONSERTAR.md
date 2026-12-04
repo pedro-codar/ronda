@@ -1,8 +1,17 @@
 # Consertar: do achado aberto à prova de que fechou
 
+**Achado provado de fora** (nível `provado de fora`, área `de-fora`, do modo rápido): o conserto é o mesmo tipo de
+migration, mas a prova de que fechou é a mesma leitura sem login depois de publicado (`rapido reteste F-NNN`); siga a
+seção "Consertar o que foi provado de fora" do [`RAPIDO.md`](RAPIDO.md). Com o completo de pé, ele também pode ser
+provado aqui.
+
 O roteiro de quando a pessoa pede "conserta os achados", "/ronda consertar", "aplica o conserto do F-NNN" ou
 "fecha esses furos". Você conserta no código do projeto, como alguém da equipe dele faria; o Ronda refaz as
 provas e confere. **Quem decide o conserto é você; o código só confere.** Siga a ordem, sem pular passo.
+
+Quando o conserto vai para **outra sessão** ("gera o brief", "vou consertar num card", "o colega conserta") ou
+**volta de outra sessão** ("/ronda fechar F-NNN", "consertaram fora", "a PR do conserto entrou"), vá direto à
+seção 7.
 
 `ronda <comando>` abaixo é `node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" <comando> --projeto <pasta do projeto>`
 (sem `--projeto`, vale a pasta atual).
@@ -65,13 +74,17 @@ provas e confere. **Quem decide o conserto é você; o código só confere.** Si
    `where`, desligar o RLS, policy com `using (true)` ou `with check (true)`, `grant all` para `anon`. Nem
    mudar o cenário, o `.ronda/` ou um dado de usuário para a prova passar.
 
-## 2. Nível 1: só a proposta
+## 2. Nível 1: só a proposta, e o brief
 
 Escreva `.ronda/dados/consertos/<AAAA-MM-DD>/proposta.md`, um bloco por achado: o F-NNN e o que é, numa frase
 de negócio; os caminhos legítimos que você achou; o arquivo novo sugerido (o nome) e o SQL completo, pronto
 para colar; e como provar depois (`ronda conserto refazer F-NNN`, julgar, `ronda conserto provar`). Atualize a
 nota: `ronda achado muda F-NNN --nota "Conserto: <em uma frase>; a migration proposta está em
 consertos/<AAAA-MM-DD>/proposta.md"`. Não crie branch, não escreva no projeto, não aplique no banco.
+
+Depois, **o brief** de cada achado: `ronda conserto brief --causa` (a seção 7). Ele leva a proposta junto
+(cita o `proposta.md` que traz o F-NNN). A saída do nível 1 para a pessoa é o caminho de cada brief: é ele
+que ela cola na sessão que vai consertar.
 
 Se a pessoa aplicar e pedir a prova, siga a seção 4: a prova vale em qualquer nível.
 
@@ -95,6 +108,8 @@ Se a pessoa aplicar e pedir a prova, siga a seção 4: a prova vale em qualquer 
    mesma requisição, o controle, o ataque e o desfazer de cada achado, e toda prova `protegido` que já existia
    (de todas as áreas: a regressão). Escreve o rascunho `.ronda/dados/consertos/<AAAA-MM-DD>/_conserto.json`
    e imprime, de cada par, o que mudou (o status, o canário que sumiu ou apareceu, a resposta igual à de antes).
+   A prova do Realtime (`canal`) se refaz inteira, numa janela só: as mesmas contas ouvindo e a mesma
+   provocação; o controle e o ataque refeitos saem do mesmo canal.
    - **ATENÇÃO** (um ataque refeito que escreveu): se a escrita passou, desfaça pelo `req` como quem tem direito
      e leia de novo para conferir.
    - **À MÃO** (o que o motor não refaz sozinho, como o lote numa Edge que sai da máquina): refaça pelo `req`,
@@ -169,6 +184,73 @@ No nível 2 não suba nada: diga à pessoa a branch e como revisar (`git diff <b
   migration, a prova: o ataque antes e depois, o controle, o veredito), quantas provas protegido foram refeitas
   sem regressão, o que não fechou e por quê, a branch (e a PR, no nível 3) e o próximo passo: revisar e
   mesclar. O achado só fica `fechado` no reteste de uma inspeção depois que o conserto entrar na base.
+
+## 7. Quando outra sessão conserta
+
+O conserto muitas vezes não acontece nesta conversa: vai para um card numa sessão própria, para a sessão de um
+colega, para a PR de outra pessoa. Essa sessão não conhece o Ronda nem a inspeção. O Ronda não precisa
+consertar: ele **direciona** o Claude Code de quem conserta, com o brief, e **confere** na volta.
+
+### 7.1 A ida: o brief
+
+```sh
+ronda conserto brief [F-NNN ...] [--causa]
+```
+
+Sem F-NNN, um brief para cada achado aberto. Com `--causa`, os achados da mesma causa num brief só: o mesmo
+alvo (a mesma tabela atacada pela outra empresa e pelo sem login), ou os que a nota diz terem a mesma causa
+(`ronda achado muda F-NNN --nota "Causa: <nome curto>"`, quando um conserto só fecha alvos diferentes, como a
+função de apoio frouxa que três policies usam). Ele grava `.ronda/dados/briefs/F-NNN.md` (ou
+`causa-<nome>.md`) e imprime o texto: o furo numa frase, onde está, a prova (pelo caminho das evidências, sem
+token), quem precisa continuar conseguindo (os controles, as provas protegido da área, os canários), o
+"Como consertar" e o "Como provar que fechou" da classe, a decisão que é da pessoa (a pendência da caixa que
+cita os achados, com as opções; sem resposta, a sessão que conserta não escolhe por ela), as regras da casa do
+`PERFIL.md` e o fim (aplicar no Supabase local, o `reteste` para a própria sessão conferir, e `/ronda fechar
+F-NNN` na volta). Pendência respondida depois do brief: gere o brief de novo.
+
+Antes de gerar, deixe a nota do achado boa para quem não é especialista: a frase de negócio e o
+`Conserto: ...` adaptado ao projeto (o brief copia os dois). Diga à pessoa onde está cada brief e que ele é para
+colar numa sessão nova. Não cole o brief num lugar fora da máquina por conta própria (um card, um chat): quem
+leva é a pessoa.
+
+### 7.2 A volta: `/ronda fechar F-NNN`
+
+Quando a pessoa diz que o conserto entrou ("consertaram o F-002", "a PR entrou", "/ronda fechar F-002"), feito
+fora deste roteiro (sem o `conserto refazer` antes):
+
+1. **O conserto está no código que a máquina roda?** `git status` e `git log` no projeto: o conserto commitado e
+   dentro da `base` do perfil, e aplicado no Supabase local (`supabase migration up --workdir <pasta>` aplica
+   as migrations novas sem apagar o cenário). Se ainda está numa branch em revisão, a prova é a das seções 3 e 4
+   (`conserto refazer` e `conserto provar`, e o achado fica `corrigido`); o `fechar` só fecha o que está na base.
+2. `ronda cenario conferir` verde e `ronda exclusivo pegar --para "reteste"`.
+3. **`ronda reteste [F-NNN ...]`** (sem F-NNN, os abertos). Ele refaz, com a mesma conta e a mesma requisição, o
+   controle, o ataque e o desfazer de cada achado, e toda prova protegido que vale hoje (a regressão, de todas as
+   áreas), e escreve o rascunho `.ronda/dados/evidencias/<área>/<dia>/_reteste.json` de cada área, com o que
+   mudou em cada par. O rascunho fica fora do `_rodada.json` da inspeção: o reteste no dia da inspeção não se
+   mistura com o vazou de antes.
+   - **À MÃO, o ataque em cadeia** (o resultado tem `passos`): o atacante preparou o caminho antes (trocou o
+     próprio metadado, cadastrou a conta), e o ataque refeito sozinho volta recusado mesmo sem conserto. Refaça
+     os passos pelo `req`, com a mesma conta e o mesmo pedido, refaça o ataque, ponha o id novo em `attack` e
+     desfaça os passos. Sem isso, o resultado não é `protegido`.
+   - **ATENÇÃO, a prova do Auth** (cadastro, login, troca de dados da conta): a conta do pedido refeito pode ter
+     mudado de caso desde a inspeção (já confirmada, a senha que a política nova recusa, tentativas contadas pela
+     prova de limite). Leia a resposta: se o pedido não chegou ao mesmo caso (um `weak_password` onde antes era
+     a enumeração, um 200 de conta que alguém confirmou), refaça pelo `req` com uma conta nova e ponha o id novo.
+4. **Julgue pelo juiz**, no rascunho: cada resultado em branco ganha `verdict` (`protegido` quando o ataque é
+   recusado **e** o controle passa; `vazou` quando o ataque ainda passa) e `why`. Os da regressão que voltaram
+   idênticos já vêm `protegido`. Controle quebrado com o ataque recusado é `inconclusivo`, com o motivo, e é
+   conserto ruim: diga à pessoa. Escrita que passou no ataque refeito: desfaça pelo `req` como quem tem direito.
+5. **O relatório** que o rascunho cita (`<dia>-reteste-<área>.md` em `.ronda/dados/relatorios/`), com as seções
+   fixas, como no `INSPECIONAR.md` 1.7 (cada vazou com as evidências; "fora do catálogo: reteste, não se
+   aplica" em "O que não foi testado").
+6. **`ronda fechar --area <área> --reteste`**, uma vez por área. Ele confere a forma e faz o reteste de sempre:
+   fecha o achado cujo ataque agora é recusado, reabre o fechado que voltou a vazar e recusa o vazou da regressão
+   sem achado (registre-o, como na inspeção). O achado aberto só fecha se o código testado está na `base` (o
+   HEAD dentro dela, nada sem commit em `supabase/`); senão, ele diz "seguem abertos" e fecha no reteste depois
+   que o conserto entrar.
+7. `ronda exclusivo soltar` e, para a pessoa: o que fechou, o que não fechou (o ataque antes e depois), as
+   provas protegido refeitas sem regressão, e o painel (`ronda situacao`). O que não fechou: gere o brief de novo
+   (`ronda conserto brief F-NNN`), com a nota dizendo o que o reteste mostrou.
 
 ## O que nunca fazer
 

@@ -1,9 +1,11 @@
 // `ronda token`: as chaves do Supabase local e os logins das contas do cenário, prontos para `eval`, para
-// refazer no terminal os curls das evidências (ANON_KEY e TOKEN_<CONTA>). O token vale por uma hora. A inspeção
+// refazer no terminal os curls das evidências (ANON_KEY, TOKEN_<CONTA> e AUTORIZACAO_<NOME>, o Authorization
+// próprio que o cenário declara). O token vale por uma hora. A inspeção
 // em si não usa isto: toda requisição dela passa pelo `req`.
 import { CONTA_NOVA, lerContasNovas, ultimaContaNova } from '../contas-novas.ts';
 import { loginSession } from '../http.ts';
-import { tokenVariable } from '../sessoes.ts';
+import { autorizacaoDoCenario, autorizacaoVariable } from './req.ts';
+import { credentialsFor, tokenVariable } from '../sessoes.ts';
 import type { Contexto } from '../contexto.ts';
 
 const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
@@ -19,7 +21,8 @@ export async function runToken(ctx: Contexto, out: (t: string) => void = console
   const tokens: Array<[string, string]> = [];
   for (const c of Object.values(cenario.contas)) {
     try {
-      tokens.push([c.apelido, (await loginSession(ctx.projeto.apiUrl, anon, c.email, cenario.senha)).access_token]);
+      // O login guardado vale (o mesmo que o req usa): com várias pistas, o limite de entradas do Auth é de todas.
+      tokens.push([c.apelido, (await credentialsFor(ctx.projeto.apiUrl, anon, { kind: 'user', conta: c }, cenario.senha, { file: ctx.dirs.sessoes, locksDir: ctx.dirs.travas })).token]);
     } catch (e) {
       throw new Error(`${(e as Error).message}. As contas do cenário existem? Rode "cenario conferir" (ou "cenario criar").`);
     }
@@ -34,6 +37,13 @@ export async function runToken(ctx: Contexto, out: (t: string) => void = console
     }
   }
   for (const line of tokenLines(anon, tokens)) out(line);
+  for (const nome of Object.keys(cenario.autorizacoes ?? {})) {
+    try {
+      out(`export ${autorizacaoVariable(nome)}=${shellQuote(autorizacaoDoCenario(nome, cenario).valor)}`);
+    } catch (e) {
+      err(`(a autorização ${nome} ficou de fora: ${(e as Error).message})`);
+    }
+  }
   err('(vale por uma hora; carregue no shell com: eval "$(node <pasta do Ronda>/src/cli.ts token --projeto <pasta>)")');
   return 0;
 }

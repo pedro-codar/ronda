@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { baseName, loadFindingStates, loadInspections, type FindingState, type Inspection, type InspectionResult } from '../achados.ts';
 import { notReplayable, signal } from '../conserto.ts';
 import { abrirContexto, type Contexto } from '../contexto.ts';
+import { pedidoNaPista } from '../pista.ts';
 import { localDate, readEvidence, type Evidence } from '../evidencia.ts';
 import {
   arquivoDoEstado,
@@ -40,6 +41,7 @@ import { carregarPerfil, type Perfil } from '../perfil-projeto.ts';
 import { abrirProjeto, ConfigError, type Projeto } from '../projeto.ts';
 import { OUTSIDE_CATALOG, ROUND_FILE } from '../rodada.ts';
 import { runCenarioCriar, conferir } from './cenario.ts';
+import { canalProvocadoPor, ehDoCanal, refazedorDoCanal, sendCanal, type CanalFeito, type CanalInput } from './canal.ts';
 import { sendReq, type ReqInput } from './req.ts';
 import { UsageError } from './uso.ts';
 
@@ -55,7 +57,7 @@ export interface LabDeps {
 const TEMPO_DO_START = 20 * 60_000;
 
 /** O que o laboratório grava em .ronda/dados/laboratorio e o `lab parar` apaga (as evidências ficam). */
-const DO_LABORATORIO = ['sessoes.json', 'contas-novas.json', 'arquivos-enviados.json', 'exclusivo.json', 'descoberta.json', 'varredura'];
+const DO_LABORATORIO = ['sessoes.json', 'contas-novas.json', 'arquivos-enviados.json', 'exclusivo.json', 'descoberta.json', 'varredura', 'pistas'];
 
 function perfilComLab(dev: Projeto): Perfil {
   const perfil = carregarPerfil(dev);
@@ -278,11 +280,12 @@ const headersOf = (ev: Evidence) => Object.entries(ev.request.headers ?? {}).map
 export async function runLabReteste(
   ctx: Contexto,
   ids: readonly string[],
-  opts: { classIds: readonly string[]; enviar?: Enviar; agora?: () => Date },
+  opts: { classIds: readonly string[]; enviar?: Enviar; canal?: (input: CanalInput) => Promise<CanalFeito>; agora?: () => Date },
   out: (t: string) => void = console.log,
 ): Promise<number> {
   if (!ctx.lab) throw new UsageError('o reteste é contra o laboratório: lab reteste [F-NNN ...].');
   const enviar: Enviar = opts.enviar ?? (async (input) => sendReq(ctx, input));
+  const canal = refazedorDoCanal(opts.canal ?? ((input) => sendCanal(ctx, input)));
   const dia = localDate((opts.agora ?? (() => new Date()))());
   for (const id of ids) if (!/^F-\d{3,}$/.test(id)) throw new UsageError(`"${id}" não é um achado (F-NNN).`);
   const findings = loadFindingStates(ctx.dirs.achados);
@@ -328,6 +331,19 @@ export async function runLabReteste(
         falhou = true;
         continue;
       }
+      // O Realtime: o canal inteiro se refaz numa janela só; a requisição que o provocou sai dele.
+      const provocou = canalProvocadoPor(id, [r.control, r.attack, r.undo].filter((x): x is string => Boolean(x)).map((x) => readEvidence(f.area, x, raizDaProva)));
+      if (ehDoCanal(antes) || provocou) {
+        try {
+          const { id: novoId, ev } = provocou ? await canal.provocacao(f.area, provocou, `ar ${f.id} ${papel}`) : await canal.ouvinte(f.area, antes, `ar ${f.id} ${papel}`);
+          novo[k] = novoId;
+          novo.sinais.push(signal(papel, antes, { id: novoId, ...ev } as Evidence));
+        } catch (err) {
+          manual.push(`${f.id} ${papel}: não deu para refazer o canal de ${id} contra o ar (${(err as Error).message.split(/\r?\n/)[0]}); refaça pelo canal --lab`);
+          falhou = true;
+        }
+        continue;
+      }
       const porque = notReplayable(antes);
       if (porque) {
         manual.push(`${f.id} ${papel}: ${id} ${porque}; refaça pelo req --lab e ponha o id no rascunho`);
@@ -335,13 +351,14 @@ export async function runLabReteste(
         continue;
       }
       try {
+        const pedido = pedidoNaPista(ctx.lab?.dev ?? ctx.projeto, antes.pista, ctx.pista ?? 1, antes.request);
         const { id: novoId, ev } = await enviar({
           area: f.area,
           como: antes.como,
           method: antes.request.method,
-          path: antes.request.path,
-          ...(antes.request.body !== undefined ? { body: antes.request.body } : {}),
-          ...(antes.request.headers ? { headers: headersOf(antes) } : {}),
+          path: pedido.path,
+          ...(pedido.body !== undefined ? { body: pedido.body } : {}),
+          ...(pedido.headers ? { headers: headersOf({ ...antes, request: pedido }) } : {}),
           ...(antes.repeat ? { repetir: antes.repeat.times, ...(antes.repeat.parallel ? { paralelo: true } : {}) } : {}),
           rotulo: `ar ${f.id} ${papel}`,
         });

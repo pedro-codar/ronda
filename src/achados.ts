@@ -33,6 +33,20 @@ export const DANGERS = ['critico', 'alto', 'medio', 'baixo'] as const;
 export type Danger = (typeof DANGERS)[number];
 export const DANGER_LABELS: Record<Danger, string> = { critico: 'crítico', alto: 'alto', medio: 'médio', baixo: 'baixo' };
 
+/**
+ * Até onde o achado foi provado. A suspeita (o que a leitura do código aponta, sem prova) não é achado: fica na
+ * leitura do modo rápido. "suspeita forte": o código mostra a vulnerabilidade, mas a comprovação não pôde ser
+ * feita (o Claude a bloqueou, ou o modelo trocou); vira achado para não sumir, com o motivo na nota, e sobe de
+ * nível quando uma comprovação vier. "provado de fora": a leitura sem login do projeto hospedado leu o que não
+ * devia. "provado completo": controle e comprovação no Supabase local, com as contas de teste. Sem o campo, completo.
+ */
+export const NIVEIS = ['suspeita forte', 'provado de fora', 'provado completo'] as const;
+
+/** O motivo padrão da suspeita forte: a comprovação foi recusada pelo próprio Claude. */
+export const MOTIVO_DO_BLOQUEIO = 'o Claude bloqueou a comprovação';
+export type Nivel = (typeof NIVEIS)[number];
+export const nivelDe = (f: Pick<FindingState, 'nivel'>): Nivel => f.nivel ?? 'provado completo';
+
 /** A trava do achados.json e dos registros. */
 export const STATE_LOCK = 'estado';
 
@@ -74,6 +88,8 @@ export interface FindingState {
   fix?: FixProof;
   /** No ar: a última rodada contra o laboratório (fechar --lab). Sem isto, nunca foi testado no ar. */
   live?: LiveState;
+  /** Até onde foi provado (sem o campo: provado completo). */
+  nivel?: Nivel;
   history: FindingEvent[];
 }
 
@@ -138,6 +154,7 @@ export function parseFindingStates(source: string, file: string): FindingState[]
         throw new FindingError(`${where}: "live" é o que a rodada contra o laboratório do ar disse (verdict, commit, date, evidence): só o fechar --lab o grava.`);
       }
     }
+    if (f.nivel !== undefined && !NIVEIS.includes(f.nivel as Nivel)) throw new FindingError(`${where}: "nivel" precisa ser ${NIVEIS.join(' ou ')}.`);
     if (!Array.isArray(f.history) || f.history.length === 0) throw new FindingError(`${where}: falta "history".`);
     for (const e of f.history as FindingEvent[]) {
       if (!DATE.test(e.date) || !FINDING_STATUSES.includes(e.status)) throw new FindingError(`${where}: evento do histórico com data (AAAA-MM-DD) ou status inválido.`);
@@ -176,6 +193,16 @@ export interface NewFinding {
   /** O que é, numa frase de negócio, e as evidências. */
   note: string;
   date?: string;
+  /** Sem o campo: provado completo. */
+  nivel?: Nivel;
+  /** Só na suspeita forte: por que a comprovação não foi feita (sem ele, o Claude bloqueou). */
+  motivo?: string;
+}
+
+function aberturaDaNota(input: Pick<NewFinding, 'nivel' | 'motivo'>): string {
+  if (input.nivel === 'provado de fora') return 'Provado de fora (leitura sem login do projeto hospedado).';
+  if (input.nivel === 'suspeita forte') return `Suspeita forte, sem comprovação: não foi possível comprovar (${input.motivo?.trim() || MOTIVO_DO_BLOQUEIO}).`;
+  return 'Registrado na inspeção.';
 }
 
 /** Registra um achado novo com o próximo número. O mesmo alvo com o mesmo atacante já registrado é recusado. */
@@ -201,7 +228,8 @@ export function addFinding(input: NewFinding, files: StateFiles, contas?: readon
         attacker: input.attacker,
         status: 'aberto',
         danger: input.danger as Danger,
-        history: [{ date: input.date ?? today(), status: 'aberto', note: `Registrado na inspeção. ${input.note.trim()}` }],
+        ...(input.nivel && input.nivel !== 'provado completo' ? { nivel: input.nivel } : {}),
+        history: [{ date: input.date ?? today(), status: 'aberto', note: `${aberturaDaNota(input)} ${input.note.trim()}` }],
       };
       checkedSave([...findings, finding], files.findings);
       return finding;
@@ -295,10 +323,12 @@ export function applyRoundRetest(
   date: string,
   scope: string,
   merged?: (commit: string) => boolean,
-): { findings: FindingState[]; closed: string[]; reopened: string[]; waiting: string[] } {
+  headInBase?: boolean,
+): { findings: FindingState[]; closed: string[]; reopened: string[]; waiting: string[]; waitingOpen: string[] } {
   const closed: string[] = [];
   const reopened: string[] = [];
   const waiting: string[] = [];
+  const waitingOpen: string[] = [];
   const day = date.slice(0, 10);
   const ids = (list: readonly RoundOutcome[]) => [...new Set(list.flatMap((o) => o.evidence))].join(', ');
   const next = findings.map((f) => {
@@ -306,6 +336,10 @@ export function applyRoundRetest(
     if (!mine.length || f.status === 'aceito') return f;
     const leaked = mine.filter((o) => o.outcome === 'vazou');
     if (leaked.length) {
+      // O provado de fora (ou a suspeita forte) que a rodada completa provou sobe de nível.
+      if ((f.nivel === 'provado de fora' || f.nivel === 'suspeita forte') && f.status !== 'fechado') {
+        return { ...f, nivel: 'provado completo' as const, history: [...f.history, { date: day, status: f.status, note: `provado completo (${scope}; evidências ${ids(leaked)})` }] };
+      }
       if (f.status !== 'fechado') return f;
       reopened.push(f.id);
       return { ...f, status: 'aberto' as const, history: [...f.history, { date: day, status: 'aberto' as const, note: `voltou a vazar (${scope}; evidências ${ids(leaked)})` }] };
@@ -314,13 +348,19 @@ export function applyRoundRetest(
       waiting.push(f.id);
       return f;
     }
+    // O aberto consertado fora do roteiro (sem a prova do conserto): o reteste recusou no código que está na
+    // máquina, mas esse código ainda não entrou na base. Fecha quando entrar.
+    if (f.status === 'aberto' && headInBase === false) {
+      waitingOpen.push(f.id);
+      return f;
+    }
     if (f.status === 'aberto' || f.status === 'corrigido') {
       closed.push(f.id);
       return { ...f, status: 'fechado' as const, history: [...f.history, { date: day, status: 'fechado' as const, note: `reteste recusou (${scope}; evidências ${ids(mine)})` }] };
     }
     return f;
   });
-  return { findings: next, closed, reopened, waiting };
+  return { findings: next, closed, reopened, waiting, waitingOpen };
 }
 
 /**
@@ -365,6 +405,8 @@ export interface InspectionResult {
   attack?: string;
   undo?: string;
   why?: string;
+  /** A classe é do catálogo do projeto (sem isto, do Ronda ou fora do catálogo). */
+  layer?: 'projeto';
 }
 
 export interface Inspection {
@@ -378,6 +420,8 @@ export interface Inspection {
   commit?: string;
   /** A rodada foi contra o laboratório do ar (fechar --lab): as evidências estão na pasta do laboratório. */
   live?: boolean;
+  /** A pista em que a rodada correu (src/pista.ts), quando não é a 1. */
+  pista?: number;
   /** Na rodada do ar: os achados que vazaram no ar e os que o ar recusou. */
   liveLeaking?: string[];
   liveRefused?: string[];
@@ -390,6 +434,8 @@ export interface Inspection {
   /** O _rodada.json, relativo à pasta das evidências. */
   rodada?: string;
   coverage?: Array<{ class: string; status: string; why?: string }>;
+  /** O que a rodada ensinou ao catálogo do projeto (as linhas de aprendizado do dia e da área). */
+  learned?: Array<{ class: string; line: string }>;
 }
 
 /** Quem rodou: o nome do git no projeto, senão o usuário da máquina. */
@@ -440,6 +486,7 @@ export interface RecordInput {
   results?: InspectionResult[];
   rodada?: string;
   coverage?: Inspection['coverage'];
+  learned?: Inspection['learned'];
   repo?: string;
   report?: string;
   date?: Date;
@@ -448,6 +495,10 @@ export interface RecordInput {
   merged?: (commit: string) => boolean;
   /** A rodada foi contra o laboratório do ar, neste commit: o reteste vai para `live`, e o estado não muda. */
   live?: { commit: string };
+  /** O código testado está na base? false: o aberto recusado espera (não fecha). */
+  headInBase?: boolean;
+  /** A pista em que a rodada correu, quando não é a 1. */
+  pista?: number;
 }
 
 export interface RecordedInspection {
@@ -455,6 +506,8 @@ export interface RecordedInspection {
   file: string;
   /** Os corrigidos que o reteste recusou de novo, mas cujo conserto ainda não entrou na base. */
   waiting?: string[];
+  /** Os abertos que o reteste recusou, mas o código testado ainda não está na base. */
+  waitingOpen?: string[];
   /** Os registros da mesma rodada que este substituiu (nome do arquivo). */
   replaced?: string[];
 }
@@ -463,15 +516,15 @@ export interface RecordedInspection {
 export function recordInspection(input: RecordInput): RecordedInspection {
   const date = (input.date ?? new Date()).toISOString();
   const findings = loadFindingStates(input.files.findings);
-  let retest: { closed: string[]; reopened: string[]; waiting: string[] };
+  let retest: { closed: string[]; reopened: string[]; waiting: string[]; waitingOpen: string[] };
   let live: { leaking: string[]; refused: string[] } | undefined;
   if (input.live) {
     const r = applyLiveRetest(findings, input.roundOutcomes, date, input.scope, input.live.commit);
     if (r.leaking.length || r.refused.length) checkedSave(r.findings, input.files.findings);
-    retest = { closed: [], reopened: [], waiting: [] };
+    retest = { closed: [], reopened: [], waiting: [], waitingOpen: [] };
     live = r;
   } else {
-    const r = applyRoundRetest(findings, input.roundOutcomes, date, input.scope, input.merged);
+    const r = applyRoundRetest(findings, input.roundOutcomes, date, input.scope, input.merged, input.headInBase);
     if (r.closed.length || r.reopened.length) checkedSave(r.findings, input.files.findings);
     retest = r;
   }
@@ -485,6 +538,7 @@ export function recordInspection(input: RecordInput): RecordedInspection {
     who: whoIsRunning(input.repo),
     ...(commit ? { commit } : {}),
     ...(live ? { live: true, liveLeaking: live.leaking, liveRefused: live.refused } : {}),
+    ...(input.pista && input.pista !== 1 ? { pista: input.pista } : {}),
     counts: input.counts,
     leaked,
     closed: retest.closed,
@@ -493,13 +547,14 @@ export function recordInspection(input: RecordInput): RecordedInspection {
     ...(input.results ? { results: input.results } : {}),
     ...(input.rodada ? { rodada: input.rodada } : {}),
     ...(input.coverage ? { coverage: input.coverage } : {}),
+    ...(input.learned?.length ? { learned: input.learned } : {}),
   };
   const dir = input.files.inspections;
   mkdirSync(dir, { recursive: true });
   const replaced = replaceSameRound(dir, inspection);
   const file = join(dir, inspectionFileName(inspection));
   writeFileSync(file, `${JSON.stringify(inspection, null, 2)}\n`, 'utf8');
-  return { inspection, file, ...(replaced.length ? { replaced } : {}), ...(retest.waiting.length ? { waiting: retest.waiting } : {}) };
+  return { inspection, file, ...(replaced.length ? { replaced } : {}), ...(retest.waiting.length ? { waiting: retest.waiting } : {}), ...(retest.waitingOpen.length ? { waitingOpen: retest.waitingOpen } : {}) };
 }
 
 /** As evidências que os resultados citam (controle, ataque, desfazer). */

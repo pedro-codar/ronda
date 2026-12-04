@@ -29,11 +29,14 @@ import {
   type RegressionEntry,
 } from '../conserto.ts';
 import type { Contexto } from '../contexto.ts';
+import { passosDeAntes } from '../brief.ts';
+import { pedidoNaPista } from '../pista.ts';
 import { withReadOnly } from '../db.ts';
 import { localDate, readEvidence, type Evidence } from '../evidencia.ts';
 import { changedSince, currentBranch, headCommit, isRepo, refExists, uncommitted } from '../git.ts';
 import { withLock } from '../lock.ts';
 import { AUTOMACAO_PADRAO, carregarPerfil, temPerfil, type Perfil } from '../perfil-projeto.ts';
+import { canalProvocadoPor, ehDoCanal, refazedorDoCanal, sendCanal, type CanalFeito, type CanalInput } from './canal.ts';
 import { sendReq, type ReqInput } from './req.ts';
 import { EXIT_ROUND_REFUSED } from './fechar.ts';
 import { UsageError } from './uso.ts';
@@ -43,6 +46,8 @@ export type Sender = (input: ReqInput) => Promise<{ id: string; ev: Omit<Evidenc
 
 export interface ConsertoDeps {
   send?: Sender;
+  /** Refaz um canal inteiro (o Realtime; nos testes, troca-se). */
+  canal?: (input: CanalInput) => Promise<CanalFeito>;
   /** As versões das migrations aplicadas no banco local (undefined: não deu para ler). */
   applied?: () => Promise<string[] | undefined>;
   now?: () => Date;
@@ -86,12 +91,25 @@ export async function runConsertoRefazer(ctx: Ctx, ids: readonly string[], deps:
 
   const manual: string[] = [];
   const warnings: string[] = [];
-  const replay = async (area: string, id: string | undefined, rotulo: string): Promise<{ before?: Evidence; after?: Evidence }> => {
+  const canal = refazedorDoCanal(deps.canal ?? ((input) => sendCanal(ctx as Contexto, input)));
+  /** `outras`: as outras evidências da mesma prova (a requisição que provocou um canal se refaz com o canal). */
+  const replay = async (area: string, id: string | undefined, rotulo: string, outras: readonly (string | undefined)[] = []): Promise<{ before?: Evidence; after?: Evidence }> => {
     if (!id) return {};
     const before = readEvidence(area, id, ctx.dirs.evidencias);
     if (!before) {
       manual.push(`${rotulo}: a evidência ${id} não está mais na área ${area}`);
       return {};
+    }
+    // O Realtime: o canal inteiro se refaz numa janela só (as contas ouvindo juntas, a mesma provocação).
+    const provocou = canalProvocadoPor(id, outras.filter((x): x is string => Boolean(x)).map((x) => readEvidence(area, x, ctx.dirs.evidencias)));
+    if (ehDoCanal(before) || provocou) {
+      try {
+        const { id: newId, ev } = provocou ? await canal.provocacao(area, provocou, rotulo) : await canal.ouvinte(area, before, rotulo);
+        return { before, after: { id: newId, ...ev } as Evidence };
+      } catch (err) {
+        manual.push(`${rotulo}: não deu para refazer o canal de ${id} (${(err as Error).message}); refaça pelo canal`);
+        return { before };
+      }
     }
     const why = notReplayable(before);
     if (why) {
@@ -99,13 +117,15 @@ export async function runConsertoRefazer(ctx: Ctx, ids: readonly string[], deps:
       return { before };
     }
     try {
+      // A prova de outra pista é refeita aqui, na pista 1: os ids, os e-mails e os canários dela viram os da 1.
+      const pedido = pedidoNaPista(ctx.projeto, before.pista, (ctx as Partial<Contexto>).pista ?? 1, before.request);
       const { id: newId, ev } = await send({
         area,
         como: before.como,
         method: before.request.method,
-        path: before.request.path,
-        ...(before.request.body !== undefined ? { body: before.request.body } : {}),
-        ...(before.request.headers ? { headers: headersOf(before) } : {}),
+        path: pedido.path,
+        ...(pedido.body !== undefined ? { body: pedido.body } : {}),
+        ...(pedido.headers ? { headers: headersOf({ ...before, request: pedido }) } : {}),
         ...(before.repeat ? { repetir: before.repeat.times, ...(before.repeat.parallel ? { paralelo: true } : {}) } : {}),
         rotulo,
       });
@@ -122,13 +142,20 @@ export async function runConsertoRefazer(ctx: Ctx, ids: readonly string[], deps:
   for (const f of chosen) {
     const orig = originalProof(f, inspections)!;
     const label = (papel: string) => `reteste ${f.id} ${papel}`;
+    // O ataque em cadeia (o atacante preparou o caminho antes): refeito sozinho, volta recusado mesmo sem conserto.
+    const passos = passosDeAntes(f, orig, (area, id) => readEvidence(area, id, ctx.dirs.evidencias));
+    if (passos.length) {
+      manual.push(
+        `${f.id}: o ataque dependia de passo(s) de antes do atacante (${passos.map((e) => `${e.id} ${e.request.method} ${e.request.path}`).join('; ')}); refaça-os pelo req, refaça o ataque e ponha o id novo em "after.attack" (e desfaça os passos depois): o ataque refeito sem eles não prova que fechou`,
+      );
+    }
     // Na escrita, o ataque primeiro, depois a leitura (o controle) e o desfazer de quem tem direito.
     const order: Array<['control' | 'attack' | 'undo', string]> =
       orig.proof === 'escrita' ? [['attack', 'ataque'], ['control', 'controle'], ['undo', 'desfazer']] : [['control', 'controle'], ['attack', 'ataque'], ['undo', 'desfazer']];
     const after: FixEntry['after'] = {};
     const signals: string[] = [];
     for (const [k, papel] of order) {
-      const r = await replay(f.area, orig[k], label(papel));
+      const r = await replay(f.area, orig[k], label(papel), [orig.control, orig.attack, orig.undo]);
       if (r.after) after[k] = r.after.id;
       if (orig[k]) signals.push(signal(papel, r.before, r.after));
     }
@@ -157,7 +184,7 @@ export async function runConsertoRefazer(ctx: Ctx, ids: readonly string[], deps:
     const signals: string[] = [];
     let identical = true;
     for (const [k, papel] of order) {
-      const r = await replay(c.area, c.before[k], label(papel));
+      const r = await replay(c.area, c.before[k], label(papel), [c.before.control, c.before.attack]);
       if (r.after) after[k] = r.after.id;
       if (c.before[k]) signals.push(signal(papel, r.before, r.after));
       if (c.before[k] && !(r.before && r.after && sameResponse(r.before, r.after))) identical = false;

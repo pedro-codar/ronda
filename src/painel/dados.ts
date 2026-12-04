@@ -1,10 +1,15 @@
 // O que o painel da situação lê, e só lê: o perfil (.ronda/perfil.json), os achados (dados/achados.json), os
 // registros das rodadas (dados/inspecoes/) e os NOMES dos arquivos de evidência (nunca o conteúdo: a página
 // não leva resposta da API). Daqui sai um retrato pronto para a página, sem HTML.
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { baseName, DANGERS, loadFindingStates, loadInspections, type Danger, type FindingState, type Inspection, type InspectionResult } from '../achados.ts';
-import { lerHistorico, type Rodada } from '../agenda.ts';
+import { baseName, DANGERS, loadFindingStates, loadInspections, nivelDe, type Danger, type FindingState, type Inspection, type InspectionResult, type Nivel } from '../achados.ts';
+import { lerJson, pastasDoRapido, type Rodada as RodadaDeFora, type VereditoDeFora } from '../rapido/de-fora.ts';
+import type { Leitura, Suspeita } from '../rapido/leitura.ts';
+import { briefDoAchado } from '../brief.ts';
+import { lerEmCurso, lerHistorico, MINUTOS_DA_RODADA, type Rodada } from '../agenda.ts';
+import { exclusivoAtual, pistaDoExclusivo } from '../exclusivo.ts';
+import { reservas } from '../pista.ts';
 import { evidenceFile } from '../evidencia.ts';
 import { lerEstadoDoLab, type EstadoDoLab } from '../laboratorio.ts';
 import { lerPendencias, naCaixa, type Pendencia } from '../pendencias.ts';
@@ -39,7 +44,7 @@ export interface AchadoNoPainel {
   oQueE: string;
   /** O conserto proposto para este achado (o que vem depois de "Conserto:" na nota), ou o padrão da classe. */
   conserto?: { texto: string; deOnde: 'achado' | 'classe' };
-  classe?: { id: string; titulo?: string; arquivo?: string; fora?: string };
+  classe?: { id: string; titulo?: string; arquivo?: string; fora?: string; camada?: 'ronda' | 'projeto' };
   /** Desde quando está no estado de agora. */
   desde: string;
   /** Aceito: o motivo. */
@@ -55,6 +60,20 @@ export interface AchadoNoPainel {
   onde?: string;
   /** Ainda expõe alguém: aberto ou corrigido no código, ou fechado no código mas ainda no ar. */
   exposto: boolean;
+  /** Até onde foi provado: de fora (leitura sem login do projeto hospedado) ou completo (Supabase local). */
+  nivel: Nivel;
+  /** O brief de conserto (relativo a .ronda/dados/, com /), no achado aberto ou corrigido que tem um. */
+  brief?: string;
+}
+
+/** O modo rápido no painel: as suspeitas que ainda não viraram achado e a última leitura de fora. */
+export interface RapidoNoPainel {
+  host?: string;
+  /** As suspeitas sem achado, com o que a última leitura de fora disse do objeto (quando leu). */
+  suspeitas: Array<Suspeita & { deFora?: VereditoDeFora }>;
+  /** Achados provados de fora ainda expostos. */
+  provadas: number;
+  ultimaRodada?: { data: string; pedidos: number; por: string };
 }
 
 export interface ProvaNoPainel {
@@ -85,6 +104,15 @@ export interface AreaNoPainel {
   fechados: number;
   aceitos: number;
   ultimaRodada?: { data: string; relatorio?: string; caminhoDoRelatorio?: string; escopo: string };
+  /** A área está sendo inspecionada agora, nesta pista (uma pista aberta com ela). */
+  emInspecao?: number;
+}
+
+/** O que corre agora: as pistas abertas, quem está com o exclusivo e a rodada automática em curso. */
+export interface AgoraNoPainel {
+  pistas: Array<{ pista: number; para: string; areas: string[]; desde: string }>;
+  exclusivo?: { para: string; pista: number; ate: string };
+  rodadaAutomatica?: string;
 }
 
 export interface Situacao {
@@ -100,6 +128,12 @@ export interface Situacao {
   pendencias: Pendencia[];
   /** A última rodada automática (do histórico da agenda), se houve. */
   ultimaAutomatica?: Rodada;
+  /** O modo rápido, quando já rodou neste projeto. */
+  rapido?: RapidoNoPainel;
+  /** O brief de cada achado que tem um (relativo a .ronda/dados/, com /), para a caixa apontar. */
+  briefs: Record<string, string>;
+  /** O que corre agora (várias inspeções ao mesmo tempo, cada uma na sua pista). */
+  agora?: AgoraNoPainel;
 }
 
 const ABERTO = (s: FindingState['status']) => s === 'aberto' || s === 'corrigido';
@@ -126,7 +160,7 @@ export function ondeEsta(f: Pick<FindingState, 'status' | 'live'>, testadoNoCodi
   return `Aceito; o que está no ar (commit ${l.commit}) recusa.`;
 }
 const ID_DE_EVIDENCIA = /\b\d{4}-\d{2}-\d{2}\/\d{3,}\b/g;
-const PREFIXO_DO_REGISTRO = /^Registrado na inspeção\.\s*/;
+const PREFIXO_DO_REGISTRO = /^(?:Registrado na inspeção\.|Provado de fora \([^)]*\)\.)\s*/;
 const CONSERTO = /\bconserto(?: proposto)?\s*:\s*/i;
 
 /** Caminho relativo a .ronda/dados/, com barras para a frente (é o href da página). */
@@ -171,7 +205,14 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
   if (comClasse?.class === OUTSIDE_CATALOG) classe = { id: OUTSIDE_CATALOG, fora: comClasse.kind ?? '' };
   else if (comClasse) {
     const ficha = catalogo.get(comClasse.class);
-    classe = { id: comClasse.class, ...(ficha ? { titulo: ficha.titulo, arquivo: ficha.arquivo } : {}) };
+    const camada = comClasse.layer === 'projeto' ? 'projeto' : ficha?.camada;
+    classe = { id: comClasse.class, ...(ficha ? { titulo: ficha.titulo, arquivo: ficha.arquivo } : {}), ...(camada ? { camada } : {}) };
+  }
+  if (!classe && f.nivel === 'provado de fora') {
+    // A primeira nota que diz a classe (a suspeita forte comprovada depois a diz na nota da comprovação).
+    const id = f.history.map((e) => /\bClasse ([a-z0-9-]+):/.exec(e.note)?.[1]).find(Boolean);
+    const ficha = id ? catalogo.get(id) : undefined;
+    if (id) classe = { id, ...(ficha ? { titulo: ficha.titulo, arquivo: ficha.arquivo, camada: ficha.camada } : {}) };
   }
   const daClasse = classe && !classe.fora ? consertoDaClasse(catalogo.get(classe.id)) : undefined;
 
@@ -205,6 +246,17 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
     add(ultimaDoAr.control, 'controle', true);
     add(ultimaDoAr.attack, 'ataque', true);
   }
+  // As evidências da leitura de fora (rapido/evidencias/<dia>/<hora>-<n>.json): a prova e os retestes.
+  if (f.nivel === 'provado de fora') {
+    for (const e of f.history) {
+      for (const m of e.note.matchAll(/(\d{4}-\d{2}-\d{2})\/(\d{6}-\d{3})/g)) {
+        const id = `${m[1]}/${m[2]}`;
+        if (evs.some((x) => x.id === id)) continue;
+        const arquivo = join(dados, 'rapido', 'evidencias', m[1]!, `${m[2]}.json`);
+        evs.push({ id, papel: evs.length === 0 ? 'leitura sem login' : 'reteste de fora', ...(existsSync(arquivo) ? { caminho: rel(dados, arquivo) } : {}) });
+      }
+    }
+  }
   if (!evs.length) for (const e of f.history) for (const id of e.note.match(ID_DE_EVIDENCIA) ?? []) add(id, 'citada');
 
   let provaDoConserto: ProvaNoPainel | undefined;
@@ -231,6 +283,7 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
 
   const onde = ondeEsta(f, f.status !== 'aberto' || doCodigo.length > 0, usaLab);
   const pastaDaArea = join(evidencias, f.area);
+  const brief = ABERTO(f.status) ? briefDoAchado(dados, f.id) : undefined;
   const desde = [...f.history].reverse().find((e) => e.status === f.status)?.date ?? f.history[0]?.date ?? '';
   return {
     id: f.id,
@@ -250,6 +303,38 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
     ...(f.live ? { noAr: { estado: f.live.verdict, commit: f.live.commit, ...(f.live.since ? { desde: f.live.since } : {}), data: f.live.date } } : {}),
     ...(onde ? { onde } : {}),
     exposto: EXPOSTO(f.status, f.live),
+    nivel: nivelDe(f),
+    ...(brief ? { brief: rel(dados, brief) } : {}),
+  };
+}
+
+/** O que o modo rápido deixou em .ronda/dados/rapido/ (a leitura e a última rodada de fora), para o painel. */
+export function lerRapido(rondaDir: string, achados: readonly FindingState[]): RapidoNoPainel | undefined {
+  const pastas = pastasDoRapido(rondaDir);
+  let leitura: Leitura | undefined;
+  let rodada: RodadaDeFora | undefined;
+  try {
+    leitura = lerJson<Leitura>(pastas.leitura);
+    const ultima = existsSync(pastas.rodadas) ? readdirSync(pastas.rodadas).filter((n) => n.endsWith('.json')).sort().at(-1) : undefined;
+    rodada = ultima ? lerJson<RodadaDeFora>(join(pastas.rodadas, ultima)) : undefined;
+  } catch {
+    return undefined;
+  }
+  if (!leitura) return undefined;
+  const comAchado = new Set(achados.map((f) => f.target));
+  const suspeitas = (leitura.suspeitas ?? [])
+    .filter((x) => !comAchado.has(x.objeto))
+    .map((x) => {
+      const ev = rodada?.evidencias.find((e) => e.objeto === x.objeto);
+      return { ...x, ...(ev ? { deFora: ev.veredito } : {}) };
+    })
+    .sort((a, b) => ordemDoPerigo(a.perigo) - ordemDoPerigo(b.perigo) || Number(b.de_fora) - Number(a.de_fora));
+  const host = 'host' in leitura.projeto ? leitura.projeto.host : undefined;
+  return {
+    ...(host ? { host } : {}),
+    suspeitas,
+    provadas: achados.filter((f) => f.nivel === 'provado de fora' && EXPOSTO(f.status, f.live)).length,
+    ...(rodada ? { ultimaRodada: { data: rodada.data, pedidos: rodada.pedidos, por: rodada.aprovacao.por } } : {}),
   };
 }
 
@@ -294,7 +379,9 @@ export function lerSituacao(
   const doPerfil = perfil.estado === 'ok' ? perfil.areas : [];
   const nomes = [...doPerfil.map((a) => a.nome)];
   const deFora = [...new Set([...estados.map((f) => f.area), ...inspecoes.map((i) => i.area)])].filter((n) => !nomes.includes(n)).sort();
+  const pistas = reservas(dados, geradoEm.getTime());
   const areas: AreaNoPainel[] = [...nomes, ...deFora].map((nome) => {
+    const emInspecao = pistas.find((r) => r.areas.includes(nome))?.pista;
     const daArea = estados.filter((f) => f.area === nome);
     const ultima = inspecoes.filter((i) => i.area === nome && !i.live).at(-1);
     const descricao = doPerfil.find((a) => a.nome === nome)?.descricao;
@@ -306,6 +393,7 @@ export function lerSituacao(
       abertos: daArea.filter((f) => EXPOSTO(f.status, f.live)).length,
       fechados: daArea.filter((f) => f.status === 'fechado' && !EXPOSTO(f.status, f.live)).length,
       aceitos: daArea.filter((f) => f.status === 'aceito').length,
+      ...(emInspecao !== undefined ? { emInspecao } : {}),
       ...(ultima
         ? {
             ultimaRodada: {
@@ -326,6 +414,23 @@ export function lerSituacao(
     pendencias = [];
   }
   const ultimaAutomatica = lerHistorico(dados).at(-1);
+  const rapido = lerRapido(p.rondaDir, estados);
+  const briefs: Record<string, string> = {};
+  for (const id of new Set([...pendencias.flatMap((x) => x.achados ?? []), ...achados.map((a) => a.id)])) {
+    const b = briefDoAchado(dados, id);
+    if (b) briefs[id] = rel(dados, b);
+  }
+  const ex = exclusivoAtual(dados, geradoEm.getTime());
+  const emCurso = lerEmCurso(dados);
+  const rodadaAutomatica = emCurso && geradoEm.getTime() - Date.parse(emCurso.inicio) < MINUTOS_DA_RODADA * 60_000 ? emCurso.inicio : undefined;
+  const agora: AgoraNoPainel | undefined =
+    pistas.length || ex || rodadaAutomatica
+      ? {
+          pistas: pistas.map((r) => ({ pista: r.pista, para: r.para, areas: r.areas, desde: r.desde })),
+          ...(ex ? { exclusivo: { para: ex.para, pista: pistaDoExclusivo(ex), ate: ex.ate } } : {}),
+          ...(rodadaAutomatica ? { rodadaAutomatica } : {}),
+        }
+      : undefined;
 
   return {
     geradoEm,
@@ -337,6 +442,9 @@ export function lerSituacao(
     rodadas: inspecoes.length,
     pendencias,
     ...(ultimaAutomatica ? { ultimaAutomatica } : {}),
+    ...(rapido ? { rapido } : {}),
+    briefs,
+    ...(agora ? { agora } : {}),
   };
 }
 
