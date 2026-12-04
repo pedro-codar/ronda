@@ -1,7 +1,7 @@
 // A Edge confere quem chama? A chave de serviço passa por cima do RLS; ela só é pista quando a Edge lê ou grava
 // sem antes conferir quem pediu. Conferir é: perguntar ao Auth (getUser, getClaims), validar o JWT (jose, djwt),
-// validar a assinatura do webhook, ou comparar um cabeçalho com um segredo do ambiente. Vale o código da Edge e o
-// que ela importa por caminho relativo (o ../_shared/, onde a guarda costuma morar).
+// validar a assinatura do webhook, ou comparar um cabeçalho (ou o ?token=) com um segredo do ambiente. Vale o
+// código da Edge e o que ela importa por caminho relativo (o ../_shared/, onde a guarda costuma morar).
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 
@@ -49,9 +49,10 @@ function textosDaEdge(raiz: string, arquivos: readonly string[]): string[] {
   return textos;
 }
 
-/** O texto compara um cabeçalho do pedido com um segredo do ambiente? */
+/** O texto compara um cabeçalho (ou a query) do pedido com um segredo do ambiente? */
 export function comparaComSegredo(texto: string): boolean {
-  if (!/headers\s*\.\s*get\s*\(|headers\s*\[/i.test(texto)) return false;
+  // O pedido traz a prova: num cabeçalho ou na query (?token=).
+  if (!/headers\s*\.\s*get\s*\(|headers\s*\[|searchParams\s*\.\s*get\s*\(/i.test(texto)) return false;
   const doSegredo = (expr: string, nomes: ReadonlySet<string>) =>
     [...expr.matchAll(LE_SEGREDO)].some((m) => NOME_DE_SEGREDO.test((m[1] ?? m[2])!)) || [...nomes].some((n) => new RegExp(`(?<![A-Za-z0-9_$.])${n.replace(/\$/g, '\\$')}(?![A-Za-z0-9_$])`).test(expr));
   // As variáveis que guardam o segredo, direto ou montado dele (`Bearer ${segredo}`).

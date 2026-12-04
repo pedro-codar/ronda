@@ -178,37 +178,60 @@ function chama(corpo: string, g: FuncaoLida): boolean {
   return new RegExp(`(?:^|[^a-z0-9_."])(?:"?${escapar(g.schema)}"?\\s*\\.\\s*)?${nome}\\s*\\(`, 'i').test(corpo);
 }
 
+const PARTE_DO_NOME = '(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)';
+const CHAMADA = new RegExp(`(?<![A-Za-z0-9_."$])(${PARTE_DO_NOME})(?:\\s*\\.\\s*(${PARTE_DO_NOME}))?\\s*\\(`, 'g');
+const semAspas = (p: string) => (p.startsWith('"') ? p.slice(1, -1).replace(/""/g, '"') : p).toLowerCase();
+
+/** O que o corpo chama: "nome" (sem schema) e "schema.nome" (com), como o `chama` acima casa. */
+function chamadas(corpo: string): Set<string> {
+  const out = new Set<string>();
+  for (const m of corpo.matchAll(CHAMADA)) out.add(m[2] ? `${semAspas(m[1]!)}.${semAspas(m[2])}` : semAspas(m[1]!));
+  return out;
+}
+
 /**
- * As funções que conferem quem chama: as que olham a sessão (auth.uid(), auth.jwt(), auth.role()) e, por tabela,
- * as que chamam uma delas (a guarda que mora num helper, como "é membro desta empresa?").
+ * O fecho por chamada: as funções da semente e as que chamam uma delas, em qualquer nível. Cada corpo é lido uma
+ * vez só (com milhares de funções, comparar cada par com uma regex levava horas).
  */
-export function funcoesComGuarda(funcoes: readonly FuncaoLida[]): Set<FuncaoLida> {
-  const com = new Set(funcoes.filter((f) => OLHA_A_SESSAO.test(f.corpo) || OLHA_O_PAPEL.test(f.corpo)));
-  for (let mudou = true; mudou; ) {
-    mudou = false;
-    for (const f of funcoes) {
-      if (com.has(f)) continue;
-      if ([...com].some((g) => g !== f && chama(f.corpo, g))) {
-        com.add(f);
-        mudou = true;
+function fechoPorChamada(funcoes: readonly FuncaoLida[], semente: (f: FuncaoLida) => boolean): Set<FuncaoLida> {
+  const chaves = (g: FuncaoLida) => [g.nome.toLowerCase(), `${g.schema.toLowerCase()}.${g.nome.toLowerCase()}`];
+  // Quem chama cada nome ("nome" e "schema.nome"); a função não conta como quem chama a si mesma.
+  const quemChama = new Map<string, FuncaoLida[]>();
+  for (const f of funcoes) {
+    const proprio = new Set(chaves(f));
+    for (const c of chamadas(f.corpo)) if (!proprio.has(c)) {
+      const lista = quemChama.get(c);
+      if (lista) lista.push(f);
+      else quemChama.set(c, [f]);
+    }
+  }
+  const com = new Set(funcoes.filter(semente));
+  const fila = [...com];
+  while (fila.length) {
+    const g = fila.pop()!;
+    for (const c of chaves(g)) {
+      for (const f of quemChama.get(c) ?? []) {
+        if (!com.has(f)) {
+          com.add(f);
+          fila.push(f);
+        }
       }
     }
   }
   return com;
 }
 
+/**
+ * As funções que conferem quem chama: as que olham a sessão (auth.uid(), auth.jwt(), auth.role()) e, por tabela,
+ * as que chamam uma delas (a guarda que mora num helper, como "é membro desta empresa?").
+ */
+export function funcoesComGuarda(funcoes: readonly FuncaoLida[]): Set<FuncaoLida> {
+  return fechoPorChamada(funcoes, (f) => OLHA_A_SESSAO.test(f.corpo) || OLHA_O_PAPEL.test(f.corpo));
+}
+
 /** As funções que leem o user_metadata, direto ou chamando outra que lê (quem decide por elas confia no usuário). */
 export function funcoesDoMetadado(funcoes: readonly FuncaoLida[]): FuncaoLida[] {
-  const com = new Set(funcoes.filter((f) => METADADO.test(f.corpo)));
-  for (let mudou = true; mudou; ) {
-    mudou = false;
-    for (const f of funcoes) {
-      if (!com.has(f) && [...com].some((g) => g !== f && chama(f.corpo, g))) {
-        com.add(f);
-        mudou = true;
-      }
-    }
-  }
+  const com = fechoPorChamada(funcoes, (f) => METADADO.test(f.corpo));
   return funcoes.filter((f) => com.has(f));
 }
 

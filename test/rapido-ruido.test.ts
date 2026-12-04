@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { vaiParaONavegador } from '../src/rapido/fonte.ts';
-import { lerProjeto } from '../src/rapido/leitura.ts';
+import { funcoesComGuarda, lerProjeto } from '../src/rapido/leitura.ts';
 import { comparaComSegredo } from '../src/rapido/quem-chama.ts';
 import { lerSchema } from '../src/rapido/sql.ts';
 
@@ -86,6 +86,20 @@ create function public.relatorio(p_org uuid) returns setof public.notas language
   );
   const sem = ids(raiz).filter((i) => i.startsWith('definer-sem-guarda:'));
   assert.deepEqual(sem, ['definer-sem-guarda:relatorio']);
+});
+
+test('a guarda transitiva com milhares de funções: uma cadeia longa resolve rápido, e o fim sem sessão continua sem guarda', () => {
+  const n = 3000;
+  const sql = [`create function public.f0() returns boolean language sql stable as $$ select auth.uid() is not null $$;`];
+  for (let i = 1; i < n; i++) sql.push(`create function public.f${i}() returns void language plpgsql security definer as $$ begin perform public.f${i - 1}(); end $$;`);
+  sql.push('create function public.solta() returns void language plpgsql security definer as $$ begin perform outro.f1(); end $$;');
+  const inicio = Date.now();
+  // Na ordem do pior caso: quem chama vem antes de quem é chamado.
+  const s = lerSchema([['m.sql', sql.reverse().join('\n')]]);
+  const guardadas = funcoesComGuarda(s.funcoes);
+  assert.ok(Date.now() - inicio < 5000, `levou ${Date.now() - inicio} ms`);
+  assert.equal(guardadas.size, n);
+  assert.equal([...guardadas].some((f) => f.nome === 'solta'), false);
 });
 
 // ---------------------------------------------------------------------------------------------------------
@@ -182,6 +196,7 @@ test('a Edge com a chave de serviço que confere quem chama (getUser, _shared, s
 test('comparar o cabeçalho com um segredo do ambiente é conferir; comparar o segredo com nada, não', () => {
   assert.equal(comparaComSegredo("if (req.headers.get('x-chave') !== Deno.env.get('INTERNAL_API_KEY')) throw 1;"), true);
   assert.equal(comparaComSegredo("const s = Deno.env.get('HOOK_SECRET') ?? '';\nconst esperado = `Bearer ${s}`;\nif (req.headers.get('authorization') != esperado) throw 1;"), true);
+  assert.equal(comparaComSegredo("const t = new URL(req.url).searchParams.get('token');\nif (t !== Deno.env.get('HOOK_SECRET')) return negar();"), true);
   assert.equal(comparaComSegredo("const s = Deno.env.get('HOOK_SECRET');\nif (s === undefined) throw 1;\nreq.headers.get('a');"), false);
   assert.equal(comparaComSegredo("const url = Deno.env.get('SUPABASE_URL');\nif (req.headers.get('origin') === url) ok();"), false);
   assert.equal(comparaComSegredo("const s = Deno.env.get('HOOK_SECRET');\nif (body.chave === s) ok();"), false);
