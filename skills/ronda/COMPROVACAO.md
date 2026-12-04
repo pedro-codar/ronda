@@ -75,7 +75,9 @@ legítimo no próprio sistema. Então:
 - **Registre como suspeita forte**, com o que o código mostra e o conserto:
   `ronda achado suspeita --alvo <objeto> --perigo <critico|alto|medio|baixo> --nota "<o que o código mostra>. Conserto: <o conserto>"`.
   O motivo padrão é "o Claude bloqueou a comprovação"; se o modelo trocou, `--motivo "o modelo trocou no meio da
-  comprovação"`. No completo, com `--area <área> --atacante <conta>`. Uma comprovação que vier depois (a leitura
+  comprovação"`. Quem explora não é um visitante sem login (uma conta de outra empresa, um papel de baixo): diga
+  com `--atacante <apelido>` (no completo, a conta do cenário, e `--area <área>`). Errou o registro: `ronda achado
+  muda F-NNN --nota "<o que mudou>" [--atacante ...]`. Uma comprovação que vier depois (a leitura
   de fora, a rodada completa) a sobe de nível sozinha.
 - **Siga o resto do trabalho:** as outras suspeitas, o relatório, o conserto pelo código.
 - **Explique à pessoa em duas linhas**, no fim:

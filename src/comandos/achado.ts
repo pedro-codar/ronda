@@ -52,7 +52,7 @@ export interface ChangeArgs {
   attacker?: string;
 }
 
-export function runAchadoMuda(args: ChangeArgs, files: StateFiles, contas: readonly string[], out: (t: string) => void = console.log): number {
+export function runAchadoMuda(args: ChangeArgs, files: StateFiles, contas: readonly string[] | undefined, out: (t: string) => void = console.log): number {
   const f = changeFinding(args, files, contas);
   out(`Mudado: ${describeFinding(f)}. Histórico: "${f.history.at(-1)!.note}".`);
   if (args.target !== undefined || args.attacker !== undefined) out('O alvo ou o atacante mudou: rode o fechar da rodada de novo, para o reteste casar o par novo.');

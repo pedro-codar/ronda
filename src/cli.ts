@@ -427,13 +427,22 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
         motivo: { type: 'string' },
       });
       const [sub, id] = positionals;
+      // A suspeita forte, o muda e o ver valem também no modo rápido: sem o supabase/config.toml, os achados ficam na
+      // pasta .ronda; sem o cenário, qualquer apelido serve de atacante (não há contas para conferir).
+      const comSupabase = existsSync(join(values.projeto ?? '.', 'supabase', 'config.toml'));
+      const ctx = comSupabase ? contexto(values) : undefined;
+      const raiz = ctx ? undefined : abrirRaiz(values.projeto);
+      const files = ctx ? stateFiles(ctx) : { findings: join(raiz!.dadosDir, 'achados.json'), inspections: join(raiz!.dadosDir, 'inspecoes'), locks: join(raiz!.dadosDir, 'travas') };
+      const contasSeHouver = (): string[] | undefined => {
+        if (!ctx) return undefined;
+        try {
+          return Object.keys(ctx.cenario().contas);
+        } catch (err) {
+          if (err instanceof ConfigError) return undefined;
+          throw err;
+        }
+      };
       if (sub === 'suspeita') {
-        // A suspeita forte vale nos dois modos: sem o supabase/config.toml (só o rápido), grava na pasta .ronda.
-        const comSupabase = existsSync(join(values.projeto ?? '.', 'supabase', 'config.toml'));
-        const ctxS = comSupabase ? contexto(values) : undefined;
-        const raiz = ctxS ? undefined : abrirRaiz(values.projeto);
-        const files = ctxS ? stateFiles(ctxS) : { findings: join(raiz!.dadosDir, 'achados.json'), inspections: join(raiz!.dadosDir, 'inspecoes'), locks: join(raiz!.dadosDir, 'travas') };
-        const contas = ctxS && temPerfil(ctxS.projeto) ? Object.keys(ctxS.cenario().contas) : undefined;
         return runAchadoSuspeita(
           {
             area: values.area ?? AREA_DE_FORA,
@@ -444,27 +453,11 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
             ...(values.motivo ? { motivo: values.motivo } : {}),
           },
           files,
-          contas,
+          contasSeHouver(),
           escrever,
         );
       }
-      const ctx = contexto(values);
-      if (sub === 'ver') return runAchadoVer(id, stateFiles(ctx), escrever);
-      const contas = Object.keys(ctx.cenario().contas);
-      if (sub === 'novo') {
-        return runAchadoNovo(
-          {
-            area: exige(values.area, 'area'),
-            target: exige(values.alvo, 'alvo'),
-            attacker: exige(values.atacante, 'atacante'),
-            danger: exige(values.perigo, 'perigo'),
-            note: exige(values.nota, 'nota'),
-          },
-          stateFiles(ctx),
-          contas,
-          escrever,
-        );
-      }
+      if (sub === 'ver') return runAchadoVer(id, files, escrever);
       if (sub === 'muda') {
         if (!id || !/^F-\d{3,}$/.test(id)) throw new UsageError('use: achado muda F-NNN --nota <texto> [...].');
         return runAchadoMuda(
@@ -476,6 +469,22 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
             ...(values.perigo !== undefined ? { danger: values.perigo } : {}),
             ...(values.alvo !== undefined ? { target: values.alvo } : {}),
             ...(values.atacante !== undefined ? { attacker: values.atacante } : {}),
+          },
+          files,
+          contasSeHouver(),
+          escrever,
+        );
+      }
+      if (sub === 'novo') {
+        if (!ctx) throw new UsageError('achado novo é do modo completo (precisa do supabase/config.toml e do cenário); no modo rápido, a suspeita forte é achado suspeita.');
+        const contas = Object.keys(ctx.cenario().contas);
+        return runAchadoNovo(
+          {
+            area: exige(values.area, 'area'),
+            target: exige(values.alvo, 'alvo'),
+            attacker: exige(values.atacante, 'atacante'),
+            danger: exige(values.perigo, 'perigo'),
+            note: exige(values.nota, 'nota'),
           },
           stateFiles(ctx),
           contas,
