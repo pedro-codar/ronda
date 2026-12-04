@@ -6,6 +6,7 @@ import { join, relative } from 'node:path';
 import type { Danger } from '../achados.ts';
 import { arquivosDeCodigo, chamadasDoSupabase, fatosDoConfig, lerEdges, schemasDoBanco, type Edge } from '../descoberta.ts';
 import { acharFonte, escolherProjeto, type Candidato, type SegredoExposto } from './fonte.ts';
+import { confereQuemChama } from './quem-chama.ts';
 import { lerSchema, type FuncaoLida, type PolicyLida, type SchemaLido, type TabelaLida } from './sql.ts';
 
 export type TipoDoObjeto = 'tabela' | 'view' | 'função' | 'bucket' | 'edge' | 'código';
@@ -70,7 +71,9 @@ export function arquivosSql(raiz: string): Array<[string, string]> {
 // ---------------------------------------------------------------------------------------------------------
 // As regras de suspeita (o fixo: o que se lê no SQL de qualquer projeto Supabase)
 
-const OLHA_A_SESSAO = /auth\s*\.\s*(uid|jwt)\s*\(|current_setting\s*\(\s*'request\.jwt/i;
+/** auth.uid(), auth.jwt() (também como o pg_dump escreve: "auth"."uid"()) ou as claims do pedido. */
+const OLHA_A_SESSAO = /"?\bauth"?\s*\.\s*"?(uid|jwt)"?\s*\(|current_setting\s*\(\s*'request\.jwt/i;
+const OLHA_O_PAPEL = /"?\bauth"?\s*\.\s*"?role"?\s*\(/i;
 /** Expressão que só confere que há alguém logado (ou nada). */
 const SO_LOGADO = /^(true|auth\s*\.\s*uid\s*\(\s*\)\s+is\s+not\s+null|auth\s*\.\s*role\s*\(\s*\)\s*=\s*'authenticated'|\(\s*select\s+auth\s*\.\s*uid\s*\(\s*\)\s*\)\s+is\s+not\s+null)$/i;
 const limpar = (e: string) => e.replace(/\s+/g, ' ').trim().replace(/^\((.*)\)$/, '$1').trim();
@@ -180,7 +183,7 @@ function chama(corpo: string, g: FuncaoLida): boolean {
  * as que chamam uma delas (a guarda que mora num helper, como "é membro desta empresa?").
  */
 export function funcoesComGuarda(funcoes: readonly FuncaoLida[]): Set<FuncaoLida> {
-  const com = new Set(funcoes.filter((f) => OLHA_A_SESSAO.test(f.corpo) || /auth\s*\.\s*role\s*\(/i.test(f.corpo)));
+  const com = new Set(funcoes.filter((f) => OLHA_A_SESSAO.test(f.corpo) || OLHA_O_PAPEL.test(f.corpo)));
   for (let mudou = true; mudou; ) {
     mudou = false;
     for (const f of funcoes) {
@@ -209,10 +212,14 @@ export function funcoesDoMetadado(funcoes: readonly FuncaoLida[]): FuncaoLida[] 
   return funcoes.filter((f) => com.has(f));
 }
 
+/** Função de gatilho: o PostgREST não a expõe, e ela só roda pelo gatilho. */
+const ehGatilho = (f: FuncaoLida) => /^(trigger|event_trigger)$/i.test(f.retorno);
+
 function suspeitasDaFuncao(f: FuncaoLida, comGuarda: ReadonlySet<FuncaoLida>): Suspeita[] {
   if (!f.security_definer) return [];
   const out: Suspeita[] = [];
-  const guarda = comGuarda.has(f);
+  // Sem guarda só importa se alguém de fora chama: o anon ou a conta logada, pela API (gatilho não se chama).
+  const guarda = comGuarda.has(f) || ehGatilho(f) || (!f.anon_executa && !f.logado_executa);
   const leitura = f.volatilidade !== 'volatile';
   const deFora = f.anon_executa && leitura && f.obrigatorios === 0;
   if (!guarda) {
@@ -221,7 +228,7 @@ function suspeitasDaFuncao(f: FuncaoLida, comGuarda: ReadonlySet<FuncaoLida>): S
       classe: 'definer-sem-guarda',
       objeto: f.nome,
       tipo: 'função',
-      motivo: `função SECURITY DEFINER (roda com os direitos do dono, por cima do RLS) que não confere quem chama (nem auth.uid() nem auth.jwt())${f.anon_executa ? ', e o anon pode chamá-la' : ''}.`,
+      motivo: `função SECURITY DEFINER (roda com os direitos do dono, por cima do RLS) que não confere quem chama (nem auth.uid() nem auth.jwt())${f.anon_executa ? ', e o anon pode chamá-la' : ', e toda conta logada pode chamá-la'}.`,
       como_provar: deFora
         ? `leitura sem login: GET /rest/v1/rpc/${f.nome} (o modo rápido faz, com a sua aprovação)`
         : f.anon_executa && leitura
@@ -301,17 +308,16 @@ function suspeitasDaEdge(e: Edge): Suspeita[] {
       perigo: 'alto',
     });
   }
-  if (e.usa_chave_de_servico) {
+  // A chave de serviço sozinha não é pista: é pista quando a Edge não confere quem chama antes de ler ou gravar.
+  if (e.usa_chave_de_servico && !e.pergunta_quem_chamou) {
     out.push({
       ...base,
       id: `edge-confia-no-pedido:edge:${e.nome}`,
       classe: 'edge-confia-no-pedido',
-      motivo: e.pergunta_quem_chamou
-        ? 'a Edge usa a chave de serviço (passa por cima do RLS): confira se a empresa vem do login, e não do corpo do pedido.'
-        : 'a Edge usa a chave de serviço (passa por cima do RLS) e não pergunta ao Auth quem chamou: ela confia no que o pedido diz.',
+      motivo: 'a Edge usa a chave de serviço (passa por cima do RLS) e não confere quem chama (nem o Auth, nem um segredo, nem a assinatura do webhook): ela confia no que o pedido diz.',
       como_provar: 'chamar a Edge com a empresa de outro no corpo: o completo prova no local',
       de_fora: false,
-      perigo: e.pergunta_quem_chamou ? 'medio' : 'alto',
+      perigo: 'alto',
     });
   }
   if (e.conta_e_insere) {
@@ -375,7 +381,8 @@ export function lerProjeto(raiz: string, opcoes: OpcoesDaLeitura): Leitura {
   const sql = arquivosSql(raiz);
   if (!sql.length) avisos.push('o repositório não tem migrations (supabase/migrations) nem schemas (supabase/schemas): a leitura do código fica só no app e nas Edges.');
   const schema = lerSchema(sql);
-  const edges = lerEdges(raiz, cfg?.verifyJwt ?? {});
+  // "Pergunta quem chamou", para a leitura, é também a guarda no ../_shared/, o JWT validado, o webhook assinado.
+  const edges = lerEdges(raiz, cfg?.verifyJwt ?? {}).map((e) => (e.pergunta_quem_chamou || e.compartilhada ? e : { ...e, pergunta_quem_chamou: confereQuemChama(raiz, e.arquivos) }));
   const fonte = acharFonte(raiz);
   let projeto: Leitura['projeto'];
   try {
