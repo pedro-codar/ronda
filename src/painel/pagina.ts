@@ -66,6 +66,8 @@ export function resposta(s: Situacao): { tom: Tom; titulo: string; detalhe: stri
   const abertos = porPerigo.reduce((n, x) => n + x.n, 0);
   const faltaReteste = s.achados.filter((a) => a.status === 'corrigido').length;
   const soNoAr = s.achados.filter(aindaNoAr).length;
+  const fortes = s.achados.filter((a) => a.exposto && a.nivel === 'suspeita forte').length;
+  const fortesTxt = fortes ? `${fortes === 1 ? '1 delas é suspeita forte' : `${fortes} delas são suspeitas fortes`}: o código mostra, mas a comprovação não pôde ser feita. ` : '';
   const nuncaTxt = nunca.length ? ` ${plural(nunca.length, 'área ainda não foi inspecionada', 'áreas ainda não foram inspecionadas')}.` : '';
 
   const q = s.rapido;
@@ -79,7 +81,7 @@ export function resposta(s: Situacao): { tom: Tom; titulo: string; detalhe: stri
     return {
       tom: grave ? 'perigo' : 'atencao',
       titulo: `Não. ${abertos === 1 ? 'Há 1 furo aberto' : `Há ${abertos} furos abertos`}: ${lista}.`,
-      detalhe: `${soRapido ? `${doRapido} ` : ''}${soNoAr ? `${plural(soNoAr, 'já está fechado no código, mas ainda está no ar', 'já estão fechados no código, mas ainda estão no ar')}: falta publicar. ` : ''}${faltaReteste ? `${plural(faltaReteste, 'já tem o conserto provado numa branch e espera', 'já têm o conserto provado numa branch e esperam')} entrar no ar. ` : ''}Comece pelo de cima: cada um traz o conserto proposto.${nuncaTxt}`,
+      detalhe: `${soRapido ? `${doRapido} ` : ''}${fortesTxt}${soNoAr ? `${plural(soNoAr, 'já está fechado no código, mas ainda está no ar', 'já estão fechados no código, mas ainda estão no ar')}: falta publicar. ` : ''}${faltaReteste ? `${plural(faltaReteste, 'já tem o conserto provado numa branch e espera', 'já têm o conserto provado numa branch e esperam')} entrar no ar. ` : ''}Comece pelo de cima: cada um traz o conserto proposto.${nuncaTxt}`,
     };
   }
   if (soRapido) {
@@ -270,7 +272,8 @@ export function antesEDepois(a: AchadoNoPainel): string {
 function cartaoDoAchado(a: AchadoNoPainel): string {
   const perigo = a.perigo ? `<span class="chip p-${a.perigo}">perigo ${esc(DANGER_LABELS[a.perigo])}</span>` : '<span class="chip cinza">perigo não dito</span>';
   const estado = a.status === 'aberto' ? '' : ` <span class="chip ${a.status === 'fechado' ? 'verde' : a.status === 'corrigido' ? 'amarelo' : 'cinza'}">${esc(ESTADO_DO_ACHADO[a.status])}</span>`;
-  const nivel = ` <span class="chip cinza" title="${a.nivel === 'provado de fora' ? 'lido sem login no projeto hospedado, só com a chave pública' : 'controle e ataque no Supabase local, com as contas de teste'}">${esc(a.nivel)}</span>`;
+  const dica = a.nivel === 'provado de fora' ? 'lido sem login no projeto hospedado, só com a chave pública' : a.nivel === 'suspeita forte' ? 'o código mostra a vulnerabilidade, mas a comprovação não pôde ser feita (o motivo está na nota)' : 'controle e comprovação no Supabase local, com as contas de teste';
+  const nivel = ` <span class="chip ${a.nivel === 'suspeita forte' ? 'amarelo' : 'cinza'}" title="${dica}">${esc(a.nivel)}</span>`;
   const conserto = a.conserto
     ? `<div class="conserto"><b>Conserto proposto:</b> ${texto(a.conserto.texto)}${a.conserto.deOnde === 'classe' ? ' <span class="pequeno">(o padrão da classe; o passo a passo está na página dela)</span>' : ''}</div>`
     : '<div class="conserto pequeno">O conserto está na página da classe, em "Como consertar".</div>';

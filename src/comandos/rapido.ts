@@ -3,7 +3,7 @@
 //   ambiente            o que a máquina tem e qual modo vale
 //   rapido ler          a leitura do repositório: as SUSPEITAS, cada uma com a classe, o motivo e como provar
 //   rapido plano        o que a leitura sem login vai fazer ("vou fazer N leituras sem login em <host>")
-//   rapido aprovar      grava o sim da pessoa para aquele host (data, quem, teto)
+//   rapido aprovar      grava a autorização da pessoa para a comprovação naquele host, uma vez só (data, quem, teto)
 //   rapido provar       a leitura sem login, pela trava de fora; o que vazou vira achado "provado de fora"
 //   rapido reteste      a mesma leitura, só dos achados provados de fora (fecha o que agora é recusado)
 //   rapido publico      a pessoa diz que um objeto é público de propósito (vai para o perfil, .ronda/publico.json)
@@ -121,8 +121,30 @@ export function runRapidoLer(projeto: string | undefined, opcoes: { ronda: strin
   if (!l.suspeitas.length) out('  nenhuma pela leitura do código (o que não quer dizer que não há furo: a leitura sem login confere).');
   out('');
   out(`Gravado em ${pastasDoRapido(r.rondaDir).leitura}.`);
-  out('Próximo passo: rapido plano (mostra as leituras sem login que provam as suspeitas, para a pessoa aprovar).');
+  if (!('erro' in l.projeto)) {
+    out('');
+    for (const x of linhasDaAutorizacao(l.projeto.host, lerJson<Aprovacao>(pastasDoRapido(r.rondaDir).aprovacao))) out(x);
+  }
   return 0;
+}
+
+/**
+ * A autorização da comprovação, pedida UMA vez, no momento em que o Ronda acha o projeto (a URL e a chave pública):
+ * o que vai acontecer, em palavras simples. Com ela gravada para o host, as rodadas seguintes só mostram o plano curto.
+ */
+export function linhasDaAutorizacao(host: string, a: Aprovacao | undefined): string[] {
+  if (a && a.host === host) {
+    return [`Comprovação autorizada por ${a.por} em ${a.data.slice(0, 10)} para ${host} (até ${a.teto} leituras por rodada). Não pergunte de novo: mostre o plano curto (rapido plano) e rode rapido provar.`];
+  }
+  return [
+    `AUTORIZAÇÃO (pergunte uma vez, agora, junto com a confirmação de que ${host} é o projeto desta pessoa):`,
+    `  O que acontece: o Ronda confirma as suspeitas lendo ${host} sem login, só com a chave pública que o site já entrega a quem visita.`,
+    `  Quantas: só as leituras que cada suspeita pede, até ${TETO_MAXIMO} por rodada, uma de cada vez.`,
+    '  O que guarda: a contagem, os nomes das colunas e uma amostra mascarada (o formato, nunca o valor). Nenhum dado real.',
+    '  O que não faz: não escreve, não cadastra, não faz login, não chama Edge, não usa chave secreta, não fala com outro endereço.',
+    '  Vale para as próximas rodadas neste projeto; muda o endereço, pergunta de novo.',
+    'Com o sim: rapido aprovar --por "<nome da pessoa, ou \'a pessoa, na conversa\'>". Sem o sim: as suspeitas ficam como estão.',
+  ];
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -154,24 +176,33 @@ export function runRapidoPlano(projeto: string | undefined, opcoes: { ronda: str
   const a = lerJson<Aprovacao>(pastasDoRapido(r.rondaDir).aprovacao);
   out('');
   if (a && a.host === p.host && a.teto >= p.leituras.length) {
-    out(`Já aprovado por ${a.por} em ${a.data.slice(0, 10)} para ${a.host} (até ${a.teto} por rodada). Próximo passo: rapido provar.`);
+    out(`Comprovação já autorizada por ${a.por} em ${a.data.slice(0, 10)} para ${a.host} (até ${a.teto} por rodada): mostre este plano em poucas linhas, sem perguntar de novo, e rode rapido provar.`);
+  } else if (a && a.host === p.host) {
+    out(`O plano passa do teto autorizado (${a.teto}): rode rapido plano --teto ${a.teto}, ou peça à pessoa um teto maior (rapido aprovar --teto ${p.leituras.length}).`);
   } else {
-    out(`Próximo passo: pergunte à pessoa se pode. Com o sim: rapido aprovar --por "<quem aprovou>"${p.teto !== TETO_PADRAO ? ` --teto ${p.teto}` : ''}, e depois rapido provar.`);
+    for (const x of linhasDaAutorizacao(p.host, a)) out(x);
   }
   return 0;
 }
 
+/**
+ * Grava a autorização da comprovação para o host do projeto que a leitura achou: uma vez só, logo depois do
+ * `rapido ler` (não precisa do plano). Vale para as rodadas seguintes no mesmo host, até o teto (o máximo, sem --teto).
+ */
 export function runRapidoAprovar(projeto: string | undefined, opcoes: { por?: string; teto?: number; agora?: Date }, out: (t: string) => void): number {
   const r = abrirRaiz(projeto);
   const pastas = pastasDoRapido(r.rondaDir);
+  const l = lerJson<Leitura>(pastas.leitura);
   const p = lerJson<Plano>(pastas.plano);
-  if (!p) throw new UsageError('falta o plano: rode rapido plano e mostre à pessoa antes de aprovar.');
+  const host = l && !('erro' in l.projeto) ? l.projeto.host : p?.host;
+  if (!host) throw new UsageError('falta achar o projeto: rode rapido ler (ele acha a URL e a chave pública no repositório) e pergunte à pessoa antes de autorizar.');
   if (!opcoes.por?.trim()) throw new UsageError('falta --por: quem disse sim (o nome da pessoa ou "a pessoa, na conversa").');
-  const teto = Math.min(TETO_MAXIMO, Math.max(opcoes.teto ?? p.teto, p.leituras.length));
-  const a: Aprovacao = { host: p.host, data: (opcoes.agora ?? new Date()).toISOString(), por: opcoes.por.trim(), teto, leituras: p.leituras.length };
+  const leituras = p && p.host === host ? p.leituras.length : 0;
+  const teto = Math.min(TETO_MAXIMO, Math.max(opcoes.teto ?? TETO_MAXIMO, leituras, 1));
+  const a: Aprovacao = { host, data: (opcoes.agora ?? new Date()).toISOString(), por: opcoes.por.trim(), teto, leituras };
   writeFileAtomic(pastas.aprovacao, `${JSON.stringify(a, null, 2)}\n`);
-  out(`Aprovado: leituras sem login em ${a.host}, até ${a.teto} por rodada, por ${a.por} (${a.data.slice(0, 10)}). Gravado em ${pastas.aprovacao}.`);
-  out('Próximo passo: rapido provar.');
+  out(`Autorizado: a comprovação em ${a.host} (leituras sem login, até ${a.teto} por rodada), por ${a.por} (${a.data.slice(0, 10)}). Gravado em ${pastas.aprovacao}.`);
+  out('Vale para as próximas rodadas neste host: não pergunte de novo, só mostre o plano curto. Próximo passo: rapido plano e rapido provar.');
   return 0;
 }
 
@@ -190,6 +221,8 @@ function consertoDe(objeto: string, tipo: EvidenciaDeFora['tipo'], views: Readon
 
 export interface ResultadoDaRodada {
   novos: string[];
+  /** As suspeitas fortes que a leitura de fora agora comprovou (sobem para provado de fora). */
+  comprovados: string[];
   reabertos: string[];
   fechados: string[];
   ja: Array<{ objeto: string; id: string }>;
@@ -197,7 +230,7 @@ export interface ResultadoDaRodada {
 
 /** O que a rodada de fora muda nos achados: o vazou novo vira achado provado de fora; o reteste fecha ou reabre. */
 export function aplicarRodada(arquivo: string, locks: string, rodada: Rodada, ids: Map<string, string>, suspeitas: readonly Suspeita[], views: ReadonlySet<string>): ResultadoDaRodada {
-  const res: ResultadoDaRodada = { novos: [], reabertos: [], fechados: [], ja: [] };
+  const res: ResultadoDaRodada = { novos: [], comprovados: [], reabertos: [], fechados: [], ja: [] };
   const dia = rodada.data.slice(0, 10) || today();
   return withLock(
     STATE_LOCK,
@@ -210,6 +243,21 @@ export function aplicarRodada(arquivo: string, locks: string, rodada: Rodada, id
         const recusou = ev.veredito === 'recusado' || ev.veredito === 'nada-lido';
         if (!vazou && !recusou) continue;
         const mesmo = findings.find((f) => f.target === ev.objeto && f.attacker === SEM_LOGIN);
+        const sus = suspeitas.find((s) => s.objeto === ev.objeto && s.de_fora);
+        // A suspeita forte (a comprovação não pôde ser feita antes): o vazou a comprova; nada lido não a derruba.
+        if (mesmo?.nivel === 'suspeita forte') {
+          if (vazou && mesmo.status !== 'aceito') {
+            mesmo.nivel = 'provado de fora';
+            if (mesmo.status === 'fechado') mesmo.status = 'aberto';
+            mesmo.history.push({
+              date: dia,
+              status: mesmo.status,
+              note: `Provado de fora (leitura sem login do projeto hospedado). Qualquer pessoa na internet, ${ev.explicacao}${sus ? ` Classe ${sus.classe}: ${sus.motivo}` : ''} Evidência ${evid}. Conserto: ${consertoDe(ev.objeto, ev.tipo, views)}.`,
+            });
+            res.comprovados.push(mesmo.id);
+          }
+          continue;
+        }
         if (mesmo) {
           if (mesmo.nivel !== 'provado de fora') {
             if (vazou) res.ja.push({ objeto: ev.objeto, id: mesmo.id });
@@ -228,7 +276,6 @@ export function aplicarRodada(arquivo: string, locks: string, rodada: Rodada, id
           continue;
         }
         if (!vazou) continue;
-        const sus = suspeitas.find((s) => s.objeto === ev.objeto && s.de_fora);
         const perigo: Danger = sus?.perigo ?? (ev.tipo === 'bucket' ? 'medio' : 'alto');
         const id = nextFindingId(findings);
         findings.push({
@@ -280,7 +327,11 @@ export async function runRapidoProvar(projeto: string | undefined, opcoes: Opcoe
   const l = lerEGravar(r, opcoes.ronda, opcoes.url, opcoes.agora);
   if ('erro' in l.projeto) throw new RefusedError(l.projeto.erro);
   const aprovacao = lerJson<Aprovacao>(pastas.aprovacao);
-  const plano = opcoes.so ? planoDoReteste(pastas.evidencias, l, opcoes.so, aprovacao?.teto) : planoDe(r, l, aprovacao?.teto);
+  // O teto da rodada é o do plano que a pessoa viu (o padrão, sem plano), nunca acima do autorizado.
+  const visto = lerJson<Plano>(pastas.plano);
+  const tetoDoPlano = visto && visto.host === l.projeto.host ? visto.teto : TETO_PADRAO;
+  const teto = Math.min(tetoDoPlano, aprovacao?.teto ?? tetoDoPlano);
+  const plano = opcoes.so ? planoDoReteste(pastas.evidencias, l, opcoes.so, teto) : planoDe(r, l, teto);
   conferirAprovacao(aprovacao, plano);
   if (!plano.leituras.length) {
     out('Nada para ler: o plano ficou vazio.');
@@ -306,6 +357,7 @@ export async function runRapidoProvar(projeto: string | undefined, opcoes: Opcoe
   const vazou = rodada.evidencias.filter((e) => e.veredito === 'vazou');
   out('');
   if (res.novos.length) out(`Achados novos, provados de fora: ${res.novos.join(', ')}.`);
+  if (res.comprovados.length) out(`Suspeitas fortes agora comprovadas de fora: ${res.comprovados.join(', ')}.`);
   if (res.reabertos.length) out(`Voltaram a vazar: ${res.reabertos.join(', ')}.`);
   if (res.fechados.length) out(`Fechados (a leitura sem login agora não lê nada): ${res.fechados.join(', ')}.`);
   for (const j of res.ja) out(`${j.objeto} já é o ${j.id}.`);

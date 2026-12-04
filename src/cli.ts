@@ -6,7 +6,7 @@ import { FindingError, loadInspections } from './achados.ts';
 import { idsDoCatalogo, lerCatalogo, type Catalogo } from './catalogo.ts';
 import { aprendizadosDaRodada, CatalogoError } from './catalogo-do-projeto.ts';
 import { avisosDoCatalogo, responderComCatalogo, runCatalogoAprender, runCatalogoLista, runCatalogoPropor, runCatalogoVer } from './comandos/catalogo.ts';
-import { runAchadoMuda, runAchadoNovo, runAchadoVer } from './comandos/achado.ts';
+import { runAchadoMuda, runAchadoNovo, runAchadoSuspeita, runAchadoVer } from './comandos/achado.ts';
 import { runAprovarLote, runAprovarVer } from './comandos/aprovar.ts';
 import { runAgendaFim, runAgendaGatilho, runAgendaVer } from './comandos/agenda.ts';
 import { runCanal } from './comandos/canal.ts';
@@ -22,7 +22,7 @@ import { runMapa } from './comandos/mapa.ts';
 import { runVarredura } from './comandos/varredura.ts';
 import { descreverExclusivo, esperarExclusivo, exclusivoAtual, ExclusivoOcupado, pegarExclusivo, soltarExclusivo } from './exclusivo.ts';
 import { runSituacao } from './comandos/situacao.ts';
-import { abrirRaiz, objetosDoReteste, runAmbiente, runRapidoAprovar, runRapidoLer, runRapidoPlano, runRapidoProvar, runRapidoPublico } from './comandos/rapido.ts';
+import { abrirRaiz, AREA_DE_FORA, objetosDoReteste, runAmbiente, runRapidoAprovar, runRapidoLer, runRapidoPlano, runRapidoProvar, runRapidoPublico } from './comandos/rapido.ts';
 import { parseBody, parseCampo, runReq, undoGitBashPath } from './comandos/req.ts';
 import { runToken } from './comandos/token.ts';
 import { runPistaAbrir, runPistaEsperar, runPistaFechar, runPistaLista } from './comandos/pista.ts';
@@ -32,6 +32,7 @@ import { UsageError } from './comandos/uso.ts';
 import { abrirContexto, type Contexto } from './contexto.ts';
 import { codigoNaBase, isMergedInto } from './git.ts';
 import { carregarPerfil, temPerfil } from './perfil-projeto.ts';
+import { SEM_LOGIN } from './perfil.ts';
 import { NotLocalError, RefusedError } from './guard.ts';
 import { PendenciaError } from './pendencias.ts';
 import { ConfigError } from './projeto.ts';
@@ -137,6 +138,11 @@ Comandos:
              evidência por conta. A provocação (a escrita da dona pelo req, o envio de broadcast, ou a
              entrada na sala) acontece no meio da janela; o controle é a dona recebendo o próprio evento
   achado novo --area <área> --alvo <objeto> --atacante <conta|sem-login> --perigo <critico|alto|medio|baixo> --nota <texto>
+  achado suspeita --alvo <objeto> --perigo <critico|alto|medio|baixo> --nota <o que o código mostra>
+                  [--motivo <por que não comprovou>] [--area <área>] [--atacante <conta|sem-login>]
+             a suspeita forte: a vulnerabilidade que o código mostra e que não pôde ser comprovada (sem
+             --motivo: o Claude bloqueou a comprovação). Vale sem o perfil (área de-fora, sem login); a
+             comprovação que vier depois a sobe de nível
   achado muda F-NNN --nota <texto> [--estado aberto|aceito] [--motivo <texto>] [--perigo ...] [--alvo ...] [--atacante ...]
   achado ver [F-NNN]
              o registro dos achados, com trava entre processos
@@ -420,8 +426,29 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
         estado: { type: 'string' },
         motivo: { type: 'string' },
       });
-      const ctx = contexto(values);
       const [sub, id] = positionals;
+      if (sub === 'suspeita') {
+        // A suspeita forte vale nos dois modos: sem o supabase/config.toml (só o rápido), grava na pasta .ronda.
+        const comSupabase = existsSync(join(values.projeto ?? '.', 'supabase', 'config.toml'));
+        const ctxS = comSupabase ? contexto(values) : undefined;
+        const raiz = ctxS ? undefined : abrirRaiz(values.projeto);
+        const files = ctxS ? stateFiles(ctxS) : { findings: join(raiz!.dadosDir, 'achados.json'), inspections: join(raiz!.dadosDir, 'inspecoes'), locks: join(raiz!.dadosDir, 'travas') };
+        const contas = ctxS && temPerfil(ctxS.projeto) ? Object.keys(ctxS.cenario().contas) : undefined;
+        return runAchadoSuspeita(
+          {
+            area: values.area ?? AREA_DE_FORA,
+            target: exige(values.alvo, 'alvo'),
+            attacker: values.atacante ?? SEM_LOGIN,
+            danger: exige(values.perigo, 'perigo'),
+            note: exige(values.nota, 'nota'),
+            ...(values.motivo ? { motivo: values.motivo } : {}),
+          },
+          files,
+          contas,
+          escrever,
+        );
+      }
+      const ctx = contexto(values);
       if (sub === 'ver') return runAchadoVer(id, stateFiles(ctx), escrever);
       const contas = Object.keys(ctx.cenario().contas);
       if (sub === 'novo') {
@@ -455,7 +482,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
           escrever,
         );
       }
-      throw new UsageError('use: achado novo | achado muda F-NNN | achado ver [F-NNN].');
+      throw new UsageError('use: achado novo | achado suspeita | achado muda F-NNN | achado ver [F-NNN].');
     }
     case 'fechar': {
       const { values } = opcoes(resto, { area: { type: 'string' }, dia: { type: 'string' }, reteste: { type: 'boolean' } });

@@ -209,7 +209,8 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
     classe = { id: comClasse.class, ...(ficha ? { titulo: ficha.titulo, arquivo: ficha.arquivo } : {}), ...(camada ? { camada } : {}) };
   }
   if (!classe && f.nivel === 'provado de fora') {
-    const id = /Classe ([a-z0-9-]+):/.exec(f.history[0]?.note ?? '')?.[1];
+    // A primeira nota que diz a classe (a suspeita forte comprovada depois a diz na nota da comprovação).
+    const id = f.history.map((e) => /\bClasse ([a-z0-9-]+):/.exec(e.note)?.[1]).find(Boolean);
     const ficha = id ? catalogo.get(id) : undefined;
     if (id) classe = { id, ...(ficha ? { titulo: ficha.titulo, arquivo: ficha.arquivo, camada: ficha.camada } : {}) };
   }
@@ -252,7 +253,7 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
         const id = `${m[1]}/${m[2]}`;
         if (evs.some((x) => x.id === id)) continue;
         const arquivo = join(dados, 'rapido', 'evidencias', m[1]!, `${m[2]}.json`);
-        evs.push({ id, papel: e === f.history[0] ? 'leitura sem login' : 'reteste de fora', ...(existsSync(arquivo) ? { caminho: rel(dados, arquivo) } : {}) });
+        evs.push({ id, papel: evs.length === 0 ? 'leitura sem login' : 'reteste de fora', ...(existsSync(arquivo) ? { caminho: rel(dados, arquivo) } : {}) });
       }
     }
   }

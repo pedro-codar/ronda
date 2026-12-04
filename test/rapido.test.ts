@@ -3,9 +3,10 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { loadFindingStates } from '../src/achados.ts';
+import { applyRoundRetest, loadFindingStates } from '../src/achados.ts';
 import { agrupar, textoDoBrief } from '../src/brief.ts';
-import { aplicarRodada, runRapidoAprovar, runRapidoLer, runRapidoPlano, runRapidoProvar, runRapidoPublico, objetosDoReteste } from '../src/comandos/rapido.ts';
+import { runAchadoSuspeita } from '../src/comandos/achado.ts';
+import { aplicarRodada, linhasDaAutorizacao, runRapidoAprovar, runRapidoLer, runRapidoPlano, runRapidoProvar, runRapidoPublico, objetosDoReteste } from '../src/comandos/rapido.ts';
 import { assertLocalUrl, assertPedidoDeFora, checarChavePublica, NotLocalError, projetoDeFora, RefusedError } from '../src/guard.ts';
 import { lerSituacao } from '../src/painel/dados.ts';
 import { paginaDaSituacao, resposta } from '../src/painel/pagina.ts';
@@ -443,4 +444,113 @@ test('o brief de um achado provado de fora diz isso: sem cenário, a pessoa publ
   assert.match(texto, /Quem publica é a pessoa/);
   assert.match(texto, /\$CHAVE_PUBLICA/);
   assert.doesNotMatch(texto, /fechar --reteste|\$TOKEN_/);
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// A autorização uma vez só, e a suspeita forte quando a comprovação não pode ser feita
+
+test('a autorização: pedida junto com o projeto achado, gravada uma vez, e as rodadas seguintes não perguntam de novo', async () => {
+  const raiz = projetoTemporario();
+  const out: string[] = [];
+  const escrever = (t: string) => out.push(t);
+  const env = { RONDA_SEM_DOCKER: '1' };
+  runRapidoLer(raiz, { ronda: 'x' }, escrever);
+  const pedido = out.join('\n');
+  assert.match(pedido, /AUTORIZAÇÃO \(pergunte uma vez, agora, junto com a confirmação de que abcdefghijklmnop\.supabase\.co é o projeto/);
+  assert.match(pedido, /até 60 por rodada/);
+  assert.match(pedido, /Nenhum dado real/);
+  assert.match(pedido, /não escreve, não cadastra, não faz login/);
+
+  // O sim vem antes do plano: não precisa dele.
+  out.length = 0;
+  runRapidoAprovar(raiz, { por: 'a pessoa, na conversa', agora: new Date('2026-12-04T10:00:00Z') }, escrever);
+  const a = JSON.parse(readFileSync(pastasDoRapido(join(raiz, '.ronda')).aprovacao, 'utf8')) as Aprovacao;
+  assert.equal(a.host, 'abcdefghijklmnop.supabase.co');
+  assert.equal(a.teto, 60);
+  assert.match(out.join('\n'), /não pergunte de novo/);
+
+  // A rodada seguinte: o ler e o plano dizem que já está autorizado; o provar anda sem novo sim, duas vezes.
+  out.length = 0;
+  runRapidoLer(raiz, { ronda: 'x' }, escrever);
+  runRapidoPlano(raiz, { ronda: 'x' }, escrever);
+  assert.doesNotMatch(out.join('\n'), /AUTORIZAÇÃO/);
+  assert.ok(out.some((l) => /^Comprovação autorizada por a pessoa, na conversa em 2026-12-04/.test(l)));
+  assert.ok(out.some((l) => /^Comprovação já autorizada .* sem perguntar de novo/.test(l)));
+  for (const hora of ['11', '12']) {
+    const rede = redeFalsa();
+    await runRapidoProvar(raiz, { ronda: 'x', rede, env, agora: new Date(`2026-12-04T${hora}:00:00Z`) }, escrever);
+    assert.ok(rede.pedidos.length > 0 && rede.pedidos.length <= 30, 'poucas leituras: o teto do plano, não o da autorização');
+  }
+
+  // Outro endereço: a autorização não vale, e o pedido volta.
+  assert.match(linhasDaAutorizacao('outroprojeto.supabase.co', a).join('\n'), /^AUTORIZAÇÃO/);
+});
+
+test('a autorização sem o projeto achado é recusada: primeiro o ler', () => {
+  const raiz = projetoTemporario('');
+  runRapidoLer(raiz, { ronda: 'x' }, () => {});
+  assert.throws(() => runRapidoAprovar(raiz, { por: 'a pessoa' }, () => {}), /rode rapido ler/);
+});
+
+test('a suspeita forte: o Claude bloqueou a comprovação; vira achado com o motivo, a leitura de fora a comprova, e nada lido não a derruba', () => {
+  const raiz = projetoTemporario();
+  const dados = join(raiz, '.ronda', 'dados');
+  mkdirSync(dados, { recursive: true });
+  const files = { findings: join(dados, 'achados.json'), inspections: join(dados, 'inspecoes'), locks: join(dados, 'travas') };
+  const out: string[] = [];
+  runAchadoSuspeita({ area: 'de-fora', target: 'notas', attacker: 'sem-login', danger: 'critico', note: 'a tabela não tem RLS e o anon tem select' }, files, undefined, (t) => out.push(t));
+  let [f] = loadFindingStates(files.findings);
+  assert.equal(f!.nivel, 'suspeita forte');
+  assert.equal(f!.status, 'aberto');
+  assert.match(f!.history[0]!.note, /não foi possível comprovar \(o Claude bloqueou a comprovação\)/);
+  assert.match(out.join('\n'), /Não tente comprovar de outro jeito/);
+  assert.match(out.join('\n'), /Cyber Verification Program/);
+
+  // Outro motivo, dito pela sessão.
+  runAchadoSuspeita({ area: 'de-fora', target: 'resumo', attacker: 'sem-login', danger: 'alto', note: 'x', motivo: 'o modelo trocou no meio' }, files, undefined, () => {});
+  assert.match(loadFindingStates(files.findings)[1]!.history[0]!.note, /\(o modelo trocou no meio\)/);
+
+  const ev = (veredito: string) => ({ id: '001', tipo: 'tabela', objeto: 'notas', veredito, explicacao: 'leu 3 linhas.' }) as never;
+  const rodada = (veredito: string) => ({ data: '2026-12-04T10:00:00Z', evidencias: [ev(veredito)] }) as never;
+  const travas = join(dados, 'travas');
+  let res = aplicarRodada(files.findings, travas, rodada('nada-lido'), new Map([['notas', '2026-12-04/100000-001']]), [], new Set());
+  [f] = loadFindingStates(files.findings);
+  assert.equal(f!.nivel, 'suspeita forte', 'nada lido não derruba a suspeita (sem controle não se sabe)');
+  assert.deepEqual(res.fechados, []);
+  res = aplicarRodada(files.findings, travas, rodada('vazou'), new Map([['notas', '2026-12-04/100000-001']]), [], new Set());
+  [f] = loadFindingStates(files.findings);
+  assert.deepEqual(res.comprovados, ['F-001']);
+  assert.deepEqual(res.novos, [], 'o mesmo achado, não um novo');
+  assert.equal(f!.nivel, 'provado de fora');
+  assert.match(f!.history.at(-1)!.note, /^Provado de fora .* Evidência 2026-12-04\/100000-001\. Conserto: ligar o RLS/);
+});
+
+test('a suspeita forte no completo sobe para provado completo quando a rodada a comprova', () => {
+  const f = { id: 'F-001', target: 'notas', area: 'notas', attacker: 'empresa-b', status: 'aberto' as const, danger: 'alto' as const, nivel: 'suspeita forte' as const, history: [{ date: '2026-12-04', status: 'aberto' as const, note: 'Suspeita forte, sem comprovação: x' }] };
+  const r = applyRoundRetest([f], [{ target: 'notas', attacker: 'empresa-b', outcome: 'vazou', evidence: ['2026-12-04/002'] }] as never, '2026-12-04', 'inspeção da área notas');
+  assert.equal(r.findings[0]!.nivel, 'provado completo');
+});
+
+test('o brief e o painel da suspeita forte: sem prova, com o motivo, e o painel não chama de comprovado', () => {
+  const f = {
+    id: 'F-001',
+    target: 'notas',
+    area: 'de-fora',
+    attacker: 'sem-login',
+    status: 'aberto' as const,
+    danger: 'critico' as const,
+    nivel: 'suspeita forte' as const,
+    history: [{ date: '2026-12-04', status: 'aberto' as const, note: 'Suspeita forte, sem comprovação: não foi possível comprovar (o Claude bloqueou a comprovação). A tabela não tem RLS. Conserto: ligar o RLS.' }],
+  };
+  const [g] = agrupar([f], false);
+  const texto = textoDoBrief(g!, { raiz: '/p', cli: '/r/src/cli.ts', achados: [f], inspecoes: [], pendencias: [], paginas: new Map(), evidencia: () => undefined });
+  assert.match(texto, /F-001 \(suspeita forte, sem comprovação\)/);
+  assert.match(texto, /o Claude bloqueou a comprovação/);
+
+  const raiz = projetoTemporario();
+  mkdirSync(join(raiz, '.ronda', 'dados'), { recursive: true });
+  writeFileSync(join(raiz, '.ronda', 'dados', 'achados.json'), JSON.stringify({ findings: [f] }));
+  const s = lerSituacao({ raiz, rondaDir: join(raiz, '.ronda'), dadosDir: join(raiz, '.ronda', 'dados') }, new Map());
+  assert.match(resposta(s).detalhe, /1 delas é suspeita forte/);
+  assert.match(paginaDaSituacao(s), /suspeita forte/);
 });
