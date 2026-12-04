@@ -28,6 +28,7 @@
 import type { Evidence } from './evidencia.ts';
 import { isAttacker } from './achados.ts';
 import { KEBAB } from './catalogo.ts';
+import { objetosSemProva } from './cobertura.ts';
 import { CONTA_NOVA } from './contas-novas.ts';
 import { SEM_LOGIN } from './perfil.ts';
 
@@ -76,12 +77,20 @@ export interface RoundResult {
   state?: { before: string; after: string };
 }
 
+/** Objetos da área que ficaram sem requisição nenhuma, com o porquê (um motivo vale para um grupo). */
+export interface Untested {
+  targets: string[];
+  status: string;
+  why: string;
+}
+
 export interface Round {
   scope: string;
   report: string;
   results: RoundResult[];
   coverage: Array<{ class: string; status: string; why?: string }>;
   doubts: Array<{ title: string; howToCheck: string }>;
+  untested?: Untested[];
 }
 
 export interface RoundContext {
@@ -98,7 +107,17 @@ export interface RoundContext {
   evidence: (id: string) => Evidence | undefined;
   /** O texto do relatório pelo nome do arquivo, ou undefined se não existe. */
   report: (name: string) => string | undefined;
+  /**
+   * A cobertura por objeto (src/cobertura.ts): os objetos que o mapa da área diz que a API alcança e os que
+   * alguma evidência do projeto tocou. Sem isto (sem descoberta gravada), a rodada não confere objeto.
+   */
+  objetos?: { exigidos: readonly string[]; tocados: ReadonlySet<string> };
 }
+
+/** Quantos nomes a mensagem do objeto sem prova mostra; o resto vira "e mais N". */
+const NOMES_NA_MENSAGEM = 40;
+/** Os status que explicam um objeto sem requisição (o "testada" não explica nada). */
+export const UNTESTED_STATUSES: readonly string[] = COVERAGE_STATUSES.filter((s) => s !== 'testada');
 
 const text = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
 
@@ -165,6 +184,7 @@ export function checkRound(source: string, ctx: RoundContext): { round?: Round; 
   if (!Array.isArray(raw.results)) p('falta a lista "results".');
   if (!Array.isArray(raw.coverage)) p('falta a lista "coverage".');
   if (raw.doubts !== undefined && !Array.isArray(raw.doubts)) p('"doubts" precisa ser uma lista.');
+  if (raw.untested !== undefined && !Array.isArray(raw.untested)) p('"untested" precisa ser uma lista.');
   if (problems.length) return { problems };
 
   const catalogo = new Set(ctx.classIds);
@@ -275,6 +295,27 @@ export function checkRound(source: string, ctx: RoundContext): { round?: Round; 
     if (!d || !text(d.title) || !text(d.howToCheck)) p(`doubts[${n}]: precisa de "title" e "howToCheck".`);
   });
 
+  const untested = (raw.untested ?? []) as Untested[];
+  untested.forEach((u, n) => {
+    const where = `untested[${n}]`;
+    if (!u || typeof u !== 'object') return p(`${where}: não é um objeto.`);
+    if (!Array.isArray(u.targets) || !u.targets.length || !u.targets.every(text)) p(`${where}: "targets" é a lista dos objetos (tabela, função, Edge, bucket).`);
+    if (!UNTESTED_STATUSES.includes(u.status)) p(`${where}: "status" precisa ser ${UNTESTED_STATUSES.join(', ')}.`);
+    if (!text(u.why)) p(`${where}: precisa do motivo em "why".`);
+  });
+  if (ctx.objetos) {
+    const citados = [...results.map((r) => r?.target), ...untested.flatMap((u) => (Array.isArray(u?.targets) ? u.targets : []))].filter(text);
+    const faltam = objetosSemProva(ctx.objetos.exigidos, ctx.objetos.tocados, citados);
+    if (faltam.length) {
+      const nomes = faltam.slice(0, NOMES_NA_MENSAGEM).join(', ') + (faltam.length > NOMES_NA_MENSAGEM ? ` (e mais ${faltam.length - NOMES_NA_MENSAGEM})` : '');
+      p(
+        `${faltam.length} objeto(s) que a API alcança nesta área não têm nenhuma requisição nem estão em "untested": ${nomes}. ` +
+          `Prove cada um pelo req (o mínimo do tipo, em INSPECIONAR.md 1.4) ou explique em "untested": ` +
+          `{"targets": ["..."], "status": "${UNTESTED_STATUSES.join('" | "')}", "why": "..."} (um motivo pode valer para um grupo).`,
+      );
+    }
+  }
+
   const report = ctx.report(raw.report as string);
   if (report === undefined) {
     p(`o relatório "${raw.report}" não existe em .ronda/dados/relatorios/.`);
@@ -297,5 +338,7 @@ export function checkRound(source: string, ctx: RoundContext): { round?: Round; 
       }
     }
   }
-  return problems.length ? { problems } : { round: { scope: raw.scope!, report: raw.report!, results, coverage, doubts }, problems };
+  return problems.length
+    ? { problems }
+    : { round: { scope: raw.scope!, report: raw.report!, results, coverage, doubts, ...(untested.length ? { untested } : {}) }, problems };
 }

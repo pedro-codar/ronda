@@ -106,7 +106,8 @@ ronda varredura --area <área>
 ```
 
 Pede, só por GET, cada tabela, view e função da área como a dona dos dados da A (o controle) e como cada
-atacante: sem login, cada conta da empresa B e as contas de papel externo da A. Saem candidatos, nunca
+atacante: sem login, cada conta da empresa B e as contas de papel externo da A (e, na área com `papeis` no
+perfil, as contas da equipe da A de papel que não usa a área). Saem candidatos, nunca
 veredito, e nada vale como evidência. Para cada candidato ela imprime os `req` que o provam: rode-os (o
 controle primeiro) e julgue pelas regras 1 a 5 do juiz. Inconclusivo na varredura é quase sempre o pedido
 errado: ajuste no `req` até o controle passar (regra 1). Não testado (a função escreve, ou falta valor para
@@ -137,6 +138,14 @@ que só existe sem filtro, ou numa tabela comum a todas as empresas, é do proje
 resposta, o `req` aponta à parte o **canário de outra pista** (a leitura sem filtro que vaza mostra a linha da A
 de todas): quem prova é o canário da sua pista; o de outra no controle (a dona lendo o próprio dado) é colisão
 entre pistas, e vai para o relatório.
+
+**Todo objeto da área, não uma amostra.** O `fechar` confere: cada tabela, view, função, Edge e bucket que o
+perfil declara na área e que a API alcança (o que o mapa não marca como `fora`) precisa de pelo menos uma
+requisição pelo `req` (de qualquer área, em qualquer dia) ou de uma linha em `"untested"` da rodada, com o
+status e o motivo. Área grande: vá por grupos (as tabelas da área com a leitura e a escrita cruzadas, depois
+as funções que recebem id, depois as Edges), e o que ficar de fora por decisão vai para `"untested"` com o
+porquê de verdade (a função quebrada para todos, o estado que o cenário não tem), nunca "sem tempo". Um
+motivo pode valer para um grupo.
 
 Escreveu, desfaça: o `req` guardou as linhas de antes; desfaça como quem tem direito e leia de novo para
 conferir que voltou. Linha que você criou, apague. O `undo` do resultado é a evidência do desfazer.
@@ -218,10 +227,14 @@ Em dúvida entre dois, o de cima, com o porquê no relatório.
     { "class": "<classe sem resultado>", "status": "não se aplica", "why": "<por quê>" },
     { "class": "fora-do-catalogo", "status": "testada", "why": "<o que procurei e o que apareceu>" }
   ],
-  "doubts": [ { "title": "<o quê>", "howToCheck": "<como conferir>" } ]
+  "doubts": [ { "title": "<o quê>", "howToCheck": "<como conferir>" } ],
+  "untested": [ { "targets": ["<objeto>", "<objeto>"], "status": "falta no cenário", "why": "<por quê>" } ]
 }
 ```
 
+- Todo objeto da área que a API alcança tem requisição pelo `req` ou está em `untested` (`status`: `não se
+  aplica`, `falta no motor`, `falta no cenário` ou `fora do recorte`, sempre com `why`). Na rodada
+  `projeto-inteiro`, vale para o que a API alcança e nenhuma área do perfil declara.
 - Toda classe do catálogo, as do Ronda e as do projeto (a lista do `ronda catalogo lista`), aparece em
   `results` ou em `coverage`. Monte a lista pelo comando, nunca de memória.
 - No relatório, cada vazou diz a classe e de qual catálogo ela veio: "(catálogo do Ronda)" ou "(catálogo do

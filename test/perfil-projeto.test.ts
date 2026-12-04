@@ -208,3 +208,13 @@ test('o perfil em texto, para aprovar, diz o que veio do padrão', () => {
   assert.match(texto, /Sem canário: feriados \(comum a todas as clínicas\)\./);
   assert.match(texto, /Regras da casa \(PERFIL.md\): 1 linha\(s\)\./);
 });
+
+test('a área pode dizer os papéis da equipe que a usam; papel externo, que não existe ou lista vazia são recusados', () => {
+  const com = (papeis: unknown) => ({ ...minimo(), areas: [{ nome: 'agenda', tabelas: ['consultas', 'feriados'], papeis }] });
+  const ok = conferirPerfilCru(com(['dono']));
+  assert.deepEqual(ok.problemas, []);
+  assert.deepEqual(ok.perfil?.areas[0]?.papeis, ['dono']);
+  assert.match(problemas(com(['paciente'])).join('\n'), /paciente não é papel do tipo "equipe"/);
+  assert.match(problemas(com(['gerente'])).join('\n'), /gerente não é papel do tipo "equipe"/);
+  assert.match(problemas(com([])).join('\n'), /ponha pelo menos um papel/);
+});

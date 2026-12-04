@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { describeTarget } from '../guard.ts';
 import { apiRequest } from '../http.ts';
 import { fatos, mapaDaArea, mapaDoProjeto, type ItemDoMapa } from '../mapa.ts';
-import { carregarPerfil, type Perfil } from '../perfil-projeto.ts';
+import { carregarPerfil, type Area, type Perfil } from '../perfil-projeto.ts';
 import { SEM_LOGIN, type Cenario } from '../perfil.ts';
 import { credentialsFor, parseSender } from '../sessoes.ts';
 import {
@@ -31,14 +31,20 @@ import type { Contexto } from '../contexto.ts';
 import { descobertaAtual } from './mapa.ts';
 import { UsageError } from './uso.ts';
 
-/** Quem ataca na leitura cruzada: sem login, toda conta da empresa B e as contas de papel externo da A. */
-export function atacantes(cenario: Cenario, perfil: Perfil): string[] {
+/**
+ * Quem ataca na leitura cruzada: sem login, toda conta da empresa B e as contas de papel externo da A. Na área
+ * que diz os papéis que a usam (`papeis` no perfil), também as contas da equipe da A de papel que não está ali.
+ */
+export function atacantes(cenario: Cenario, perfil: Perfil, area?: Pick<Area, 'papeis'>): string[] {
   const externos = new Set(perfil.papeis.filter((p) => p.tipo === 'externo').map((p) => p.nome));
+  const usam = area?.papeis;
+  const equipeDeFora = new Set(usam ? perfil.papeis.filter((p) => p.tipo === 'equipe' && !usam.includes(p.nome)).map((p) => p.nome) : []);
   const contas = Object.values(cenario.contas);
   return [
     SEM_LOGIN,
     ...contas.filter((c) => c.lado === 'B').map((c) => c.apelido),
     ...contas.filter((c) => c.lado === 'A' && c.papel && externos.has(c.papel)).map((c) => c.apelido),
+    ...contas.filter((c) => c.lado === 'A' && c.papel && equipeDeFora.has(c.papel) && c.apelido !== cenario.vitima).map((c) => c.apelido),
   ];
 }
 
@@ -246,7 +252,7 @@ export async function runVarredura(
     return 0;
   }
 
-  let quem = atacantes(cenario, perfil);
+  let quem = atacantes(cenario, perfil, opts.area !== undefined ? perfil.areas.find((a) => a.nome === opts.area) : undefined);
   if (opts.como?.length) {
     const fora = opts.como.filter((c) => c !== SEM_LOGIN && !cenario.contas[c]);
     if (fora.length) throw new UsageError(`--como ${fora.join(', ')}: não é conta do cenário nem ${SEM_LOGIN}.`);

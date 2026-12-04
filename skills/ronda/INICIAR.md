@@ -60,6 +60,10 @@ comando imprime um resumo e grava tudo em `.ronda/dados/descoberta.json`. **Leia
 com colunas, chaves, `CHECK`s, grants e policies; funções com o corpo; gatilhos (inclusive os de `auth.users`);
 buckets; as colunas de `auth.users` e `auth.identities`; extensões; Edges (variáveis, hosts, pacotes,
 `verify_jwt`); pastas do app que chamam o banco; o git (branch atual, branch padrão, remotos, tags).
+Projeto grande (o arquivo passa de 1 MB, ou mais de 100 tabelas): leia o resumo que o comando imprime e
+consulte o arquivo por partes com `node -e` (a lista de tabelas com as colunas obrigatórias, as funções que
+o app chama, os gatilhos de `auth.users`), em vez de abri-lo inteiro; e siga também a seção **Projeto
+grande**, no fim.
 
 ## 2. Propor empresa, papéis e áreas
 
@@ -67,8 +71,11 @@ buckets; as colunas de `auth.users` e `auth.identities`; extensões; Edges (vari
   diz de qual empresa é a linha nas outras tabelas. Confira a evidência (`referenciada_por`, `por_cadeia`,
   `sem_ligacao`) e o nome das tabelas; se a segunda candidata explica melhor o projeto, fique com ela e diga
   por quê. `empresa.nome` é como o projeto chama a empresa (no singular, na língua do projeto).
-- **Vínculo:** o primeiro de `vinculo.candidatos`: a tabela que liga o usuário à empresa, e a coluna do papel
-  (a de `colunas_restritas` que guarda o papel). Sem tabela de vínculo, `"vinculo": null`, e os papéis vêm de
+- **Vínculo:** o primeiro de `vinculo.candidatos`: a tabela que liga o usuário à empresa (de preferência com
+  `par_unico`: uma linha por usuário e empresa), e a coluna do papel (`coluna_papel`: a de `colunas_restritas`
+  que guarda o papel, ou uma de texto livre; aí os valores vêm das policies, das funções e do app que a
+  comparam). Confira lendo as funções que gravam nela: um gatilho que a espelha de outra tabela (a dos papéis,
+  a de perfis) diz como a conta de teste ganha o vínculo. Sem tabela de vínculo, `"vinculo": null`, e os papéis vêm de
   onde o projeto os guarda (um claim do JWT lido nas policies, uma coluna numa tabela de perfis).
 - **Papéis:** os valores que a coluna de papel aceita, **na ordem do mais poderoso ao menos**. `tipo`:
   `equipe` (trabalha na empresa) ou `externo` (usuário de fora: cliente da empresa, paciente, aluno). Leia as
@@ -77,11 +84,16 @@ buckets; as colunas de `auth.users` e `auth.identities`; extensões; Edges (vari
   Ronda, no `RAPIDO.md`), as áreas do perfil são **as do mapa**: o mesmo `nome`, a `descricao` e o que tem
   dentro (tabelas, funções, Edges, buckets, `app`). Não renomeie nem junte por conta própria: a pessoa aprovou
   aqueles nomes, e o painel junta o que o rápido e o completo acharam pela área. Só complete o que o perfil cobra e
-  o mapa não tem (uma view, uma tabela nova) e diga o que acrescentou. Sem mapa: 3 a 8 partes do sistema, com nome
+  o mapa não tem (uma view, uma tabela nova) e diga o que acrescentou. Sem mapa: 3 a 8 partes do sistema (projeto grande: uma por parte do app, quantas forem), com nome
   curto minúsculo com hífen (é o `--area` da inspeção). Junte cada
   tabela com as que dependem dela (`por_cadeia`, chaves estrangeiras), as funções que as leem ou escrevem (o
   corpo cita a tabela), as Edges que as chamam, os buckets e as pastas do app. **Toda tabela e view** dos
   schemas do perfil entra em uma área; o `perfil conferir` cobra isso.
+- **Quem usa cada área (`papeis`, opcional):** quando o app mostra a área só a alguns papéis da equipe (o menu,
+  a rota, a permissão que a tela confere), ponha a lista: `"papeis": ["<papel>", ...]`, só papéis do tipo
+  `equipe`. A conta da empresa A de um papel de equipe fora da lista passa a atacar a área na varredura, como
+  o papel externo: o vendedor que lê o financeiro pela API é candidato a furo. Sem prova no app, deixe sem a
+  lista (toda a equipe usa) e ponha a dúvida na caixa de pendências: nada de chute.
 - **Onde ficam os dados:** `dados.schemas` são os schemas da API sem o `graphql_public` (quase sempre
   `["public"]`); `dados.buckets`, os buckets do Storage.
 - **Serviços de fora:** de cada Edge com `hosts` ou pacotes de serviço (e-mail, mensagem, cobrança, IA, mapa),
@@ -280,7 +292,7 @@ pare e mostre à pessoa o que falta e por quê.
   "empresa": { "nome": "<como o projeto chama>", "tabela": "<tabela>", "chave": "id", "coluna": "<coluna nas outras tabelas>",
                "vinculo": { "tabela": "<tabela>", "usuario": "<coluna>", "empresa": "<coluna>", "papel": "<coluna>" } },
   "papeis": [ { "nome": "<valor no banco>", "tipo": "equipe", "descricao": "<o que faz>" } ],
-  "areas": [ { "nome": "<area>", "descricao": "<o que é>", "tabelas": [], "funcoes": [], "edges": [], "buckets": [], "app": [] } ],
+  "areas": [ { "nome": "<area>", "descricao": "<o que é>", "tabelas": [], "funcoes": [], "edges": [], "buckets": [], "app": [], "papeis": ["<papel de equipe>"] } ],
   "sem_canario": [ { "tabela": "<tabela>", "motivo": "<por quê>" } ],
   "no_ar": { "fonte": "branch", "ref": "<branch>" },
   "laboratorio": { "usar": true, "deslocamento": 1000 },
@@ -311,3 +323,24 @@ Rode `ronda perfil ver` e mostre à pessoa, numa mensagem só:
 
 Pergunte se aprova. Se ela pedir mudança, mude, confira de novo e mostre de novo. O cenário fica de pé no
 banco local para a inspeção; quem quiser tirá-lo roda `ronda cenario apagar`.
+
+## Projeto grande
+
+Num projeto com centenas de tabelas, funções e Edges, o roteiro acima vale com três ajustes. A régua do que é
+"grande": mais de 100 tabelas, ou a descoberta passando de 1 MB.
+
+- **As áreas saem do app, por script.** O `descobrir` agrupa o app por módulo (`src/modules/<módulo>`): cada
+  área junta os módulos de uma parte do sistema. Escreva um script (fora do projeto, no seu rascunho) que lê a
+  descoberta e põe cada tabela na área cujos módulos e Edges mais a citam; a tabela que ninguém cita vai com a
+  mãe pela chave estrangeira, ou pelo nome. As funções que a API chama entram na área de quem as chama, ou das
+  tabelas que o corpo cita. O script gera o `areas` do perfil; confira a lista por amostra, não linha a linha.
+- **O canário é por amostra.** A linha marcada vai na tabela da empresa, na do vínculo e nas 1 a 3 tabelas
+  principais de cada área (as que a tela da área lista e edita). As outras tabelas vão para `sem_canario` com
+  o motivo de verdade: `view` (o canário fica nas tabelas de onde ela lê), `comum a todas as empresas`, `da
+  plataforma` (nenhuma conta de empresa lê pela API, por desenho) ou `amostra` (projeto grande: a inspeção cria
+  a linha marcada da tabela quando a prova pedir). Nunca tire a tabela da área por isso.
+- **O apagar é genérico.** Com dezenas de gatilhos que criam linhas sozinhos na empresa nova, não dá para
+  listar a ordem das filhas à mão: o `apagar.sql` percorre em passadas toda tabela com a coluna da empresa,
+  apagando as linhas das empresas de teste, e a que uma chave ou uma trava segura fica para a passada
+  seguinte; no fim, as contas e as empresas. Se sobrar tabela presa depois das passadas, o apagar falha
+  dizendo quais.

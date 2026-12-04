@@ -132,3 +132,10 @@ test('o exclusivo: o mesmo "para" renova, outro é recusado, soltar libera, o ve
   assert.equal(exclusivoAtual(dados), undefined, 'venceu');
   assert.doesNotThrow(() => pegarExclusivo(dados, travas, 'nova'));
 });
+
+test('a área que diz os papéis que a usam: a equipe da A de outro papel também ataca, a vítima nunca', () => {
+  assert.deepEqual(atacantes(cenario, perfil, { papeis: ['dono'] }), ['sem-login', 'dono-b', 'paciente-a', 'recepcao-a']);
+  assert.deepEqual(atacantes(cenario, perfil, { papeis: ['dono', 'recepcao'] }), ['sem-login', 'dono-b', 'paciente-a']);
+  assert.deepEqual(atacantes(cenario, perfil, { papeis: ['recepcao'] }), ['sem-login', 'dono-b', 'paciente-a']);
+  assert.deepEqual(atacantes(cenario, perfil, {}), ['sem-login', 'dono-b', 'paciente-a']);
+});

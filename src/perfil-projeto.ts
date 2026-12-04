@@ -87,6 +87,12 @@ export interface Area {
   buckets: string[];
   /** Pastas ou arquivos do app que mexem nesta área. */
   app: string[];
+  /**
+   * Os papéis da equipe que usam esta área (o menu, a rota, a permissão do app dizem). Sem a lista, toda a
+   * equipe usa. Com ela, a conta da empresa A de um papel de equipe que não está aqui ataca a área na
+   * varredura, como a de papel externo: quem não tem a tela e lê o dado pela API é candidato a furo.
+   */
+  papeis?: string[];
 }
 
 export interface Perfil {
@@ -243,6 +249,14 @@ export function conferirPerfilCru(raw: unknown): { perfil?: Perfil; problemas: s
         buckets: listaDeNomes(a.buckets, `areas[${n}].buckets`, /^[A-Za-z0-9_.-]+$/, 'ids de bucket'),
         app: listaDeNomes(a.app, `areas[${n}].app`, /^[^\0]+$/, 'caminhos do app'),
       };
+      if (a.papeis !== undefined) {
+        const equipe = papeis.filter((x) => x.tipo === 'equipe').map((x) => x.nome);
+        const lista = listaDeNomes(a.papeis, `areas[${n}].papeis`, /^[^\0]+$/, 'nomes de papel');
+        const fora = lista.filter((x) => !equipe.includes(x));
+        if (!lista.length) p(`areas[${n}].papeis (${area.nome}): sem a lista, toda a equipe usa a área; com ela, ponha pelo menos um papel.`);
+        else if (fora.length) p(`areas[${n}].papeis (${area.nome}): ${fora.join(', ')} não é papel do tipo "equipe" em "papeis".`);
+        else area.papeis = lista;
+      }
       if (!area.tabelas.length && !area.funcoes.length && !area.edges.length && !area.buckets.length) {
         p(`areas[${n}] (${area.nome}) não tem nada: ponha as tabelas, funções, Edges ou buckets dela.`);
       }

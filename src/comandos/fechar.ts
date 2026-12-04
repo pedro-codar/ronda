@@ -20,7 +20,7 @@ import {
 } from '../achados.ts';
 import { checkArea, localDate, readEvidence } from '../evidencia.ts';
 import { withLock } from '../lock.ts';
-import { checkRound, ROUND_FILE, VERDICTS, type Round } from '../rodada.ts';
+import { checkRound, ROUND_FILE, VERDICTS, type Round, type RoundContext } from '../rodada.ts';
 import { RETEST_FILE } from './reteste.ts';
 import { UsageError } from './uso.ts';
 
@@ -39,6 +39,11 @@ export interface CloseInput {
   merged?: (commit: string) => boolean;
   /** A rodada foi contra o laboratório do ar, neste commit (fechar --lab): o reteste vai para o "no ar". */
   live?: { commit: string };
+  /**
+   * A cobertura por objeto (src/cobertura.ts): os objetos que a API alcança na área e os que alguma evidência
+   * tocou. Só se pede quando a rodada já passou na forma, porque montar o mapa de um projeto grande demora.
+   */
+  objetos?: () => { exigidos: readonly string[]; tocados: ReadonlySet<string> } | undefined;
   /** O rascunho do `reteste` (_reteste.json) em vez do _rodada.json da inspeção. */
   retest?: boolean;
   /**
@@ -93,7 +98,8 @@ export function closeRound(input: CloseInput): CloseResult {
   }
   // O que a inspeção do dia ensinou ao catálogo é cobrado no relatório da inspeção, não no do reteste.
   const learned = input.retest ? [] : (input.projectCatalog?.learned(input.day, input.area) ?? []);
-  const checked = checkRound(readFileSync(file, 'utf8'), {
+  const source = readFileSync(file, 'utf8');
+  const ctx: RoundContext = {
     classIds: input.classIds,
     ...(input.projectCatalog ? { projectClasses: input.projectCatalog.classes, learned } : {}),
     contas: input.contas,
@@ -105,7 +111,11 @@ export function closeRound(input: CloseInput): CloseResult {
       const path = join(input.reportsDir, name);
       return existsSync(path) ? readFileSync(path, 'utf8') : undefined;
     },
-  });
+  };
+  let checked = checkRound(source, ctx);
+  // A forma passou: agora a cobertura por objeto (só na inspeção: o reteste, aqui ou contra o ar, só refaz os achados).
+  const objetos = checked.round && !input.live && !input.retest ? input.objetos?.() : undefined;
+  if (objetos) checked = checkRound(source, { ...ctx, objetos });
   if (!checked.round) return { ok: false, problems: checked.problems };
   const round = checked.round;
   const findings = loadFindingStates(input.files.findings);

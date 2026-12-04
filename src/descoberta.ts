@@ -128,6 +128,10 @@ export interface Vinculo {
   colunas_restritas: ColunaRestrita[];
   /** A chave do vínculo é o usuário sozinho: cada usuário fica em uma empresa só. */
   uma_empresa_por_usuario: boolean;
+  /** A coluna que guarda o papel: a restrita com nome de papel, ou uma de texto livre chamada papel, role, cargo... */
+  coluna_papel?: string;
+  /** O par (usuário, empresa) é único: cada usuário tem uma linha por empresa, a forma de um vínculo de verdade. */
+  par_unico: boolean;
 }
 
 export interface UsoDoJwt {
@@ -632,26 +636,52 @@ export function candidatosAVinculo(tabelas: Tabela[], empresa: Candidata | undef
   for (const t of tabelas) {
     if (t.tipo === 'view' || t === alvo) continue;
     const paraEmpresa = t.chaves_estrangeiras.find((fk) => fk.referencia === chaveEmpresa && fk.colunas.length === 1);
-    const paraUsuario =
-      t.chaves_estrangeiras.find((fk) => fk.referencia === AUTH_USERS && fk.colunas.length === 1) ??
-      t.chaves_estrangeiras.find((fk) => perfis.has(fk.referencia) && fk.referencia !== chaveDe(t.schema, t.nome) && fk.colunas.length === 1);
-    if (!paraEmpresa || !paraUsuario) continue;
+    if (!paraEmpresa) continue;
+    const empresa = paraEmpresa.colunas[0]!;
+    const paraUsuarios = t.chaves_estrangeiras.filter(
+      (fk) => fk.colunas.length === 1 && (fk.referencia === AUTH_USERS || (perfis.has(fk.referencia) && fk.referencia !== chaveDe(t.schema, t.nome))),
+    );
+    if (!paraUsuarios.length) continue;
+    // Uma tabela pode apontar para o usuário por várias colunas (quem é o membro, quem criou, quem mudou). O
+    // usuário do vínculo é a que forma o par único com a empresa; senão, a que não é de autoria; e, entre
+    // iguais, a que vai direto para auth.users.
+    const parUnico = (col: string) =>
+      [t.chave_primaria, ...t.unicos].some((u) => u.length === 2 && u.includes(col) && u.includes(empresa));
+    const pesoDoUsuario = (fk: (typeof paraUsuarios)[number]) => {
+      const col = fk.colunas[0]!;
+      return (parUnico(col) ? 4 : 0) + (AUTORIA.test(col) ? -2 : 0) + (fk.referencia === AUTH_USERS ? 1 : 0);
+    };
+    const paraUsuario = [...paraUsuarios].sort((a, b) => pesoDoUsuario(b) - pesoDoUsuario(a))[0]!;
     const usuario = paraUsuario.colunas[0]!;
     const umaSo =
       (t.chave_primaria.length === 1 && t.chave_primaria[0] === usuario) || t.unicos.some((u) => u.length === 1 && u[0] === usuario);
+    const restritas = colunasRestritas(t);
+    const colunaPapel =
+      restritas.find((c) => NOME_DE_PAPEL.test(c.coluna))?.coluna ??
+      t.colunas.find((c) => PAPEL_LIVRE.test(c.nome) && /^(text|character varying|varchar|citext)$/i.test(c.tipo))?.nome;
     out.push({
       tabela: t.nome,
       usuario,
       usuario_ref: paraUsuario.referencia,
-      empresa: paraEmpresa.colunas[0]!,
-      colunas_restritas: colunasRestritas(t),
+      empresa,
+      colunas_restritas: restritas,
       uma_empresa_por_usuario: umaSo,
+      ...(colunaPapel ? { coluna_papel: colunaPapel } : {}),
+      par_unico: parUnico(usuario),
     });
   }
-  // Primeiro o que tem coluna de papel; depois o que liga muitos usuários a muitas empresas.
-  const nota = (v: Vinculo) => (v.colunas_restritas.some((c) => NOME_DE_PAPEL.test(c.coluna)) ? 2 : 0) + (v.colunas_restritas.length ? 1 : 0);
+  // Primeiro o que tem coluna de papel e o par (usuário, empresa) único, com o usuário que não é de autoria;
+  // depois o que tem colunas de valores fechados. Projeto grande tem dezenas de tabelas com quem criou e a
+  // empresa: sem isto, a de vínculo de verdade fica no meio delas.
+  const nota = (v: Vinculo) =>
+    (v.coluna_papel ? 2 : 0) + (v.par_unico ? 3 : 0) + (AUTORIA.test(v.usuario) ? -3 : 0) + (v.colunas_restritas.length ? 1 : 0);
   return out.sort((a, b) => nota(b) - nota(a) || a.tabela.localeCompare(b.tabela));
 }
+
+/** Coluna de autoria (quem criou, mudou, aprovou a linha): aponta para o usuário, mas não é o vínculo. */
+const AUTORIA = /^(created|updated|deleted|approved|reviewed|requested|assigned|invited|changed|modified)_by(_.*)?$|_by$|^(criado|atualizado|alterado|apagado|aprovado|convidado)_por|^autor|^author/i;
+/** Coluna de papel de texto livre (sem CHECK nem enum): o valor vem do app ou de uma tabela de papéis. */
+const PAPEL_LIVRE = /^(papel|role|cargo|funcao|função|perfil|nivel_de_acesso|access_level|user_role)$/i;
 
 /** Onde as policies e as funções leem o JWT (user_metadata, app_metadata ou um claim direto). */
 export function usosDoJwt(policies: Policy[], funcoes: Funcao[]): UsoDoJwt[] {
@@ -765,7 +795,9 @@ export function arquivosDeCodigo(raiz: string, dir: string = raiz, fora: Set<str
       continue;
     }
     if (st.isDirectory()) {
-      if (!fora.has(nome) && !(nome.startsWith('.') && nome !== '.github')) arquivosDeCodigo(raiz, full, fora, acc, profundidade + 1);
+      // Uma pasta com o próprio .git é outro repositório ou outro worktree (uma cópia de trabalho de outra
+      // branch dentro do projeto): o código dela não é o do projeto.
+      if (!fora.has(nome) && !(nome.startsWith('.') && nome !== '.github') && !existsSync(join(full, '.git'))) arquivosDeCodigo(raiz, full, fora, acc, profundidade + 1);
     } else if (EXT_CODIGO.has(extname(nome).toLowerCase()) && st.size <= ARQUIVO_MAX && !/\.d\.ts$|\.min\.js$/.test(nome)) {
       acc.push(full);
     }
@@ -859,11 +891,18 @@ export function lerEdges(raiz: string, verifyJwt: Record<string, boolean>): Edge
   return out;
 }
 
-/** A pasta de agrupamento de um arquivo do app: os dois primeiros níveis (ex.: src/pages). */
+/** As pastas que só juntam as partes do app (um módulo por subpasta): o agrupamento desce um nível nelas. */
+const PASTAS_DE_MODULOS = new Set(['modules', 'modulos', 'features', 'domains', 'dominios', 'areas', 'slices']);
+
+/**
+ * A pasta de agrupamento de um arquivo do app: os dois primeiros níveis (ex.: src/pages), ou três quando o
+ * segundo é a pasta dos módulos (src/modules/vendas): é por módulo que as áreas do perfil se montam.
+ */
 export function pastaDeAgrupamento(rel: string): string {
   const partes = rel.split('/');
   if (partes.length <= 1) return '.';
   if (partes.length === 2) return partes[0]!;
+  if (partes.length >= 4 && PASTAS_DE_MODULOS.has(partes[1]!.toLowerCase())) return `${partes[0]}/${partes[1]}/${partes[2]}`;
   return `${partes[0]}/${partes[1]}`;
 }
 
@@ -1031,12 +1070,19 @@ export function resumoDaDescoberta(d: Descoberta, arquivo: string): string[] {
   }
   const [v] = d.vinculo.candidatos;
   if (v) {
-    const papel = v.colunas_restritas[0];
+    const papel = v.colunas_restritas.find((c) => c.coluna === v.coluna_papel) ?? v.colunas_restritas[0];
     out.push(
       `Vínculo candidato: ${v.tabela} (${v.usuario} → ${v.usuario_ref}, ${v.empresa} → empresa)` +
-        (papel ? `; ${papel.coluna} aceita: ${papel.valores.join(', ')} (${papel.fonte})` : '; sem coluna de valores fechados') +
+        (papel
+          ? `; ${papel.coluna} aceita: ${papel.valores.join(', ')} (${papel.fonte})`
+          : v.coluna_papel
+            ? `; o papel em ${v.coluna_papel}, texto livre (os valores vêm do app ou de outra tabela: leia as policies e funções que o comparam)`
+            : '; sem coluna de papel') +
+        (v.par_unico ? '; um vínculo por usuário e empresa' : '') +
         (v.uma_empresa_por_usuario ? '; uma empresa por usuário' : ''),
     );
+    const outros = d.vinculo.candidatos.slice(1, 4).map((x) => `${x.tabela} (${x.usuario})`);
+    if (outros.length) out.push(`  outros candidatos: ${outros.join(', ')}`);
   } else {
     out.push('Vínculo candidato: nenhuma tabela liga os usuários à empresa candidata por chave estrangeira.');
   }
