@@ -273,9 +273,9 @@ function vulnerabilidade(a: AchadoNoPainel): string {
       : '';
   const s = a.nivel === 'suspeita forte' && a.suspeita;
   const porque = s
-    ? `<div class="porque"><div class="rotulo">Por que ainda é suspeita</div><div>O código mostra: ${texto(s.mostra)}. ${
-        s.semComprovacao ? `A comprovação não pôde ser feita (${texto(s.semComprovacao)}).` : 'Ainda não foi comprovada com uma requisição.'
-      } Só passa a vulnerabilidade comprovada quando a leitura sem login ou o modo completo a confirmar.</div></div>`
+    ? `<div class="porque"><div class="rotulo">Por que ainda é suspeita</div><div>A leitura do código mostra a vulnerabilidade, mas ${
+        s.semComprovacao ? `a comprovação não pôde ser feita (${texto(s.semComprovacao)})` : 'ela ainda não foi comprovada com uma requisição'
+      }. Só passa a vulnerabilidade comprovada quando a leitura sem login ou o modo completo a confirmar.</div></div>`
     : '';
   return `<details class="vuln${s ? ' suspeita' : ''}">
           <summary>${selo(g)}<span class="titulo">${texto(a.titulo)}</span>${estado ? `<span class="estado">${esc(estado)}</span>` : ''}<span class="fid">${esc(a.id)}</span></summary>
@@ -290,6 +290,7 @@ function vulnerabilidade(a: AchadoNoPainel): string {
               <div class="tecnico-corpo">
                 <div><b>Objetos envolvidos:</b> ${a.objetos.map((o) => `<code>${texto(o)}</code>`).join(' ')}</div>
                 ${a.causa ? `<div><b>Causa:</b> ${texto(a.causa)}</div>` : ''}
+                ${s && s.mostra ? `<div><b>O que o código mostra:</b> ${texto(s.mostra)}.</div>` : ''}
                 <div><b>Comprovação:</b> ${texto(a.comprovacao)}</div>
                 ${classe ? `<div><b>Classe:</b> ${classe}</div>` : ''}
                 ${

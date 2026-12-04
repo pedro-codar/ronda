@@ -139,7 +139,7 @@ Quem explora: sem o campo, `sem-login` quando a pista é das que a leitura sem l
 "sem-login"` ou `"atacante": "outra-conta"` no julgamento.
 
 O `titulo`, a `descricao`, o `risco` e o `corrigir` vão para o painel na camada de quem não é técnico: linguagem
-formal e direta, um pouco descritiva, sempre "vulnerabilidade" (nunca "furo"), sem nome de tabela quando der para
+formal e direta, um pouco descritiva, sempre "vulnerabilidade" (nunca "furo", nem no `motivo`), sem nome de tabela quando der para
 dizer pela tela ("o cadastro de clientes", não "public.clientes"). O técnico (`motivo`, `causa`, os objetos) vai
 nos "Detalhes técnicos".
 

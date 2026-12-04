@@ -294,7 +294,8 @@ test('o primeiro /ronda: propor, gravar, aprovar; depois área por área, sempre
   assert.match(html, /<div class="rotulo">Como corrigir<\/div><div>Ligar as regras de acesso por linha/);
   // A suspeita forte aparece como suspeita: borda tracejada e o porquê, com o motivo do julgamento mais novo.
   assert.match(html, /<details class="vuln suspeita">\s*<summary><span class="selo s-critico">Crítica<\/span><span class="titulo">Qualquer pessoa consegue ler o cadastro de clientes/);
-  assert.match(html, /<div class="rotulo">Por que ainda é suspeita<\/div><div>O código mostra: [^<]+\. Ainda não foi comprovada com uma requisição\./);
+  assert.match(html, /<div class="rotulo">Por que ainda é suspeita<\/div><div>A leitura do código mostra a vulnerabilidade, mas ela ainda não foi comprovada com uma requisição\./);
+  assert.match(html, /<b>O que o código mostra:<\/b> [^<]+\./);
   assert.match(html, /details\.vuln\.suspeita \{ border: 1px dashed/);
   assert.match(html, /<b>Causa:<\/b> RLS desligado em public.clientes/);
   assert.match(html, /<b>Comprovação:<\/b> Suspeita forte: a leitura do código em 04\/12\/2026 mostra a vulnerabilidade, mas ela ainda não foi comprovada/);
