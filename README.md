@@ -42,8 +42,9 @@ está seguro?"). O Claude:
 2. lê o repositório (`rapido ler`): acha a URL do projeto e a chave **pública** no `.env` do front ou no
    `createClient`, lê as migrations, as policies, as funções, os buckets e as Edges, e mostra as **suspeitas**,
    cada uma com a classe do catálogo, o motivo, onde está e como provar;
-3. mostra o plano (`rapido plano`): "vou fazer N leituras sem login em <seu projeto>". Só segue com o seu sim, que
-   fica gravado com a data e o host;
+3. pergunta, uma vez só e junto com "este é o seu projeto?", se pode comprovar as suspeitas nele, dizendo em
+   palavras simples o que vai ler, quantas leituras, o que guarda e o que não faz. A sua autorização fica gravada
+   com a data e o host (`rapido aprovar`), e as rodadas seguintes só mostram o plano curto (`rapido plano`);
 4. faz as leituras (`rapido provar`): só GET em tabelas, views e funções de leitura e a listagem dos buckets, um
    pedido de cada vez, até 30 por rodada. O que leu sem login o que não devia vira achado **provado de fora**, com
    o conserto proposto. Se algo é público de propósito (a vitrine do site), você diz uma vez e ele não cobra mais;
@@ -51,8 +52,9 @@ está seguro?"). O Claude:
    diz "X suspeitas, Y provadas de fora; o completo prova o resto", nunca "tudo certo". Se a máquina tem Docker e o
    Supabase CLI, ele oferece configurar o completo na hora.
 
-Cada achado diz até onde foi provado: **suspeita** (o código aponta), **provado de fora** (lido sem login no seu
-projeto) ou **provado completo** (controle e ataque no Supabase local). Depois de consertar e publicar, `rapido
+Cada achado diz até onde foi provado: **suspeita** (o código aponta), **suspeita forte** (o código mostra, e a
+comprovação não pôde ser feita porque o Claude a bloqueou), **provado de fora** (lido sem login no seu projeto) ou
+**provado completo** (controle e comprovação no Supabase local). Depois de consertar e publicar, `rapido
 reteste` refaz a mesma leitura e fecha o que agora é recusado.
 
 **Permissões do Claude Code.** A skill do Ronda libera só dois comandos: `node --version` e o próprio Ronda
@@ -60,6 +62,14 @@ reteste` refaz a mesma leitura e fecha o que agora é recusado.
 só a chave pública), e só depois do seu sim. A liberação da skill vale no turno em que você a chama; quando você
 responde (o sim do plano), o Claude Code pode pedir para aprovar o comando do Ronda: aprove esse, e só esse. Se o
 Claude Code pedir permissão para algo, o Claude diz o que é e por quê.
+
+**Leitura e comprovação.** A leitura do código funciona em qualquer projeto, sem pedir nada. A comprovação segue
+regras fixas (`skills/ronda/COMPROVACAO.md`): só o seu projeto, só com a sua autorização, poucas requisições, nenhum
+dado real guardado, nada no ar além da leitura sem login. Teste de invasão, exploit, varredura de terceiros, carga
+e adivinhar senha ficam fora do Ronda. Às vezes o detector automático do Claude recusa uma comprovação de
+segurança, mesmo no seu próprio sistema (não é infração): o Ronda não insiste, deixa a vulnerabilidade como
+suspeita forte e diz as saídas (o nível Defesa do Cyber Verification Program da Anthropic, ou o laboratório local
+com Docker).
 
 ## Começar o completo num projeto
 
@@ -195,7 +205,7 @@ do git do projeto.
 | `ambiente [--json]` | o que a máquina tem (Node, Docker, Supabase CLI, o Supabase local deste projeto) e qual modo roda. `RONDA_SEM_DOCKER=1` força o rápido |
 | `rapido ler [--url <endereço>] [--json]` | a leitura do repositório, sem banco e sem rede: o projeto hospedado declarado (a URL e de onde vem a chave pública, que não é gravada) e as suspeitas, cada uma com a classe, o motivo, onde está, como provar e se a leitura de fora prova. Grava `.ronda/dados/rapido/leitura.json` |
 | `rapido plano [--teto N]` | "vou fazer N leituras sem login em <host>": as suspeitas primeiro, até 30 por rodada (60 no máximo), sem o que o perfil diz que é público |
-| `rapido aprovar --por <quem> [--teto N]` | grava o sim da pessoa para aquele host, com a data (`.ronda/dados/rapido/aprovacao.json`) |
+| `rapido aprovar --por <quem> [--teto N]` | grava a autorização da comprovação para o host que o `rapido ler` achou, uma vez só, com a data e o teto (60, sem `--teto`), em `.ronda/dados/rapido/aprovacao.json`. Não precisa do plano; vale para as rodadas seguintes no mesmo host |
 | `rapido provar [--url]` | a leitura sem login, pela trava de fora: só GET em `/rest/v1/<tabela ou view>` e `/rest/v1/rpc/<função STABLE ou IMMUTABLE do repositório>`, e a listagem dos buckets do repositório; um pedido de cada vez. A evidência (`.ronda/dados/rapido/evidencias/`) guarda a contagem, as colunas e uma amostra mascarada; o que vazou vira achado `provado de fora` (área `de-fora`) |
 | `rapido reteste [F-NNN ...]` | a mesma leitura, só dos achados provados de fora: o que agora não lê nada fecha, o que voltou a ler reabre |
 | `rapido publico <objeto> --motivo --por` | o que é público de propósito vai para o perfil (`.ronda/publico.json`): sai do plano, e o achado dele fica aceito |
@@ -210,6 +220,7 @@ do git do projeto.
 | `req --area <área> --como <conta\|sem-login\|nova> <MÉTODO> <caminho>` | manda à API local e grava a evidência numerada do dia: pedido, resposta, curl, as linhas de antes de cada PATCH/PUT/DELETE, nenhum token. Aceita `--body`, `--body-arquivo`, `--arquivo` (sobe ao Storage; a evidência guarda nome, tamanho e tipo), `--header`, `--rotulo`, `--sessao-nova`, `--repetir N [--paralelo]` e as marcas do cenário (`{{empresa_a}}`). `{{email_novo}}` cadastra uma conta nova e `--como nova` manda como ela; o `cenario apagar` a tira. No `--repetir`, `{{n}}` (o número do envio) e `{{email_novo}}` mudam a cada envio, e a evidência guarda o que foi em cada um (a corrida de N cadastros contra um teto). `--campo nome=valor` e `--campo nome=@arquivo` mandam um formulário multipart (com o sha256 do arquivo); `--autorizacao <nome>` manda o token de parceiro que o cenário declara, com `--como sem-login`, e nunca o grava. Com o alvo no Auth, mostra o limite do `[auth.rate_limit]`. Alvo que fala com serviço de fora (a Edge, a função do banco, o gatilho): um envio passa com aviso; o lote só com a aprovação do dia, senão recusa e deixa a pendência na caixa |
 | `aprovar lote <alvo> --vezes N --por <quem> \| aprovar ver` | grava o sim da pessoa para o lote do `req` num alvo que fala com fora: só hoje, até N envios. Resolve a pendência do lote daquele alvo. O serviço que o perfil marca com `"teste"` passa sem aprovação |
 | `achado novo\|muda\|ver` | o registro dos achados F-NNN, com trava entre processos |
+| `achado suspeita --alvo --perigo --nota [--motivo] [--area] [--atacante]` | a suspeita forte: a vulnerabilidade que o código mostra e que não pôde ser comprovada (sem `--motivo`: o Claude bloqueou a comprovação). Vale sem o perfil (área `de-fora`, sem login); a comprovação que vier depois a sobe de nível |
 | `fechar --area <área> [--dia] [--reteste]` | confere a forma da rodada e do relatório, recusa vazou sem achado, grava o registro e faz o reteste; com `--reteste`, a rodada é o rascunho do `reteste`. O achado aberto só fecha quando o código testado está na base do conserto |
 | `reteste [F-NNN ...] [--sem-regressao]` | depois de um conserto feito fora (um card, outra sessão, uma PR): refaz o controle, o ataque e o desfazer de cada achado e as provas `protegido` de hoje, e escreve `.ronda/dados/evidencias/<área>/<dia>/_reteste.json` para o Claude julgar |
 | `conserto refazer [F-NNN ...]` | depois do conserto aplicado e commitado: refaz o controle, o ataque e o desfazer de cada achado e toda prova `protegido` que existia, e escreve o rascunho da prova em `.ronda/dados/consertos/<dia>/_conserto.json` |

@@ -35,10 +35,15 @@ export const DANGER_LABELS: Record<Danger, string> = { critico: 'crítico', alto
 
 /**
  * Até onde o achado foi provado. A suspeita (o que a leitura do código aponta, sem prova) não é achado: fica na
- * leitura do modo rápido. "provado de fora": a leitura sem login do projeto hospedado leu o que não devia.
- * "provado completo": controle e ataque no Supabase local, com as contas de teste. Sem o campo, completo.
+ * leitura do modo rápido. "suspeita forte": o código mostra a vulnerabilidade, mas a comprovação não pôde ser
+ * feita (o Claude a bloqueou, ou o modelo trocou); vira achado para não sumir, com o motivo na nota, e sobe de
+ * nível quando uma comprovação vier. "provado de fora": a leitura sem login do projeto hospedado leu o que não
+ * devia. "provado completo": controle e comprovação no Supabase local, com as contas de teste. Sem o campo, completo.
  */
-export const NIVEIS = ['provado de fora', 'provado completo'] as const;
+export const NIVEIS = ['suspeita forte', 'provado de fora', 'provado completo'] as const;
+
+/** O motivo padrão da suspeita forte: a comprovação foi recusada pelo próprio Claude. */
+export const MOTIVO_DO_BLOQUEIO = 'o Claude bloqueou a comprovação';
 export type Nivel = (typeof NIVEIS)[number];
 export const nivelDe = (f: Pick<FindingState, 'nivel'>): Nivel => f.nivel ?? 'provado completo';
 
@@ -190,6 +195,14 @@ export interface NewFinding {
   date?: string;
   /** Sem o campo: provado completo. */
   nivel?: Nivel;
+  /** Só na suspeita forte: por que a comprovação não foi feita (sem ele, o Claude bloqueou). */
+  motivo?: string;
+}
+
+function aberturaDaNota(input: Pick<NewFinding, 'nivel' | 'motivo'>): string {
+  if (input.nivel === 'provado de fora') return 'Provado de fora (leitura sem login do projeto hospedado).';
+  if (input.nivel === 'suspeita forte') return `Suspeita forte, sem comprovação: não foi possível comprovar (${input.motivo?.trim() || MOTIVO_DO_BLOQUEIO}).`;
+  return 'Registrado na inspeção.';
 }
 
 /** Registra um achado novo com o próximo número. O mesmo alvo com o mesmo atacante já registrado é recusado. */
@@ -216,7 +229,7 @@ export function addFinding(input: NewFinding, files: StateFiles, contas?: readon
         status: 'aberto',
         danger: input.danger as Danger,
         ...(input.nivel && input.nivel !== 'provado completo' ? { nivel: input.nivel } : {}),
-        history: [{ date: input.date ?? today(), status: 'aberto', note: `${input.nivel === 'provado de fora' ? 'Provado de fora (leitura sem login do projeto hospedado).' : 'Registrado na inspeção.'} ${input.note.trim()}` }],
+        history: [{ date: input.date ?? today(), status: 'aberto', note: `${aberturaDaNota(input)} ${input.note.trim()}` }],
       };
       checkedSave([...findings, finding], files.findings);
       return finding;
@@ -323,8 +336,8 @@ export function applyRoundRetest(
     if (!mine.length || f.status === 'aceito') return f;
     const leaked = mine.filter((o) => o.outcome === 'vazou');
     if (leaked.length) {
-      // O furo provado de fora que a rodada completa também provou sobe de nível.
-      if (f.nivel === 'provado de fora' && f.status !== 'fechado') {
+      // O provado de fora (ou a suspeita forte) que a rodada completa provou sobe de nível.
+      if ((f.nivel === 'provado de fora' || f.nivel === 'suspeita forte') && f.status !== 'fechado') {
         return { ...f, nivel: 'provado completo' as const, history: [...f.history, { date: day, status: f.status, note: `provado completo (${scope}; evidências ${ids(leaked)})` }] };
       }
       if (f.status !== 'fechado') return f;
