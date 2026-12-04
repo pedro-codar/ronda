@@ -149,7 +149,7 @@ export const today = (d = new Date()): string =>
 /** O atacante é sem-login, uma conta nova (o cadastro público) ou uma conta do cenário (quando a lista é dada). */
 export function isAttacker(s: unknown, contas?: readonly string[]): s is string {
   if (typeof s !== 'string' || !ATTACKER.test(s)) return false;
-  return s === SEM_LOGIN || s === CONTA_NOVA || !contas || contas.includes(s);
+  return s === SEM_LOGIN || s === CONTA_NOVA || s === OUTRA_CONTA || !contas || contas.includes(s);
 }
 
 export function parseFindingStates(source: string, file: string): FindingState[] {
@@ -256,7 +256,7 @@ export function addFinding(input: NewFinding, files: StateFiles, contas?: readon
   if (!DANGERS.includes(input.danger as Danger)) throw new FindingError(`o perigo precisa ser ${DANGERS.join(', ')}.`);
   if (!AREA.test(input.area)) throw new FindingError(`a área "${input.area}": use minúsculas, números e hífen.`);
   if (!isAttacker(input.attacker, contas)) {
-    throw new FindingError(`quem explora precisa ser ${[SEM_LOGIN, ...(contas ?? ['o apelido de uma conta do cenário']), CONTA_NOVA].join(', ')}.`);
+    throw new FindingError(`quem explora precisa ser ${[SEM_LOGIN, ...(contas ?? ['o apelido de uma conta do cenário']), CONTA_NOVA, OUTRA_CONTA].join(', ')}.`);
   }
   return withLock(
     STATE_LOCK,
@@ -303,7 +303,7 @@ export function changeFinding(change: FindingChange, files: StateFiles, contas?:
     throw new FindingError(`o estado à mão precisa ser ${MANUAL_STATUSES.join(', ')}: "corrigido" só a prova do conserto marca (conserto provar), e "fechado" só o reteste do fechar.`);
   }
   if (change.danger !== undefined && !DANGERS.includes(change.danger as Danger)) throw new FindingError(`o perigo precisa ser ${DANGERS.join(', ')}.`);
-  if (change.attacker !== undefined && !isAttacker(change.attacker, contas)) throw new FindingError('quem explora precisa ser sem-login ou o apelido de uma conta do cenário.');
+  if (change.attacker !== undefined && !isAttacker(change.attacker, contas)) throw new FindingError('quem explora precisa ser sem-login, outra-conta (qualquer conta logada de outra empresa) ou o apelido de uma conta do cenário.');
   if (change.status === 'aceito' && !change.reason?.trim()) throw new FindingError('achado aceito precisa do motivo (--motivo), nas palavras de quem decidiu.');
   return withLock(
     STATE_LOCK,

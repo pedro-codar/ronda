@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { applyRoundRetest, leaksWithoutFinding, loadFindingStates, OUTRA_CONTA, type FindingState } from '../src/achados.ts';
+import { addFinding, applyRoundRetest, changeFinding, leaksWithoutFinding, loadFindingStates, OUTRA_CONTA, type FindingState } from '../src/achados.ts';
 import {
   areaDoObjeto,
   conferirMapa,
@@ -342,4 +342,12 @@ test('a rodada completa prova a suspeita forte: a conta do cenário entra no lug
   assert.equal(f1!.status, 'aberto');
   assert.equal(f2!.status, 'fechado', 'a rodada completa recusou o que o código mostrava');
   assert.deepEqual(r.closed, ['F-002']);
+});
+
+test('achado muda aceita outra-conta como quem explora, também sem o cenário', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ronda-areas-muda-'));
+  const files = { findings: join(dir, 'achados.json'), inspections: join(dir, 'inspecoes'), locks: join(dir, 'travas') };
+  const f = addFinding({ area: 'clientes', target: 'clientes', attacker: 'sem-login', danger: 'alto', note: 'x', nivel: 'suspeita forte' }, files);
+  assert.equal(changeFinding({ id: f.id, note: 'a leitura sem login foi recusada; uma conta logada chega lá', attacker: OUTRA_CONTA }, files).attacker, OUTRA_CONTA);
+  assert.throws(() => changeFinding({ id: f.id, note: 'y', attacker: 'qualquer conta logada' }, files), /outra-conta/);
 });

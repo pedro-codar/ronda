@@ -134,6 +134,10 @@ julgamento em `.ronda/dados/areas/julgar-<área>.json`, uma lista:
 ]
 ```
 
+Quem explora: sem o campo, `sem-login` quando a pista é das que a leitura sem login alcança, e `outra-conta`
+(qualquer conta logada de outra empresa) nas outras. Se o código mostra outro caminho, ponha `"atacante":
+"sem-login"` ou `"atacante": "outra-conta"` no julgamento.
+
 O `titulo`, a `descricao`, o `risco` e o `corrigir` vão para o painel na camada de quem não é técnico: linguagem
 formal e direta, um pouco descritiva, sempre "vulnerabilidade" (nunca "furo"), sem nome de tabela quando der para
 dizer pela tela ("o cadastro de clientes", não "public.clientes"). O técnico (`motivo`, `causa`, os objetos) vai
@@ -166,7 +170,9 @@ Só os objetos da área entram. Com a autorização gravada, não pergunte de no
 ou se o plano passa do teto autorizado.
 
 Leia o resultado pelo [juiz](JUIZ.md) (a regra 13). Cada leitura sai como `VAZOU`, `nada lido`, `recusado`,
-`não existe` ou `inconclusivo`. O que vazou vira achado `provado de fora` (a
+`não existe` ou `inconclusivo`. A leitura sem login recusada não derruba a suspeita forte: se o código mostra que
+uma conta logada chega lá, julgue de novo a mesma pista com `"atacante": "outra-conta"` (não use `achado muda`).
+O que não existe no projeto hospedado (o repositório está à frente do que está no ar) diga à pessoa no fim. O que vazou vira achado `provado de fora` (a
 suspeita forte que vazou sobe de nível, com a evidência). Se algo vazou, pergunte **uma vez, numa mensagem
 só**, se algum é público de propósito (a vitrine do site, a lista de planos), com o padrão "não é público" para
 quem não responder. O que ela confirmar: `ronda rapido publico <objeto> --motivo "<as palavras dela>" --por
