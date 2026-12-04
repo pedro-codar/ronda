@@ -1,11 +1,17 @@
 ---
 name: ronda
-description: O Ronda inspeciona a segurança de um projeto Supabase no ambiente local, prova cada furo, propõe o conserto no código do projeto e prova de novo que fechou; com o laboratório do ar, prova também o que está publicado, sem tocar na produção. Use quando pedirem "/ronda", "/ronda iniciar", "/ronda lab", "configura o laboratório", "confere o que está no ar", "o furo ainda está no ar?", "reteste contra o ar", "inicia o Ronda neste projeto", "monta o perfil do Ronda", "/ronda inspecionar", "inspeciona a segurança", "inspeciona a área X", "inspeciona o projeto inteiro", "o Ronda acha furo nisto?", "/ronda consertar", "conserta os achados", "aplica o conserto", "gera o brief do conserto", "brief do F-NNN", "vou consertar em outra sessão", "/ronda fechar F-NNN", "consertaram o F-NNN", "a PR do conserto entrou", "Ronda: rode a rodada automática", "rodada automática", "liga a agenda do Ronda", "nível 4", "roda sozinho", "pendências do Ronda", "responde a pendência P-NNN", "versão do Ronda", "o que o Ronda faz".
+description: O Ronda inspeciona a segurança de um projeto Supabase. Sem preparação (o modo rápido), lê o código e, com o sim da pessoa, faz leituras sem login no próprio projeto hospedado; com Docker (o modo completo), prova cada furo no ambiente local, propõe o conserto no código do projeto e prova de novo que fechou; com o laboratório do ar, prova também o que está publicado, sem tocar na produção. Use quando pedirem "/ronda", "o meu projeto está seguro?", "/ronda rapido", "/ronda completo", "/ronda iniciar", "/ronda lab", "configura o laboratório", "confere o que está no ar", "o furo ainda está no ar?", "reteste contra o ar", "inicia o Ronda neste projeto", "monta o perfil do Ronda", "/ronda inspecionar", "inspeciona a segurança", "inspeciona a área X", "inspeciona o projeto inteiro", "o Ronda acha furo nisto?", "/ronda consertar", "conserta os achados", "aplica o conserto", "gera o brief do conserto", "brief do F-NNN", "vou consertar em outra sessão", "/ronda fechar F-NNN", "consertaram o F-NNN", "a PR do conserto entrou", "Ronda: rode a rodada automática", "rodada automática", "liga a agenda do Ronda", "nível 4", "roda sozinho", "pendências do Ronda", "responde a pendência P-NNN", "versão do Ronda", "o que o Ronda faz".
+allowed-tools:
+  - Bash(node --version)
+  - Bash(node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" *)
+  - PowerShell(node --version)
+  - PowerShell(node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" *)
 ---
 
 # Ronda
 
-O Ronda está na **etapa 5** (automação): monta sozinho o perfil e o cenário de teste de um projeto novo,
+O Ronda tem dois modos, escolhidos sozinhos: o **rápido** (só o Node: lê o código e, com o sim da pessoa, lê sem
+login o projeto hospedado) e o **completo**, que está na **etapa 5** (automação): monta sozinho o perfil e o cenário de teste de um projeto novo,
 inspeciona uma área ou o projeto inteiro provando cada furo com controle e ataque, conserta no código do
 projeto até onde o nível de automação do perfil deixa, provando de novo que fechou sem quebrar quem tem
 direito, sobe o laboratório do ar (um 2º Supabase local com o código do commit publicado) para dizer se cada
@@ -13,8 +19,23 @@ furo está no código, no ar ou nos dois, e no nível 4 faz tudo isso sozinho pe
 deixando na caixa de pendências o que só a pessoa decide. Não invente conserto aplicado nem prova sem
 evidência: diga à pessoa o que já existe e o que vem.
 
-**Projeto sem `.ronda/perfil.json`, ou pedido de "iniciar":** siga `${CLAUDE_PLUGIN_ROOT}/skills/ronda/INICIAR.md`
-do começo ao fim, sem pular passo. Nada de prova antes de o perfil e o cenário estarem conferidos.
+**Primeiro uso** (`/ronda` num projeto sem `.ronda/perfil.json`, "o meu projeto está seguro?", "/ronda rapido"):
+siga `${CLAUDE_PLUGIN_ROOT}/skills/ronda/RAPIDO.md` do começo ao fim. É como todo mundo começa: sem Docker, sem
+pergunta além do necessário, com valor no primeiro minuto; no fim, ele oferece o completo.
+
+**Pedido do completo** ("/ronda completo", "/ronda iniciar", "configura o completo", "monta o perfil"): siga
+`${CLAUDE_PLUGIN_ROOT}/skills/ronda/INICIAR.md` do começo ao fim, sem pular passo. Nada de prova completa antes de o
+perfil e o cenário estarem conferidos.
+
+**Permissões do Claude Code.** Esta skill declara em `allowed-tools` só dois comandos: `node --version` e o próprio
+Ronda (`node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" ...`), que lê o repositório, grava só em `.ronda/` e passa pelas
+travas dele. Escreva sempre o comando nessa forma exata, um comando por chamada, sem `;` nem `&&`. Essa liberação
+vale só no turno em que a skill foi chamada: depois que a pessoa responde (o sim do plano, por exemplo), o Claude
+Code pode pedir para aprovar o comando do Ronda. Por isso, quando você fizer uma pergunta à pessoa, diga na mesma
+mensagem que isso pode acontecer e o que aprovar (o comando `node "<pasta do plugin>/src/cli.ts" *`, com o caminho
+escrito por extenso). O Ronda nunca tenta driblar as proteções do Claude Code: se um comando for bloqueado, diga à
+pessoa, numa linha, o que aprovar e por quê (ex.: "é o Ronda lendo as migrations; ele não escreve fora de
+`.ronda/`"), não tente outro caminho e siga com o que dá.
 
 **Pedido de inspeção (uma área, o projeto inteiro, "procura furo"):** siga
 `${CLAUDE_PLUGIN_ROOT}/skills/ronda/INSPECIONAR.md` do começo ao fim, sem pular passo.
@@ -35,7 +56,7 @@ sem pular passo. Nunca aponte para a produção: o laboratório é local, com o 
 `agenda gatilho` e, se ele disser que nada mudou, termina ali, sem mais nada. Ela nunca para esperando
 resposta: a dúvida vai para a caixa de pendências.
 
-**Antes de julgar qualquer resultado, leia `${CLAUDE_PLUGIN_ROOT}/skills/ronda/JUIZ.md`** (as 12 regras e os
+**Antes de julgar qualquer resultado, leia `${CLAUDE_PLUGIN_ROOT}/skills/ronda/JUIZ.md`** (as 12 regras do completo, a 13ª do modo rápido e os
 quatro vereditos). Para saber o que procurar e como consertar, o catálogo está em
 `${CLAUDE_PLUGIN_ROOT}/catalogo/`: comece pelo `_COMO-USAR.md`; cada classe traz como provar, como consertar e
 como provar que fechou. O projeto tem também o seu catálogo, em `.ronda/catalogo/` (abaixo); a inspeção lê os
@@ -57,8 +78,15 @@ repositório do Ronda por conta dela.
 
 ## O que já funciona
 
+- Modo rápido (o roteiro está em `RAPIDO.md`; não precisa do `supabase/config.toml` nem de Docker): `ambiente`
+  (Node, Docker, Supabase CLI, o Supabase local de pé, e qual modo roda), `rapido ler` (as SUSPEITAS do código, cada
+  uma com a classe, o motivo e como provar), `rapido plano` ("vou fazer N leituras sem login em <host>"),
+  `rapido aprovar --por <quem>` (o sim da pessoa, gravado com a data e o host), `rapido provar` (a leitura sem
+  login; o que vazou vira achado `provado de fora`), `rapido reteste [F-NNN ...]` e `rapido publico <objeto>
+  --motivo --por` (público de propósito, no perfil).
+
 Todo comando é `node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" <comando> --projeto <pasta do projeto>` (sem
-`--projeto`, vale a pasta atual). A pasta precisa ter `supabase/config.toml` e o Supabase local de pé; as portas
+`--projeto`, vale a pasta atual). No completo, a pasta precisa ter `supabase/config.toml` e o Supabase local de pé; as portas
 vêm do config.toml e as chaves do `supabase status`. Tudo o que o Ronda grava fica em `<projeto>/.ronda/dados/`,
 fora do git do projeto.
 
@@ -141,5 +169,7 @@ Precisa do Node 24 ou mais novo. Se o comando falhar por versão, diga isso à p
 
 ## Regras que já valem
 
-- O Ronda só fala com o que está na máquina (banco, API e e-mail locais). Nunca aponte para a produção.
-- Nunca peça chave de produção.
+- O Ronda só fala com o que está na máquina (banco, API e e-mail locais), com UMA exceção: no modo rápido, com o
+  sim da pessoa, a leitura sem login do próprio projeto hospedado que o repositório declara, só com a chave
+  pública, só leitura e com um teto pequeno de pedidos. Nunca escreva, cadastre ou faça login na produção.
+- Nunca peça chave de produção. A chave pública vem do repositório; a secreta e a service_role nunca.

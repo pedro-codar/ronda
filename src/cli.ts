@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
 import { FindingError, loadInspections } from './achados.ts';
@@ -22,6 +22,7 @@ import { runMapa } from './comandos/mapa.ts';
 import { runVarredura } from './comandos/varredura.ts';
 import { descreverExclusivo, esperarExclusivo, exclusivoAtual, ExclusivoOcupado, pegarExclusivo, soltarExclusivo } from './exclusivo.ts';
 import { runSituacao } from './comandos/situacao.ts';
+import { abrirRaiz, objetosDoReteste, runAmbiente, runRapidoAprovar, runRapidoLer, runRapidoPlano, runRapidoProvar, runRapidoPublico } from './comandos/rapido.ts';
 import { parseBody, parseCampo, runReq, undoGitBashPath } from './comandos/req.ts';
 import { runToken } from './comandos/token.ts';
 import { runPistaAbrir, runPistaEsperar, runPistaFechar, runPistaLista } from './comandos/pista.ts';
@@ -55,14 +56,38 @@ export function versao(): string {
   return `${pacote.name} ${pacote.version}`;
 }
 
-const AJUDA = `Ronda: inspeção de segurança de projetos Supabase, só no ambiente local.
+const AJUDA = `Ronda: inspeção de segurança de projetos Supabase. O completo roda só no ambiente local; o rápido lê o
+código e, com o sim da pessoa, faz leituras sem login no próprio projeto hospedado.
 
 Uso: node src/cli.ts <comando> [--projeto <pasta>] [opções]
 
-A pasta do projeto (com supabase/config.toml) vem de --projeto ou é a pasta atual. As portas vêm do
+A pasta do projeto vem de --projeto ou é a pasta atual (o completo precisa do supabase/config.toml). As portas vêm do
 config.toml, as chaves do "supabase status", e tudo o que o Ronda grava fica em <projeto>/.ronda/dados/.
 
 Comandos:
+  O modo RÁPIDO, o primeiro uso (só o Node: sem Docker e sem preparação)
+  ambiente [--json]
+             o que a máquina tem (Node, Docker, Supabase CLI, o Supabase local deste projeto) e qual modo
+             roda: o RÁPIDO (só o Node) ou o COMPLETO (Docker e Supabase local). RONDA_SEM_DOCKER=1 força o rápido
+  rapido ler [--url <endereço>] [--json]
+             lê o repositório, sem banco e sem rede: acha o projeto hospedado (a URL e a chave PÚBLICA do
+             .env do front ou do createClient) e as migrations, policies, funções, buckets e Edges, e tira as
+             SUSPEITAS, cada uma com a classe do catálogo, o motivo e como provar
+  rapido plano [--teto N]
+             o que a leitura sem login vai fazer: "vou fazer N leituras sem login em <host>" (GET em tabelas,
+             views e funções STABLE ou IMMUTABLE, listagem de buckets; até 30 por rodada)
+  rapido aprovar --por <quem> [--teto N]
+             grava o sim da pessoa para aquele host, com a data (.ronda/dados/rapido/aprovacao.json)
+  rapido provar [--url <endereço>]
+             a leitura sem login, pela trava de fora (um host só, só leitura, só a chave pública, sem
+             rajada). O que leu o que não devia vira achado "provado de fora"; a evidência guarda só a
+             contagem, as colunas e uma amostra mascarada
+  rapido reteste [F-NNN ...]
+             a mesma leitura, só dos achados provados de fora: fecha o que agora é recusado
+  rapido publico <objeto> --motivo <por quê> --por <quem>
+             a pessoa diz que um objeto é público de propósito: vai para o perfil (.ronda/publico.json)
+
+  O modo COMPLETO (Docker e o Supabase local do projeto)
   descobrir [--json]
              os fatos do projeto para o perfil (só leitura): config.toml, tabelas, chaves, policies,
              funções, buckets, Edges e as pastas do app. Grava .ronda/dados/descoberta.json
@@ -586,8 +611,42 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
     case 'situacao': {
       const { values } = opcoes(resto, { abrir: { type: 'boolean' } });
       semLab(values, 'situacao', 'a página é uma só e já mostra o que está no ar de cada achado.');
-      const ctx = abrirContexto(values.projeto);
-      return runSituacao(ctx, { abrir: values.abrir === true, catalogo: join(RONDA_DIR, 'catalogo'), catalogoDoProjeto: ctx.projeto.rondaDir, versao: versao() }, escrever);
+      // Sem o supabase/config.toml (só o modo rápido), a página lê só a pasta .ronda.
+      const projeto = existsSync(join(values.projeto ?? '.', 'supabase', 'config.toml')) ? abrirContexto(values.projeto).projeto : abrirRaiz(values.projeto);
+      return runSituacao({ projeto }, { abrir: values.abrir === true, catalogo: join(RONDA_DIR, 'catalogo'), catalogoDoProjeto: projeto.rondaDir, versao: versao() }, escrever);
+    }
+    case 'ambiente': {
+      const { values } = opcoes(resto, { json: { type: 'boolean' } });
+      semLab(values, 'ambiente', 'ele olha esta máquina.');
+      return runAmbiente(values.projeto, { json: values.json === true }, escrever);
+    }
+    case 'rapido': {
+      const { values, positionals } = opcoes(resto, {
+        url: { type: 'string' },
+        json: { type: 'boolean' },
+        teto: { type: 'string' },
+        por: { type: 'string' },
+        motivo: { type: 'string' },
+      });
+      semLab(values, 'rapido', 'o modo rápido lê o projeto hospedado, não o laboratório.');
+      const [sub, ...args] = positionals;
+      const teto = values.teto === undefined ? undefined : Number(values.teto);
+      if (teto !== undefined && (!Number.isInteger(teto) || teto < 1)) throw new UsageError('--teto precisa ser um número inteiro de 1 a 60.');
+      const url = values.url;
+      if (sub === 'ler') return runRapidoLer(values.projeto, { ronda: versao(), ...(url ? { url } : {}), json: values.json === true }, escrever);
+      if (sub === 'plano') return runRapidoPlano(values.projeto, { ronda: versao(), ...(url ? { url } : {}), ...(teto ? { teto } : {}) }, escrever);
+      if (sub === 'aprovar') return runRapidoAprovar(values.projeto, { ...(values.por ? { por: values.por } : {}), ...(teto ? { teto } : {}) }, escrever);
+      if (sub === 'provar') return runRapidoProvar(values.projeto, { ronda: versao(), ...(url ? { url } : {}) }, escrever);
+      if (sub === 'reteste') {
+        const so = objetosDoReteste(join(abrirRaiz(values.projeto).dadosDir, 'achados.json'), args);
+        if (!so.size) {
+          escrever('Nenhum achado provado de fora para retestar.');
+          return SAIDA.ok;
+        }
+        return runRapidoProvar(values.projeto, { ronda: versao(), ...(url ? { url } : {}), so }, escrever);
+      }
+      if (sub === 'publico') return runRapidoPublico(values.projeto, { ...(args[0] ? { objeto: args[0] } : {}), ...(values.motivo ? { motivo: values.motivo } : {}), ...(values.por ? { por: values.por } : {}) }, escrever);
+      throw new UsageError('use: rapido ler | plano | aprovar --por <quem> | provar | reteste [F-NNN ...] | publico <objeto> --motivo <por quê> --por <quem>.');
     }
     case 'agenda': {
       const { values, positionals } = opcoes(resto, { 'so-olhar': { type: 'boolean' }, json: { type: 'boolean' }, resumo: { type: 'string' }, parou: { type: 'string' } });

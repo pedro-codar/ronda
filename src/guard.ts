@@ -107,3 +107,115 @@ export function checarAutorizacaoPropria(valor: string, nome: string): string {
   }
   return v;
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// O modo rápido: a leitura sem login do próprio projeto da pessoa.
+//
+// É a ÚNICA porta para fora da máquina. Ela aceita um host só, o do projeto que o repositório declara (e que a
+// pessoa aprovou), só com a chave pública, e só pedidos de leitura: GET em tabelas, views e funções (o PostgREST
+// só aceita GET em função STABLE ou IMMUTABLE, e o Ronda ainda confere que o repositório a mostra assim) e a
+// listagem de um bucket do Storage. Nenhuma escrita, nenhum cadastro, nenhum login, nenhuma Edge.
+
+/** O projeto hospedado que o repositório declara: a origem (https://<ref>.supabase.co) e o host. */
+export interface ProjetoDeFora {
+  origem: string;
+  host: string;
+}
+
+/**
+ * Confere a URL do projeto declarado: https (http só quando é desta máquina, o ensaio local), sem usuário,
+ * senha, caminho ou query. Devolve a origem e o host que a trava de fora aceita.
+ */
+export function projetoDeFora(raw: string, label = 'URL do projeto'): ProjetoDeFora {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    throw new NotLocalError(`${label}: URL inválida.`);
+  }
+  const local = isLoopbackHost(url.hostname);
+  if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) {
+    throw new NotLocalError(`${label}: o projeto de fora só com https.`);
+  }
+  if (url.username || url.password) throw new NotLocalError(`${label}: URL com usuário ou senha não é aceita.`);
+  if ((url.pathname !== '/' && url.pathname !== '') || url.search || url.hash) {
+    throw new NotLocalError(`${label}: use só a origem do projeto (https://<projeto>.supabase.co), sem caminho.`);
+  }
+  if (!url.hostname || url.hostname.includes(',')) throw new NotLocalError(`${label}: URL sem host.`);
+  return { origem: url.origin, host: url.host.toLowerCase() };
+}
+
+/** O tipo da chave pública: o JWT do papel anon (o formato antigo) ou a chave publishable (sb_publishable_). */
+export type ChavePublica = 'anon' | 'publishable';
+
+/**
+ * Confere que a chave é a PÚBLICA do Supabase, a que vai no site de qualquer visitante. Recusa a chave secreta
+ * (sb_secret_), a service_role e todo JWT cujo papel não é anon. A mensagem nunca repete a chave.
+ */
+export function checarChavePublica(valor: string, nome = 'a chave'): ChavePublica {
+  const v = valor.trim();
+  if (!v || /\s/.test(v)) throw new RefusedError(`${nome} está vazia ou tem espaço.`);
+  if (/^sb_secret_/i.test(v)) throw new RefusedError(`${nome} é a chave SECRETA do Supabase: o Ronda nunca a usa (e ela não devia estar no repositório).`);
+  if (/^sb_publishable_[A-Za-z0-9_-]+$/.test(v)) return 'publishable';
+  const jwt = payloadDoJwt(v);
+  if (!jwt) throw new RefusedError(`${nome} não é uma chave do Supabase (nem sb_publishable_, nem JWT).`);
+  if (jwt.role === 'anon') return 'anon';
+  throw new RefusedError(
+    typeof jwt.role === 'string' && PAPEIS_DE_SERVICO.has(jwt.role)
+      ? `${nome} é a ${jwt.role}: passa por cima de todo RLS, e o Ronda nunca a usa (e ela não devia estar no repositório).`
+      : `${nome} é um JWT do papel "${String(jwt.role)}", não a chave pública (anon).`,
+  );
+}
+
+/** O que a trava de fora deixa ler, além das tabelas e views: as funções de leitura e os buckets do repositório. */
+export interface LeiturasPermitidas {
+  /** Funções que o repositório mostra como STABLE ou IMMUTABLE. */
+  rpcs: ReadonlySet<string>;
+  buckets: ReadonlySet<string>;
+}
+
+const IDENT = '[A-Za-z_][A-Za-z0-9_$]*';
+const CAMINHO_DE_TABELA = new RegExp(`^/rest/v1/(${IDENT})$`);
+const CAMINHO_DE_RPC = new RegExp(`^/rest/v1/rpc/(${IDENT})$`);
+const CAMINHO_DE_LISTA = /^\/storage\/v1\/object\/list\/([A-Za-z0-9_.-]+)$/;
+/** Parâmetros de leitura do PostgREST que o Ronda usa. Qualquer outro é recusado. */
+const QUERY_DE_LEITURA = new Set(['select', 'limit']);
+
+/**
+ * A trava de fora. Recusa (NotLocalError) tudo o que não é: o host declarado, GET em /rest/v1/ (a lista do
+ * que a API expõe), em /rest/v1/<tabela ou view>, em /rest/v1/rpc/<função de leitura> e em /storage/v1/bucket,
+ * ou POST em /storage/v1/object/list/<bucket do repositório>. Devolve a URL final.
+ */
+export function assertPedidoDeFora(raw: string, metodo: string, projeto: ProjetoDeFora, permitidas: LeiturasPermitidas): URL {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new NotLocalError('pedido de fora: URL inválida.');
+  }
+  if (url.origin !== projeto.origem || url.host.toLowerCase() !== projeto.host) {
+    throw new NotLocalError(`pedido de fora: o host "${url.hostname}" não é o do projeto declarado. O modo rápido só lê o próprio projeto.`);
+  }
+  if (url.username || url.password || url.hash) throw new NotLocalError('pedido de fora: URL com usuário, senha ou âncora.');
+  const m = metodo.toUpperCase();
+  const caminho = url.pathname;
+  for (const chave of url.searchParams.keys()) {
+    if (!QUERY_DE_LEITURA.has(chave)) throw new NotLocalError(`pedido de fora: o parâmetro "${chave}" não é de leitura simples.`);
+  }
+  if (m === 'GET') {
+    if (caminho === '/rest/v1/' || caminho === '/storage/v1/bucket') return url;
+    const rpc = CAMINHO_DE_RPC.exec(caminho);
+    if (rpc) {
+      if (!permitidas.rpcs.has(rpc[1]!)) throw new NotLocalError(`pedido de fora: a função ${rpc[1]} não é de leitura (STABLE ou IMMUTABLE) no repositório.`);
+      return url;
+    }
+    if (CAMINHO_DE_TABELA.test(caminho)) return url;
+    throw new NotLocalError(`pedido de fora: o caminho ${caminho} não é de leitura de tabela, view, função ou Storage.`);
+  }
+  if (m === 'POST') {
+    const lista = CAMINHO_DE_LISTA.exec(caminho);
+    if (lista && permitidas.buckets.has(lista[1]!) && !url.search) return url;
+    throw new NotLocalError(`pedido de fora: POST só na listagem de um bucket do repositório, e ${caminho} não é.`);
+  }
+  throw new NotLocalError(`pedido de fora: o método ${m} não é aceito. O modo rápido só lê.`);
+}

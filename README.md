@@ -4,7 +4,16 @@ Inspeção de segurança de projetos Supabase dentro do Claude Code. O Ronda ach
 local (o dono do dado consegue, o atacante também consegue = vazou), propõe o conserto no código do projeto,
 deixa o Claude da pessoa consertar e prova de novo que fechou sem quebrar quem tem direito.
 
-Só roda contra o que está na máquina: banco, API e e-mail do Supabase local. Nunca fala com a produção.
+Dois modos, escolhidos sozinhos:
+
+- **Rápido** (é como todo mundo começa; só precisa do Node): lê o código do projeto (migrations, policies,
+  funções, buckets, Edges) e aponta as **suspeitas**, cada uma com o motivo e como provar; depois, com o seu sim,
+  faz algumas leituras **sem login** no seu projeto hospedado, só com a chave pública que já está no seu site, e
+  prova o que qualquer pessoa na internet consegue ler. Nada é escrito, ninguém é cadastrado, nenhum valor lido é
+  guardado.
+- **Completo** (precisa do Docker e do Supabase CLI): o Supabase local do projeto, com duas empresas de teste,
+  prova cada furo com controle e ataque (inclusive o que precisa de login, escrita e Edge), conserta e prova de
+  novo. Só roda contra o que está na máquina; nunca fala com a produção.
 
 **Estado: etapa 5 (automação).** Num projeto novo, o Ronda descobre como ele se organiza, pergunta o mínimo e
 monta sozinho o perfil e o cenário de teste; depois inspeciona uma área ou o projeto inteiro, acha sozinho o que
@@ -13,9 +22,49 @@ provando que fechou sem quebrar quem tem direito; com o laboratório do ar, prov
 do commit no ar, num 2º Supabase local, sem tocar na produção); e, no nível 4, faz isso sozinho pela agenda, só
 quando algo mudou, deixando numa caixa de pendências o que só a pessoa decide.
 
-## Começar num projeto
+## Instalar, do zero
 
-Com o Supabase local do projeto de pé, abra o Claude Code na pasta do projeto e peça "/ronda iniciar". O
+Precisa do [Claude Code](https://code.claude.com) e do [Node 24](https://nodejs.org) ou mais novo. No terminal:
+
+```sh
+claude plugin marketplace add pedro-codar/ronda
+claude plugin install ronda@ronda
+```
+
+Pronto. Não precisa de `npm install`, de Docker nem de conta de teste para o primeiro uso.
+
+## O primeiro uso: o modo rápido
+
+Abra o Claude Code na pasta do seu projeto e peça **`/ronda`** (o nome completo é `/ronda:ronda`; ou "o meu projeto
+está seguro?"). O Claude:
+
+1. confere o Node e o que a máquina tem (`ambiente`);
+2. lê o repositório (`rapido ler`): acha a URL do projeto e a chave **pública** no `.env` do front ou no
+   `createClient`, lê as migrations, as policies, as funções, os buckets e as Edges, e mostra as **suspeitas**,
+   cada uma com a classe do catálogo, o motivo, onde está e como provar;
+3. mostra o plano (`rapido plano`): "vou fazer N leituras sem login em <seu projeto>". Só segue com o seu sim, que
+   fica gravado com a data e o host;
+4. faz as leituras (`rapido provar`): só GET em tabelas, views e funções de leitura e a listagem dos buckets, um
+   pedido de cada vez, até 30 por rodada. O que leu sem login o que não devia vira achado **provado de fora**, com
+   o conserto proposto. Se algo é público de propósito (a vitrine do site), você diz uma vez e ele não cobra mais;
+5. abre o painel (`situacao`) e diz, em palavras simples, o que achou e o próximo passo. Com só o rápido, o painel
+   diz "X suspeitas, Y provadas de fora; o completo prova o resto", nunca "tudo certo". Se a máquina tem Docker e o
+   Supabase CLI, ele oferece configurar o completo na hora.
+
+Cada achado diz até onde foi provado: **suspeita** (o código aponta), **provado de fora** (lido sem login no seu
+projeto) ou **provado completo** (controle e ataque no Supabase local). Depois de consertar e publicar, `rapido
+reteste` refaz a mesma leitura e fecha o que agora é recusado.
+
+**Permissões do Claude Code.** A skill do Ronda libera só dois comandos: `node --version` e o próprio Ronda
+(`node <plugin>/src/cli.ts ...`). A leitura de fora é feita pelo Ronda, com a trava dele (um host só, só leitura,
+só a chave pública), e só depois do seu sim. A liberação da skill vale no turno em que você a chama; quando você
+responde (o sim do plano), o Claude Code pode pedir para aprovar o comando do Ronda: aprove esse, e só esse. Se o
+Claude Code pedir permissão para algo, o Claude diz o que é e por quê.
+
+## Começar o completo num projeto
+
+Com Docker e o Supabase CLI, peça "/ronda completo" (ou "/ronda iniciar"). Na primeira vez, o Ronda instala a
+dependência do banco (`npm install` na pasta do plugin) e sobe o Supabase local do projeto, com o seu sim. O
 Claude roda o `descobrir`, propõe a empresa, os papéis e as áreas, faz de 3 a 6 perguntas (cada uma com um
 padrão, se você não quiser responder), escreve o cenário com duas empresas de teste, cria e confere até ficar
 verde e mostra o perfil para você aprovar. Fica tudo em `<projeto>/.ronda/`:
@@ -123,21 +172,10 @@ volta para o Ronda.
 
 ## Precisa de
 
-- Node 24 ou mais novo (roda o TypeScript direto, sem etapa de build)
-- Supabase CLI e Docker, com o Supabase local do projeto de pé
+- Modo rápido: Node 24 ou mais novo (roda o TypeScript direto, sem etapa de build). Só isso.
+- Modo completo: também o Docker e o Supabase CLI, com o Supabase local do projeto de pé.
 
-## Instalar
-
-Numa máquina, uma vez:
-
-```sh
-git clone <este repositório> ronda
-cd ronda && npm install
-claude plugin marketplace add <pasta do ronda>
-claude plugin install ronda@ronda
-```
-
-Para testar sem instalar, abra o Claude Code com `claude --plugin-dir <pasta do ronda>`.
+Para desenvolver o Ronda ou testar sem instalar: `git clone`, `npm install` e `claude --plugin-dir <pasta do ronda>`.
 
 ## Comandos
 
@@ -145,14 +183,22 @@ Para testar sem instalar, abra o Claude Code com `claude --plugin-dir <pasta do 
 node src/cli.ts <comando> --projeto <pasta do projeto>   # sem --projeto, vale a pasta atual
 ```
 
-A pasta do projeto tem o `supabase/config.toml`: as portas da API, do banco e do e-mail vêm dele, e as chaves do
-Supabase local vêm do `supabase status`. Toda URL passa pela trava de só-local antes de abrir conexão, e o banco
+No completo, a pasta do projeto tem o `supabase/config.toml`: as portas da API, do banco e do e-mail vêm dele, e as chaves do
+Supabase local vêm do `supabase status`. Toda URL passa pela trava de só-local antes de abrir conexão (a única
+exceção é a trava de fora do modo rápido, acima), e o banco
 abre em transação só de leitura (quem escreve no banco é só o cenário). O que o Ronda grava fica em
 `<projeto>/.ronda/dados/` (evidências, achados, registros, logins guardados), e o `.ronda/.gitignore` o deixa fora
 do git do projeto.
 
 | Comando | O que faz |
 | --- | --- |
+| `ambiente [--json]` | o que a máquina tem (Node, Docker, Supabase CLI, o Supabase local deste projeto) e qual modo roda. `RONDA_SEM_DOCKER=1` força o rápido |
+| `rapido ler [--url <endereço>] [--json]` | a leitura do repositório, sem banco e sem rede: o projeto hospedado declarado (a URL e de onde vem a chave pública, que não é gravada) e as suspeitas, cada uma com a classe, o motivo, onde está, como provar e se a leitura de fora prova. Grava `.ronda/dados/rapido/leitura.json` |
+| `rapido plano [--teto N]` | "vou fazer N leituras sem login em <host>": as suspeitas primeiro, até 30 por rodada (60 no máximo), sem o que o perfil diz que é público |
+| `rapido aprovar --por <quem> [--teto N]` | grava o sim da pessoa para aquele host, com a data (`.ronda/dados/rapido/aprovacao.json`) |
+| `rapido provar [--url]` | a leitura sem login, pela trava de fora: só GET em `/rest/v1/<tabela ou view>` e `/rest/v1/rpc/<função STABLE ou IMMUTABLE do repositório>`, e a listagem dos buckets do repositório; um pedido de cada vez. A evidência (`.ronda/dados/rapido/evidencias/`) guarda a contagem, as colunas e uma amostra mascarada; o que vazou vira achado `provado de fora` (área `de-fora`) |
+| `rapido reteste [F-NNN ...]` | a mesma leitura, só dos achados provados de fora: o que agora não lê nada fecha, o que voltou a ler reabre |
+| `rapido publico <objeto> --motivo --por` | o que é público de propósito vai para o perfil (`.ronda/publico.json`): sai do plano, e o achado dele fica aceito |
 | `descobrir [--json]` | os fatos do projeto para o perfil, só leitura: portas e serviços do config.toml, tabelas com colunas, chaves e grants, a empresa e o vínculo candidatos (com a evidência), policies, funções, gatilhos, buckets, Edges, pastas do app e git. Grava `.ronda/dados/descoberta.json` |
 | `perfil conferir\|ver` | confere o `perfil.json` e o `PERFIL.md` (forma, coerência com o cenário, nomes que existem no banco local); `ver` mostra o perfil em texto |
 | `cenario criar\|conferir\|apagar` | o cenário que o perfil declara em `.ronda/cenario.json` (contas de teste, marcas, canários, SQL de criar e apagar). `conferir` prova pela API que a dona de cada canário o lê e, com o `perfil.json`, confere o perfil também |

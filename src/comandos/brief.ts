@@ -107,6 +107,11 @@ export function runConsertoBrief(ctx: Ctx, ids: readonly string[], opts: OpcoesD
   writeFileAtomic(join(pasta, INDICE_DOS_BRIEFS), `${JSON.stringify(indice, null, 2)}\n`);
   out(`\n${gravados.length} brief(s) gravado(s):`);
   for (const g of gravados) out(`  ${g.ids.join(', ')}: ${g.arquivo}`);
-  out('Cole o texto numa sessão nova do Claude Code (um card, a sessão de um colega). Na volta: /ronda fechar <F-NNN>, que roda o reteste e o fechar --reteste.');
+  const deFora = escolhidos.filter((f) => f.nivel === 'provado de fora');
+  out(
+    deFora.length === escolhidos.length
+      ? 'Cole o texto numa sessão nova do Claude Code (um card, a sessão de um colega). Na volta, depois que a pessoa publicar: rapido reteste <F-NNN>, a mesma leitura sem login, que fecha o que não lê mais nada.'
+      : `Cole o texto numa sessão nova do Claude Code (um card, a sessão de um colega). Na volta: /ronda fechar <F-NNN>, que roda o reteste e o fechar --reteste${deFora.length ? `; os provados de fora (${deFora.map((f) => f.id).join(', ')}) fecham com rapido reteste, depois de publicado` : ''}.`,
+  );
   return 0;
 }

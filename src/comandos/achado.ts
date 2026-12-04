@@ -12,7 +12,7 @@ export interface NewFindingArgs {
 
 export function describeFinding(f: FindingState): string {
   const noAr = f.live ? `, no ar: ${f.live.verdict === 'vazou' ? `vaza (commit ${f.live.commit}, desde ${f.live.since ?? f.live.commit})` : `recusado (commit ${f.live.commit})`}` : '';
-  return `${f.id} (${f.area}, ${f.target}, quem explora: ${f.attacker}, ${f.status}${f.danger ? `, perigo ${DANGER_LABELS[f.danger]}` : ''}${noAr})`;
+  return `${f.id} (${f.area}, ${f.target}, quem explora: ${f.attacker}, ${f.status}${f.nivel ? `, ${f.nivel}` : ''}${f.danger ? `, perigo ${DANGER_LABELS[f.danger]}` : ''}${noAr})`;
 }
 
 export function runAchadoNovo(args: NewFindingArgs, files: StateFiles, contas: readonly string[], out: (t: string) => void = console.log): number {

@@ -374,6 +374,19 @@ export function textoDoBrief(g: Grupo, entrada: EntradaDoBrief): string {
   // A prova.
   const prova: string[] = [];
   for (const { f, prova: p } of provas) {
+    if (!p && f.nivel === 'provado de fora') {
+      // O modo rápido: não há cenário nem contas de teste; a prova é a leitura sem login do projeto hospedado.
+      const nota = f.history[0]?.note ?? '';
+      const evid = /Evidência (\d{4}-\d{2}-\d{2}\/[\w-]+)/.exec(nota)?.[1];
+      prova.push(
+        `### ${f.id} (provado de fora)`,
+        '',
+        '- Provado de fora: a leitura SEM LOGIN do projeto hospedado, só com a chave pública que o site já entrega (o modo rápido do Ronda). Não há cenário nem contas de teste: quem ataca é qualquer pessoa na internet.',
+        ...(nota ? [`- O que o Ronda viu: ${umaLinha(nota)}`] : []),
+        ...(evid ? [`- A evidência (o pedido, a contagem, os nomes das colunas e uma amostra mascarada, sem valor real): \`.ronda/dados/rapido/evidencias/${evid}.json\`.`] : []),
+      );
+      continue;
+    }
     if (!p) {
       prova.push(`- ${f.id}: a prova original não está numa rodada fechada; veja as notas do achado.`);
       continue;
@@ -409,9 +422,13 @@ export function textoDoBrief(g: Grupo, entrada: EntradaDoBrief): string {
     if (arquivos.length) prova.push(`- As evidências (JSON com o pedido, a resposta e o curl, sem token): ${arquivos.join('; ')}.`);
     if (owner && owner !== f.attacker && r.proof === 'leitura') prova.push(`- A dona do dado é ${quemE(owner, entrada)}.`);
   }
+  const deFora = g.achados.filter((f) => f.nivel === 'provado de fora' && !provaDoAchado(f, entrada.inspecoes));
+  const soDeFora = deFora.length === g.achados.length;
   prova.push(
     '',
-    `Para refazer no terminal: cada evidência traz o \`curl\`, com \`$ANON_KEY\` e \`$TOKEN_<CONTA>\` no lugar das chaves; \`node "${caminho(entrada.cli)}" token --projeto "${raiz}"\` imprime os valores do Supabase local (nunca os de produção).`,
+    soDeFora
+      ? 'Para refazer no terminal: a evidência traz o `curl`, com `$CHAVE_PUBLICA` no lugar da chave pública do front (nunca a service_role).'
+      : `Para refazer no terminal: cada evidência traz o \`curl\`, com \`$ANON_KEY\` e \`$TOKEN_<CONTA>\` no lugar das chaves; \`node "${caminho(entrada.cli)}" token --projeto "${raiz}"\` imprime os valores do Supabase local (nunca os de produção).`,
   );
 
   // Quem precisa continuar conseguindo.
@@ -506,13 +523,23 @@ export function textoDoBrief(g: Grupo, entrada: EntradaDoBrief): string {
 
   // O fim.
   const ronda = `node "${caminho(entrada.cli)}"`;
-  const fim: string[] = [
+  const idsDeFora = deFora.map((f) => f.id).join(' ');
+  const fimDeFora: string[] = [
+    '1. **Quem publica é a pessoa**, não esta sessão: depois do commit, ela aplica a migration nova no projeto hospedado (`supabase db push`, ou o SQL no painel do Supabase). O Ronda nunca escreve na produção. Se houver Supabase local, confira antes com `supabase migration up`.',
+    `2. **Confira depois de publicado**: \`${ronda} rapido reteste ${idsDeFora} --projeto "${raiz}"\` refaz a mesma leitura sem login. Tem de não ler mais nada (recusado ou nada lido).`,
+    '3. **Commite** só os arquivos do conserto (nunca `git add -A`, nunca `.ronda/`), e leve para a `' + base + '` como a casa faz (PR, card, ou direto).',
+    `4. **O reteste de fora fecha o achado** sozinho: no provado de fora não há \`fechar\`. Ele prova que quem não tem login foi barrado, não que quem tem direito continua lendo: isso é o modo completo que prova (Docker e Supabase CLI).`,
+    '',
+    'Não diga que fechou sem esse reteste. No fim, diga em poucas linhas: o que mudou (os arquivos), o que a pessoa precisa publicar e o que ficou de fora.',
+  ];
+  const fim: string[] = soDeFora ? fimDeFora : [
     `1. **Aplique no Supabase local** deste projeto: \`supabase migration up --workdir "${raiz}"\` (só as migrations novas; os dados de teste ficam). Edge Function: o \`supabase functions serve\` pega o arquivo novo. Se o banco não aceitar, corrija a migration nova, nunca a antiga.`,
     `2. **Confira você mesmo**: \`${ronda} reteste ${argIds} --projeto "${raiz}"\` refaz o ataque, o controle e as provas que já passavam, e mostra o que mudou (o status, o canário que sumiu). O ataque tem de ser recusado e o controle tem de continuar passando.`,
     '3. **Commite** só os arquivos do conserto (nunca `git add -A`, nunca `.ronda/`), e leve para a `' + base + '` como a casa faz (PR, card, ou direto).',
     `4. **Quem fecha o achado é o Ronda**, na volta. Se esta sessão tem o Ronda (o comando \`/ronda\` existe): \`/ronda fechar ${argIds}\` depois que o conserto entrar na \`${base}\`; antes disso, numa branch em revisão, \`/ronda consertar ${argIds}\` prova na branch (\`conserto refazer\` e \`conserto provar\`) e o achado fica \`corrigido\`. Sem o Ronda aqui: diga a quem pediu o conserto que rode \`/ronda fechar ${argIds}\` na sessão que tem o Ronda.`,
     '',
     'Não diga que fechou sem essa conferência. No fim, diga em poucas linhas: o que mudou (os arquivos), o que o reteste mostrou (o ataque antes e depois, o controle) e o que ficou de fora.',
+    ...(deFora.length ? ['', `${idsDeFora}: provado de fora (sem cenário local). Para ele, a conferência é \`${ronda} rapido reteste ${idsDeFora} --projeto "${raiz}"\` depois que a pessoa publicar; não há \`fechar\`.`] : []),
   ];
 
   const cabeca = [

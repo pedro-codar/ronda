@@ -63,6 +63,34 @@ número da regra quando o veredito depender dela.
 12. **Só conta o que tem as duas evidências,** controle e ataque. O que o código sugere e a requisição não
     provou é hipótese: vai para "Dúvidas para conferir", nunca para os achados.
 
+## Provado de fora (o modo rápido)
+
+No modo rápido não há empresa A nem canário: o Ronda lê o projeto hospedado da própria pessoa SEM LOGIN, só com a
+chave pública que já está no site, e só lê (o [`RAPIDO.md`](RAPIDO.md)). Para isso vale uma regra só, no lugar
+das 12 acima:
+
+13. **Sem login, a chave pública leu o que não é público = vazou.** Uma leitura do `rapido provar` que trouxe pelo
+    menos uma linha de uma tabela, de uma view ou de uma função, ou pelo menos um arquivo da listagem de um
+    bucket, de um objeto que o perfil não declara público (`.ronda/publico.json`), é `vazou`, com o nível
+    **provado de fora**. O controle é dispensado porque o atacante é qualquer pessoa na internet: ninguém devia
+    ler sem login o que não é público. O `rapido provar` faz a conta e registra o achado; você confere pela
+    evidência (a contagem e as colunas) e pergunta à pessoa, uma vez, se o objeto é público de propósito. O que
+    ela confirmar vai para o perfil (`rapido publico`) e deixa de contar.
+    - `nada lido` (200 sem linha), `recusado` (401, 403, 42501): **não** é `protegido` (regra 4: sem controle,
+      não se sabe se a tabela está vazia). A suspeita continua, e o completo prova.
+    - `não existe` (404): o repositório está à frente do que foi publicado, ou o nome é outro. Não conclui.
+    - O **reteste** de um achado provado de fora é a mesma leitura (`rapido reteste`): o que antes lia linhas e
+      agora não lê nada fecha. Se a pessoa disse que esvaziou a tabela em vez de consertar, não feche à mão:
+      diga isso e deixe o completo confirmar.
+    - A evidência guarda só a contagem, os nomes das colunas e uma amostra mascarada (o formato do valor, nunca o
+      valor). Nunca copie um valor lido para o relatório, o achado ou a conversa.
+
+**Os três níveis.** Todo achado diz até onde foi provado: **suspeita** (o que o código aponta, sem prova; fica na
+leitura do modo rápido, não vira F-NNN), **provado de fora** (regra 13) e **provado completo** (regras 1 a 12,
+no Supabase local). O furo provado de fora que a rodada completa também prova sobe para provado completo no
+`fechar`. Com só o rápido, o painel diz "X suspeitas, Y provadas de fora; o completo prova o resto", nunca
+"tudo certo".
+
 ## Os vereditos
 
 | Veredito | Quando | Precisa de |

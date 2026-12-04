@@ -37,7 +37,7 @@ export interface OpcoesDaSituacao {
   abrirCom?: (arquivo: string) => void;
 }
 
-export function runSituacao(ctx: Pick<Contexto, 'projeto'>, opcoes: OpcoesDaSituacao, escrever: (t: string) => void = console.log): number {
+export function runSituacao(ctx: { projeto: Pick<Contexto['projeto'], 'raiz' | 'rondaDir' | 'dadosDir'> }, opcoes: OpcoesDaSituacao, escrever: (t: string) => void = console.log): number {
   const situacao = lerSituacao(ctx.projeto, fichasDoCatalogo(opcoes.catalogo, opcoes.catalogoDoProjeto), opcoes.agora);
   const arquivo = join(ctx.projeto.dadosDir, PAGINA);
   // Atômico: várias pistas podem gravar a página ao mesmo tempo, e ninguém abre uma página pela metade.

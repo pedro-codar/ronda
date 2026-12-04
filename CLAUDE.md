@@ -14,8 +14,10 @@ Etapa 0 (fundação) de 8. O desenho, com as camadas, o perfil do projeto e as e
 1. **Nada do sistema de origem entra aqui.** Nem nome, nem tabela, nem dado de teste, nem gente. O teste
    `test/sem-rastro.test.ts` recusa; ao copiar código de lá, reescreva com exemplos genéricos. Isso vale
    também para as mensagens de commit.
-2. **Só local.** Nenhum comando do Ronda fala com endereço fora da máquina. Nunca peça nem guarde chave de
-   produção.
+2. **Só local, com uma exceção.** Nenhum comando do Ronda fala com endereço fora da máquina, exceto a leitura sem
+   login do próprio projeto da pessoa no modo rápido: um host só (o que o repositório declara), só a chave pública,
+   só leitura, com teto de pedidos e só com o sim gravado (`src/guard.ts`, `assertPedidoDeFora`). Nunca peça nem
+   guarde chave de produção, e nunca grave um valor lido de fora.
 3. **O gabarito é fechado.** A sessão que inspeciona o `exemplo/` nunca lê `test/gabarito/`, nem cita um furo
    plantado num prompt. Os comentários do `exemplo/` nunca dizem onde está o furo.
 4. **O fixo fica no código, o resto no perfil.** Antes de escrever um `if` para um tipo de projeto, pergunte se
