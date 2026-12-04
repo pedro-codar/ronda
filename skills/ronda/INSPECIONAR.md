@@ -100,7 +100,8 @@ ronda varredura --area <área>
 ```
 
 Pede, só por GET, cada tabela, view e função da área como a dona dos dados da A (o controle) e como cada
-atacante: sem login, cada conta da empresa B e as contas de papel externo da A. Saem candidatos, nunca
+atacante: sem login, cada conta da empresa B e as contas de papel externo da A (e, na área com `papeis` no
+perfil, as contas da equipe da A de papel que não usa a área). Saem candidatos, nunca
 veredito, e nada vale como evidência. Para cada candidato ela imprime os `req` que o provam: rode-os (o
 controle primeiro) e julgue pelas regras 1 a 5 do juiz. Inconclusivo na varredura é quase sempre o pedido
 errado: ajuste no `req` até o controle passar (regra 1). Não testado (a função escreve, ou falta valor para

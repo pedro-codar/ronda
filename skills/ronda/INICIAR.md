@@ -84,6 +84,11 @@ grande**, no fim.
   tabela com as que dependem dela (`por_cadeia`, chaves estrangeiras), as funções que as leem ou escrevem (o
   corpo cita a tabela), as Edges que as chamam, os buckets e as pastas do app. **Toda tabela e view** dos
   schemas do perfil entra em uma área; o `perfil conferir` cobra isso.
+- **Quem usa cada área (`papeis`, opcional):** quando o app mostra a área só a alguns papéis da equipe (o menu,
+  a rota, a permissão que a tela confere), ponha a lista: `"papeis": ["<papel>", ...]`, só papéis do tipo
+  `equipe`. A conta da empresa A de um papel de equipe fora da lista passa a atacar a área na varredura, como
+  o papel externo: o vendedor que lê o financeiro pela API é candidato a furo. Sem prova no app, deixe sem a
+  lista (toda a equipe usa) e ponha a dúvida na caixa de pendências: nada de chute.
 - **Onde ficam os dados:** `dados.schemas` são os schemas da API sem o `graphql_public` (quase sempre
   `["public"]`); `dados.buckets`, os buckets do Storage.
 - **Serviços de fora:** de cada Edge com `hosts` ou pacotes de serviço (e-mail, mensagem, cobrança, IA, mapa),
@@ -282,7 +287,7 @@ pare e mostre à pessoa o que falta e por quê.
   "empresa": { "nome": "<como o projeto chama>", "tabela": "<tabela>", "chave": "id", "coluna": "<coluna nas outras tabelas>",
                "vinculo": { "tabela": "<tabela>", "usuario": "<coluna>", "empresa": "<coluna>", "papel": "<coluna>" } },
   "papeis": [ { "nome": "<valor no banco>", "tipo": "equipe", "descricao": "<o que faz>" } ],
-  "areas": [ { "nome": "<area>", "descricao": "<o que é>", "tabelas": [], "funcoes": [], "edges": [], "buckets": [], "app": [] } ],
+  "areas": [ { "nome": "<area>", "descricao": "<o que é>", "tabelas": [], "funcoes": [], "edges": [], "buckets": [], "app": [], "papeis": ["<papel de equipe>"] } ],
   "sem_canario": [ { "tabela": "<tabela>", "motivo": "<por quê>" } ],
   "no_ar": { "fonte": "branch", "ref": "<branch>" },
   "laboratorio": { "usar": true, "deslocamento": 1000 },
