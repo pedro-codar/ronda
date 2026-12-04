@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
 import { FindingError } from './achados.ts';
@@ -8,7 +8,9 @@ import { runAchadoMuda, runAchadoNovo, runAchadoVer } from './comandos/achado.ts
 import { runAgendaFim, runAgendaGatilho, runAgendaVer } from './comandos/agenda.ts';
 import { runCenarioApagar, runCenarioConferir, runCenarioCriar } from './comandos/cenario.ts';
 import { runConsertoProvar, runConsertoRefazer } from './comandos/conserto.ts';
-import { runDescobrir } from './comandos/descobrir.ts';
+import { ARQUIVO_DA_DESCOBERTA, runDescobrir } from './comandos/descobrir.ts';
+import { exigidosDaRodada, objetosTocados } from './cobertura.ts';
+import type { Descoberta } from './descoberta.ts';
 import { runPendenciaLista, runPendenciaNova, runPendenciaResolver, runPendenciaResponder } from './comandos/pendencia.ts';
 import { runPerfilConferir, runPerfilVer } from './comandos/perfil.ts';
 import { runFechar } from './comandos/fechar.ts';
@@ -297,6 +299,13 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
           files: stateFiles(ctx),
           ...(ctx.lab ? { live: { commit: ctx.lab.estado.curto } } : { repo: ctx.projeto.raiz }),
           ...(base ? { merged: (commit: string) => isMergedInto(ctx.projeto.raiz, commit, base) !== false } : {}),
+          objetos: () => {
+            // A cobertura por objeto pede o perfil e a descoberta gravada; sem os dois, a rodada não confere objeto.
+            const arquivo = join(ctx.projeto.dadosDir, ARQUIVO_DA_DESCOBERTA);
+            if (ctx.lab || !temPerfil(ctx.projeto) || !existsSync(arquivo)) return undefined;
+            const exigidos = exigidosDaRodada(exige(values.area, 'area'), JSON.parse(readFileSync(arquivo, 'utf8')) as Descoberta, carregarPerfil(ctx.projeto));
+            return exigidos ? { exigidos, tocados: objetosTocados(ctx.dirs.evidencias) } : undefined;
+          },
         },
         escrever,
         escrever,

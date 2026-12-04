@@ -90,6 +90,14 @@ classe, siga **Onde achar** e **Como provar** da página dela. O mínimo, por ti
 | Edge Function | `edge-confia-no-pedido` e `sem-autenticacao`; uma chamada pontual pode, em lote só com a aprovação da pessoa (juiz, "Depois do veredito") |
 | Bucket | `storage-sem-separacao` |
 
+**Todo objeto da área, não uma amostra.** O `fechar` confere: cada tabela, view, função, Edge e bucket que o
+perfil declara na área e que a API alcança (o que o mapa não marca como `fora`) precisa de pelo menos uma
+requisição pelo `req` (de qualquer área, em qualquer dia) ou de uma linha em `"untested"` da rodada, com o
+status e o motivo. Área grande: vá por grupos (as tabelas da área com a leitura e a escrita cruzadas, depois
+as funções que recebem id, depois as Edges), e o que ficar de fora por decisão vai para `"untested"` com o
+porquê de verdade (a função quebrada para todos, o estado que o cenário não tem), nunca "sem tempo". Um
+motivo pode valer para um grupo.
+
 Escreveu, desfaça: o `req` guardou as linhas de antes; desfaça como quem tem direito e leia de novo para
 conferir que voltou. Linha que você criou, apague. O `undo` do resultado é a evidência do desfazer.
 
@@ -153,10 +161,14 @@ Em dúvida entre dois, o de cima, com o porquê no relatório.
     { "class": "<classe sem resultado>", "status": "não se aplica", "why": "<por quê>" },
     { "class": "fora-do-catalogo", "status": "testada", "why": "<o que procurei e o que apareceu>" }
   ],
-  "doubts": [ { "title": "<o quê>", "howToCheck": "<como conferir>" } ]
+  "doubts": [ { "title": "<o quê>", "howToCheck": "<como conferir>" } ],
+  "untested": [ { "targets": ["<objeto>", "<objeto>"], "status": "falta no cenário", "why": "<por quê>" } ]
 }
 ```
 
+- Todo objeto da área que a API alcança tem requisição pelo `req` ou está em `untested` (`status`: `não se
+  aplica`, `falta no motor`, `falta no cenário` ou `fora do recorte`, sempre com `why`). Na rodada
+  `projeto-inteiro`, vale para o que a API alcança e nenhuma área do perfil declara.
 - Toda classe do catálogo (os arquivos de `${CLAUDE_PLUGIN_ROOT}/catalogo/` que não começam com `_`) aparece
   em `results` ou em `coverage`. Monte a lista pelos arquivos, nunca de memória.
 - `attacker`: `sem-login`, o apelido de uma conta do cenário, ou `nova` (quem se cadastra pelo cadastro

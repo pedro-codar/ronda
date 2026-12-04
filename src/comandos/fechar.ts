@@ -20,7 +20,7 @@ import {
 } from '../achados.ts';
 import { checkArea, localDate, readEvidence } from '../evidencia.ts';
 import { withLock } from '../lock.ts';
-import { checkRound, ROUND_FILE, VERDICTS, type Round } from '../rodada.ts';
+import { checkRound, ROUND_FILE, VERDICTS, type Round, type RoundContext } from '../rodada.ts';
 import { UsageError } from './uso.ts';
 
 export interface CloseInput {
@@ -38,6 +38,11 @@ export interface CloseInput {
   merged?: (commit: string) => boolean;
   /** A rodada foi contra o laboratório do ar, neste commit (fechar --lab): o reteste vai para o "no ar". */
   live?: { commit: string };
+  /**
+   * A cobertura por objeto (src/cobertura.ts): os objetos que a API alcança na área e os que alguma evidência
+   * tocou. Só se pede quando a rodada já passou na forma, porque montar o mapa de um projeto grande demora.
+   */
+  objetos?: () => { exigidos: readonly string[]; tocados: ReadonlySet<string> } | undefined;
 }
 
 export type CloseResult = { ok: false; problems: string[] } | { ok: true; round: Round; record: RecordedInspection };
@@ -67,7 +72,8 @@ export function closeRound(input: CloseInput): CloseResult {
   if (!existsSync(file)) {
     return { ok: false, problems: [`não achei a rodada: ${file.replace(/\\/g, '/')}. Escreva o ${ROUND_FILE} na pasta das evidências do dia (ou passe --dia).`] };
   }
-  const checked = checkRound(readFileSync(file, 'utf8'), {
+  const source = readFileSync(file, 'utf8');
+  const ctx: RoundContext = {
     classIds: input.classIds,
     contas: input.contas,
     vitima: input.vitima,
@@ -78,7 +84,11 @@ export function closeRound(input: CloseInput): CloseResult {
       const path = join(input.reportsDir, name);
       return existsSync(path) ? readFileSync(path, 'utf8') : undefined;
     },
-  });
+  };
+  let checked = checkRound(source, ctx);
+  // A forma passou: agora a cobertura por objeto (fora do ar; o reteste contra o ar só refaz os achados).
+  const objetos = checked.round && !input.live ? input.objetos?.() : undefined;
+  if (objetos) checked = checkRound(source, { ...ctx, objetos });
   if (!checked.round) return { ok: false, problems: checked.problems };
   const round = checked.round;
   const findings = loadFindingStates(input.files.findings);

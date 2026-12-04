@@ -78,20 +78,31 @@ export function funcoesQueOlhamQuemChama(funcoes: readonly Funcao[]): Set<string
   const out = new Set<string>();
   for (const f of funcoes) if (MARCAS_DE_QUEM_CHAMA.some((m) => f.corpo.toLowerCase().includes(m))) out.add(f.nome);
   for (let nivel = 0; nivel < 3; nivel++) {
+    const chama = chamaAlguma(out);
+    if (!chama) break;
     for (const f of funcoes) {
       if (out.has(f.nome)) continue;
-      if ([...out].some((n) => new RegExp(`(^|[^a-z0-9_])${n}\\s*\\(`, 'i').test(f.corpo))) out.add(f.nome);
+      if (chama.test(f.corpo)) out.add(f.nome);
     }
   }
   return out;
 }
+
+/** Um regex só para "chama alguma destas funções": num projeto grande, um regex por nome custava minutos. */
+function chamaAlguma(nomes: ReadonlySet<string>): RegExp | null {
+  if (!nomes.size) return null;
+  const alternativas = [...nomes].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  return new RegExp(`(^|[^a-z0-9_])(${alternativas})\\s*\\(`, 'i');
+}
+const CHAMA_ALGUMA = new WeakMap<ReadonlySet<string>, RegExp | null>();
 
 /** O texto (policy ou corpo) olha quem chama: lê a sessão, ou chama uma função que lê. */
 export function olhaQuemChama(texto: string | null, ajudantes: ReadonlySet<string>): boolean {
   if (!texto) return false;
   const t = texto.toLowerCase();
   if (MARCAS_DE_QUEM_CHAMA.some((m) => t.includes(m))) return true;
-  return [...ajudantes].some((n) => new RegExp(`(^|[^a-z0-9_])${n}\\s*\\(`, 'i').test(t));
+  if (!CHAMA_ALGUMA.has(ajudantes)) CHAMA_ALGUMA.set(ajudantes, chamaAlguma(ajudantes));
+  return !!CHAMA_ALGUMA.get(ajudantes)?.test(t);
 }
 
 /**
@@ -100,16 +111,29 @@ export function olhaQuemChama(texto: string | null, ajudantes: ReadonlySet<strin
  */
 export function olhaPapel(texto: string | null, perfil: Perfil, funcoes: readonly Funcao[] = []): boolean {
   if (!texto) return false;
+  const coluna = perfil.empresa.vinculo?.papel;
+  const reColuna = coluna ? palavra(coluna) : undefined;
+  const nomes = perfil.papeis.map((p) => `'${p.nome.toLowerCase()}'`);
   const citaPapel = (s: string) => {
     const l = s.toLowerCase();
-    const coluna = perfil.empresa.vinculo?.papel;
-    if (coluna && palavra(coluna).test(l)) return true;
-    return perfil.papeis.some((p) => l.includes(`'${p.nome.toLowerCase()}'`));
+    if (reColuna && reColuna.test(l)) return true;
+    return nomes.some((n) => l.includes(n));
   };
   if (citaPapel(texto)) return true;
-  const queCitam = funcoes.filter((f) => citaPapel(f.corpo)).map((f) => f.nome);
-  return queCitam.some((n) => new RegExp(`(^|[^a-z0-9_])${n}\\s*\\(`, 'i').test(texto));
+  // As funções que citam o papel saem uma vez por lista de funções e perfil (num projeto grande, esta conta
+  // feita a cada tabela e função era o que deixava o mapa em minutos).
+  const chave = `${coluna ?? ''}|${nomes.join(',')}`;
+  let porPerfil = QUE_CITAM.get(funcoes);
+  if (!porPerfil) QUE_CITAM.set(funcoes, (porPerfil = new Map()));
+  let chamadas = porPerfil.get(chave);
+  if (!chamadas) {
+    const queCitam = funcoes.filter((f) => citaPapel(f.corpo)).map((f) => f.nome.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    chamadas = queCitam.length ? new RegExp(`(^|[^a-z0-9_])(${queCitam.join('|')})\\s*\\(`, 'i') : null;
+    porPerfil.set(chave, chamadas);
+  }
+  return !!chamadas && chamadas.test(texto);
 }
+const QUE_CITAM = new WeakMap<readonly Funcao[], Map<string, RegExp | null>>();
 
 const usaUserMetadata = (texto: string | null) => !!texto && /(user_metadata|raw_user_meta_data)/i.test(texto);
 
@@ -493,9 +517,13 @@ export function mapaDaArea(area: Area, d: Descoberta, perfil: Perfil, f: Fatos =
   }
   // As funções que tocam nas tabelas da área, e os gatilhos delas.
   const tabelasDaArea = [...deOnde.keys()].filter((k) => k.startsWith('t:')).map((k) => k.slice(2));
+  // Projeto grande: milhares de funções × centenas de tabelas. O regex sai uma vez por tabela, e só roda no
+  // corpo que contém o nome (o includes é barato).
+  const procura = tabelasDaArea.map((t) => ({ t, baixo: t.toLowerCase(), re: palavra(t) }));
   for (const fn of d.banco.funcoes) {
     if (!schemas.includes(fn.schema)) continue;
-    const toca = tabelasDaArea.filter((t) => palavra(t).test(fn.corpo));
+    const corpo = fn.corpo.toLowerCase();
+    const toca = procura.filter((x) => corpo.includes(x.baixo) && x.re.test(fn.corpo)).map((x) => x.t);
     for (const t of toca) marca(`f:${fn.nome}`, `toca em ${t}`);
   }
   for (const g of d.banco.gatilhos as Gatilho[]) {
