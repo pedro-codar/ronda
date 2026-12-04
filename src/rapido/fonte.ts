@@ -14,6 +14,26 @@ const NOME_DA_URL = /(^|_)SUPABASE_URL$|^SUPABASE_API_URL$/;
 const NOME_DA_CHAVE = /(^|_)SUPABASE_(ANON|PUBLISHABLE)(_KEY)?$|(^|_)SUPABASE_KEY$|^SUPABASE_PUBLISHABLE_DEFAULT_KEY$/;
 const PASTAS_FORA = new Set(['node_modules', '.git', '.ronda', 'dist', 'build', '.next', '.nuxt', '.expo', '.turbo', 'coverage', 'vendor', '.claude', '.vercel', '.netlify']);
 
+/** Pastas cujo código nunca vai para o navegador: scripts, testes, as Edges (supabase/), o servidor. */
+const PASTAS_SEM_NAVEGADOR = new Set(['scripts', 'script', 'tests', 'test', '__tests__', '__mocks__', 'e2e', 'cypress', 'playwright', 'supabase', 'server', '.github']);
+
+/**
+ * O arquivo (caminho relativo, com "/") vai para o navegador? Não vão: o que mora em PASTAS_SEM_NAVEGADOR, os
+ * testes (*.test.*, *.spec.*), o código de servidor (*.server.*, pages/api/, app/api/, as rotas route.ts do
+ * Next), as linguagens só de servidor (Python, Ruby, Go, PHP) e o .env.test. O resto conta como do front.
+ */
+export function vaiParaONavegador(rel: string): boolean {
+  const partes = rel.split('/');
+  const nome = partes.pop() ?? '';
+  if (partes.some((p) => PASTAS_SEM_NAVEGADOR.has(p.toLowerCase()))) return false;
+  if (/\.(test|spec)\.[A-Za-z0-9]+$|\.server\.[A-Za-z0-9]+$|\.(py|rb|go|php)$/i.test(nome)) return false;
+  if (/^\.env\.test(\..+)?$/.test(nome)) return false;
+  const pasta = partes.join('/');
+  if (/(^|\/)(pages|app)\/api(\/|$)/.test(pasta)) return false;
+  if (/^route\.(ts|js|mjs)$/.test(nome) && /(^|\/)app(\/|$)/.test(pasta)) return false;
+  return true;
+}
+
 export interface Candidato {
   url: string;
   /** De onde veio a URL: "app/.env: VITE_SUPABASE_URL". */
@@ -107,7 +127,7 @@ export function acharFonte(raiz: string): Fonte {
       const segredo = tipoDoSegredo(valor);
       if (segredo) {
         // O segredo só é problema quando vai para o navegador (prefixo do empacotador) ou está versionado.
-        if (PREFIXOS_DO_NAVEGADOR.test(nome)) segredos.push({ onde: ondeArq, nome, tipo: segredo });
+        if (PREFIXOS_DO_NAVEGADOR.test(nome) && vaiParaONavegador(ondeArq)) segredos.push({ onde: ondeArq, nome, tipo: segredo });
         continue;
       }
       if (NOME_DA_URL.test(nome) && /^https?:\/\//i.test(valor)) url = [nome, valor];
@@ -134,7 +154,7 @@ export function acharFonte(raiz: string): Fonte {
       const valor = m[4]!;
       const segredo = tipoDoSegredo(valor);
       if (segredo) {
-        segredos.push({ onde: rel(arq), nome: 'código', tipo: segredo });
+        if (vaiParaONavegador(rel(arq))) segredos.push({ onde: rel(arq), nome: 'código', tipo: segredo });
         continue;
       }
       try {
@@ -146,7 +166,7 @@ export function acharFonte(raiz: string): Fonte {
     }
     for (const m of texto.matchAll(/\b(sb_secret_[A-Za-z0-9_-]{10,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/g)) {
       const segredo = tipoDoSegredo(m[1]!);
-      if (segredo && !segredos.some((s) => s.onde === rel(arq))) segredos.push({ onde: rel(arq), nome: 'código', tipo: segredo });
+      if (segredo && vaiParaONavegador(rel(arq)) && !segredos.some((s) => s.onde === rel(arq))) segredos.push({ onde: rel(arq), nome: 'código', tipo: segredo });
     }
   }
   // Sem repetir o mesmo endereço; o de fora antes do desta máquina.
