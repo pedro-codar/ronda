@@ -1,8 +1,11 @@
-# O primeiro uso: o modo rápido
+# O primeiro uso: o mapa por áreas e o modo rápido
 
-É como todo mundo começa. Não precisa de Docker, de Supabase local, de conta de teste nem de perfil: o Ronda lê o
-código do projeto e, com o sim da pessoa, faz algumas leituras SEM LOGIN no projeto hospedado dela, só com a chave
-pública que já está no site. A pessoa tem o primeiro resultado em um minuto e sabe o que fazer a seguir.
+É como todo mundo começa. Não precisa de Docker, de Supabase local, de conta de teste nem de perfil. O primeiro
+`/ronda` lê o repositório e propõe o **mapa das áreas** do sistema, com os nomes que a pessoa reconhece (as telas e
+os módulos: Vendas, Clientes, Produtos, Administração), para ela aprovar. Depois, a inspeção vai **área por área,
+sempre com o sim da pessoa**: em cada área você julga as pistas que a leitura do código apontou e, se o projeto
+hospedado foi achado, prova de fora o que dá para provar sem login. O painel mostra, desde o começo, todas as áreas
+e o que já foi olhado.
 
 Todo comando é `node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" <comando> --projeto <pasta do projeto>` (abaixo,
 `ronda <comando>`), escrito sempre nessa forma: é a forma que a skill libera no Claude Code. A pasta do projeto é a
@@ -10,17 +13,23 @@ raiz do repositório (a que tem `supabase/`, ou o app).
 
 ## Regras do modo rápido
 
-1. **Só leitura, só o próprio projeto, só com o sim.** Nenhum pedido sai antes de a pessoa ver o plano e dizer
+1. **Área por área, sempre com o sim.** Nunca "inspeciono tudo de uma vez": você sugere a próxima área pela ordem
+   do risco, pergunta, e só começa com o sim (`areas comecar` recusa sem ele). Terminou uma área, pergunta de novo.
+2. **Só leitura, só o próprio projeto, só com o sim.** Nenhum pedido sai antes de a pessoa ver o plano e dizer
    sim. Nada de escrita, cadastro, login, Edge ou rajada: a trava do Ronda recusa, e você não tenta outro jeito
    (nem curl, nem WebFetch, nem o navegador).
-2. **Nunca a chave secreta.** O Ronda usa só a chave pública que o repositório entrega ao front. Se ele achar a
-   service_role ou a `sb_secret_` num lugar que vai para o navegador, isso é suspeita crítica; nunca leia o valor
-   nem o repita.
-3. **Sem dado real.** A evidência guarda a contagem, os nomes das colunas e uma amostra mascarada. Nunca peça,
+3. **Nunca a chave secreta.** O Ronda usa só a chave pública que o repositório entrega ao front. Se ele achar a
+   service_role ou a `sb_secret_` num lugar que vai para o navegador, isso é pista crítica; nunca leia o valor nem o
+   repita.
+4. **Sem dado real.** A evidência guarda a contagem, os nomes das colunas e uma amostra mascarada. Nunca peça,
    mostre ou copie um valor lido.
-4. **Nunca "tudo certo".** O rápido vê só o que um visitante sem login vê. O resto (o que precisa de login, a
-   escrita, as Edges) fica como suspeita até o completo provar.
-5. **Pergunte só o necessário:** o sim do plano e, se algo vazou, se é público de propósito. Mais nada.
+5. **Ponto suspeito não é vulnerabilidade.** A pista da leitura do código só vira vulnerabilidade quando você a
+   julga FORTE lendo o código (afirmada pelo código) ou quando a leitura sem login a prova (provada de fora). O
+   painel conta só essas; a pista não julgada aparece só como "N pontos suspeitos" da área.
+6. **Nunca "tudo certo".** O rápido vê o código e o que um visitante sem login vê. O que precisa de login, a
+   escrita e as Edges só o completo prova.
+7. **Pergunte só o necessário:** o sim do mapa, o sim de cada área, o sim do plano de leitura e, se algo vazou, se
+   é público de propósito. Mais nada.
 
 ## 1. A máquina
 
@@ -31,85 +40,156 @@ ronda ambiente
 
 Node abaixo do 24: diga à pessoa que o Ronda precisa do Node 24 ou mais novo (https://nodejs.org) e pare. O
 `ambiente` diz se esta máquina tem Docker e o Supabase CLI; guarde a resposta para o fim. Mesmo com o completo de
-pé, o primeiro uso é o rápido (a não ser que a pessoa tenha pedido o completo).
+pé, o primeiro uso é este (a não ser que a pessoa tenha pedido o completo).
 
-## 2. A leitura do código
+Já existe mapa aprovado (`ronda areas ver` mostra o mapa, a ordem e o estado de cada área)? Pule para o passo 3.
+
+## 2. O mapa das áreas (só no primeiro uso)
 
 ```sh
-ronda rapido ler
+ronda areas propor
 ```
 
-Ele acha o projeto hospedado (a URL e a chave pública no `.env` do front ou no `createClient`) e lê as
-migrations, as policies, as funções, os buckets e as Edges do repositório pelas classes do catálogo. Saem as
-SUSPEITAS, cada uma com a classe, o motivo, onde está e como provar: as que a leitura sem login prova e as que só o
-completo prova. Se quiser entender uma suspeita, abra o arquivo e a linha que ela cita e a página da classe em
-`${CLAUDE_PLUGIN_ROOT}/catalogo/`.
+Ele lê o código (as migrations, as policies, as funções, os buckets, as Edges e o que cada módulo do app chama no
+banco), acha o projeto hospedado (a URL e a chave pública no `.env` do front ou no `createClient`) e grava o
+RASCUNHO em `.ronda/dados/areas/rascunho.json`: uma área por módulo do app, com as tabelas, funções, Edges, buckets
+e pastas que ele usa, e a área `projeto-inteiro` (login, chaves expostas, tempo real e armazenamento, o que vale
+para o sistema todo). O que nenhum módulo chama fica em `sem_area`.
 
-- **Mais de um endereço no repositório:** o Ronda pega o de fora antes do desta máquina e lista os outros. Se não
-  for o certo, pergunte à pessoa qual é o de produção e rode `ronda rapido ler --url <endereço>` (só aceita um dos
-  que o repositório declara).
-- **Não achou o projeto:** diga o que faltou (a URL ou a chave pública) e entregue só as suspeitas do código; a
-  prova de fora fica para quando o front declarar o projeto. Não peça a chave à pessoa no chat.
+O rascunho é dos módulos do código; a pessoa reconhece as **telas**. Leia o menu, as rotas e as telas do app e
+ajuste o rascunho (é o único arquivo que você escreve à mão no Ronda):
 
-## 3. O plano e o sim
+- `titulo`: o nome que a pessoa vê no sistema ("Vendas", "Clientes", "Administração"), nunca o nome técnico;
+  `telas`: as telas da área; `descricao`: uma frase do que a área faz, para quem não é técnico.
+- **Junte** módulos que são da mesma tela; **separe** o que é de telas diferentes; ponha cada item de `sem_area`
+  numa área (o que é do sistema todo vai para `projeto-inteiro`). O `nome` é minúsculo com hífen (vai no `--area`).
+- Entre 3 e 15 áreas costuma ser o certo. Não invente área sem nada dentro.
 
 ```sh
-ronda rapido plano
+ronda areas gravar
 ```
 
-Mostre à pessoa, numa mensagem só e em palavras simples: o host, quantas leituras, o que cada uma lê, e que nada é
-escrito. Pergunte: **"Posso fazer estas N leituras sem login em <host>?"**. Na mesma mensagem, numa linha: "Depois do
-seu sim, o Claude Code pode pedir para aprovar o comando do Ronda (`node "<pasta do plugin>/src/cli.ts" *`); é ele
-que faz as leituras, com a trava de um host só". Espere a resposta.
+Confere o rascunho (nomes que não existem, objeto em duas áreas, objeto sem área viram avisos), grava o mapa e
+calcula a **ordem sugerida pelo risco** (as áreas com as pistas mais graves primeiro). Mostre à pessoa, numa
+mensagem só e em palavras simples: cada área com o nome, as telas e quantos pontos suspeitos o código aponta nela,
+na ordem do risco. Pergunte: **"Este é o mapa do seu sistema. Aprova, ou quer renomear, juntar ou dividir alguma
+área?"** Na mesma mensagem, numa linha: "Depois da sua resposta, o Claude Code pode pedir para aprovar o comando do
+Ronda (`node "<pasta do plugin>/src/cli.ts" *`)". Espere a resposta.
 
-- **Sim:** `ronda rapido aprovar --por "<nome da pessoa, ou 'a pessoa, na conversa'>"`. A aprovação fica gravada com
-  a data e o host; as próximas rodadas no mesmo host não perguntam de novo (o plano ainda é mostrado).
-- **Não, ou ninguém para responder** (rodada sem conversa): não aprove por ela. Pule para o passo 5 só com as
-  suspeitas do código e diga que a prova de fora espera o sim.
+- **Mudanças:** ajuste o rascunho e rode `areas gravar` de novo; mostre o que mudou e pergunte outra vez.
+- **Sim:** `ronda areas aprovar --por "<nome da pessoa, ou 'a pessoa, na conversa'>"`. Mudar as áreas depois
+  (renomear, juntar, mover objeto) tira a aprovação: o `gravar` avisa, e você pergunta de novo.
+- Depois do sim: `ronda situacao --abrir`. O painel nasce com todas as áreas "Não inspecionada" e os pontos
+  suspeitos de cada uma.
 
-## 4. A prova de fora
+## 3. Uma área por vez, com o sim
+
+Sugira **uma** área: a primeira da ordem do risco que ainda não foi olhada (o `areas aprovar`, o `areas fechar` e
+o `areas ver` dizem qual). Pergunte: **"Posso olhar a área <título> agora? São N pontos suspeitos no código."** Se
+a pessoa preferir outra, é a dela. Com o sim:
 
 ```sh
-ronda rapido provar
+ronda areas comecar <área> --por "<quem disse sim>"
+ronda areas pistas <área>
 ```
 
-Leia o resultado pelo [juiz](JUIZ.md) (a regra "provado de fora"). Cada leitura sai como `VAZOU`, `nada lido`,
-`recusado`, `não existe` ou `inconclusivo`; o que vazou vira achado `F-NNN` com o nível `provado de fora` e o
-conserto proposto.
+## 4. O julgamento das pistas da área
 
-Se algo vazou, pergunte à pessoa **uma vez, numa mensagem só**, se algum é público de propósito (a vitrine do site,
-a lista de planos), com o padrão "não é público" para quem não responder. O que ela confirmar:
-`ronda rapido publico <objeto> --motivo "<as palavras dela>" --por "<quem>"`. Vai para o perfil
-(`.ronda/publico.json`) e não é lido nem cobrado de novo.
+Para cada pista, abra o arquivo e a linha que ela cita e a página da classe em `${CLAUDE_PLUGIN_ROOT}/catalogo/`
+(o "como provar" diz o que confirmar no código). Decida:
 
-## 5. O que dizer no fim
+- **FORTE**: o código afirma a vulnerabilidade (a tabela sem RLS com o anon lendo, a policy `using (true)` numa
+  tabela de outra empresa, a função `security definer` sem conferir quem chama). O `motivo` é o que o código mostra.
+- **DESCARTADA**: não é vulnerabilidade, com o motivo escrito (a policy de outra migration fecha, a tabela é
+  pública de propósito, a coluna não existe mais). Nunca descarte sem ler o código.
+
+Várias pistas da mesma causa são **uma** vulnerabilidade só (um julgamento com todas as pistas). Escreva o
+julgamento em `.ronda/dados/areas/julgar-<área>.json`, uma lista:
+
+```json
+[
+  { "pistas": ["<id>", "<id>"], "veredito": "forte", "perigo": "alto",
+    "motivo": "<o que o código mostra, técnico>",
+    "titulo": "<o que a vulnerabilidade permite, numa frase>",
+    "descricao": "<o que acontece, para quem não é técnico>",
+    "risco": "<o que alguém de fora consegue fazer e o que isso expõe>",
+    "corrigir": "<o que precisa ser feito no sistema, não o pedido ao Claude>",
+    "causa": "<a causa técnica: o objeto e a regra que falta>" },
+  { "pistas": ["<id>"], "veredito": "descartada", "motivo": "<por que não é vulnerabilidade>" }
+]
+```
+
+O `titulo`, a `descricao`, o `risco` e o `corrigir` vão para o painel na camada de quem não é técnico: linguagem
+formal e direta, um pouco descritiva, sempre "vulnerabilidade" (nunca "furo"), sem nome de tabela quando der para
+dizer pela tela ("o cadastro de clientes", não "public.clientes"). O técnico (`motivo`, `causa`, os objetos) vai
+nos "Detalhes técnicos".
 
 ```sh
+ronda areas julgar <área> --arquivo .ronda/dados/areas/julgar-<área>.json
+```
+
+Cada FORTE vira um achado `F-NNN` com o nível **afirmado pelo código**; cada descartada fica no painel com o motivo.
+Julgar de novo a mesma pista não duplica o achado.
+
+## 5. A prova de fora da área (se o projeto hospedado foi achado)
+
+Só quando o `areas propor` achou a URL e a chave pública do projeto. Sem isso, pule para o passo 6: o que
+precisaria da prova de fora fica afirmado pelo código.
+
+```sh
+ronda rapido plano --area <área>
+```
+
+Só os objetos da área entram. Na primeira vez, mostre à pessoa, numa mensagem só: o host, quantas leituras, o que
+cada uma lê, e que nada é escrito. Pergunte: **"Posso fazer estas N leituras sem login em <host>?"** (com a linha
+sobre a aprovação do comando do Ronda). Com o sim: `ronda rapido aprovar --por "<quem>"`. A aprovação fica gravada
+com a data e o host; nas próximas áreas o plano diz "já aprovado" e você só mostra o que vai ler. Sem sim, ou sem
+ninguém para responder: não aprove por ela; siga para o passo 6.
+
+```sh
+ronda rapido provar --area <área>
+```
+
+Leia o resultado pelo [juiz](JUIZ.md) (a regra "provado de fora"). O que vazou vira achado `provado de fora` (o
+afirmado pelo código que vazou sobe de nível, com a evidência). Se algo vazou, pergunte **uma vez, numa mensagem
+só**, se algum é público de propósito (a vitrine do site, a lista de planos), com o padrão "não é público" para
+quem não responder. O que ela confirmar: `ronda rapido publico <objeto> --motivo "<as palavras dela>" --por
+"<quem>"`.
+
+## 6. Fechar a área e dizer o que achou
+
+```sh
+ronda areas fechar <área>
 ronda situacao --abrir
 ```
 
-(Sem navegador, ou numa rodada sem conversa, `ronda situacao`.) Escreva para quem não é especialista, curto:
+O `fechar` recusa se faltar pista sem julgamento. Fechada, a área fica **olhada pelo código** no painel (o
+"inspecionada" é do completo, com a prova de cada vulnerabilidade). Sem navegador, ou numa rodada sem conversa,
+`ronda situacao`. Escreva para quem não é especialista, curto:
 
-1. **O que foi provado de fora:** cada achado numa linha, com o que qualquer pessoa na internet consegue ver e o
-   conserto em uma frase.
-2. **As suspeitas:** quantas, as mais graves numa linha cada, e que são o que o código aponta, ainda sem prova.
-3. **A frase honesta do painel:** "X suspeitas, Y provadas de fora; o completo prova o resto". Nunca "está seguro".
-4. **O próximo passo, um só:** consertar o que foi provado de fora (abaixo) e, para o resto, o completo:
+1. **O que a área tem:** cada vulnerabilidade numa linha, com o que permite e o que precisa ser feito para
+   corrigir; e quantos pontos suspeitos foram descartados.
+2. **A frase honesta:** o que foi olhado (esta área, pelo código, e o que foi provado de fora) e o que falta (as
+   outras áreas; o que precisa de login, que só o completo prova). Nunca "está seguro".
+3. **A próxima área:** "A próxima pelo risco é <título>, com N pontos suspeitos. Posso olhar?" E espere.
+4. Quando a pessoa parar, ou todas as áreas forem olhadas, o próximo passo é o completo:
    - o `ambiente` viu Docker e o Supabase CLI: ofereça **"eu configuro o completo agora"** (é o
-     [`INICIAR.md`](INICIAR.md); ele sobe o Supabase local do projeto e cria as contas de teste);
+     [`INICIAR.md`](INICIAR.md); ele usa as áreas deste mapa);
    - não viu: diga numa frase o que o completo precisa (o Docker e o Supabase CLI) e o que ele prova a mais.
 5. Se o Claude Code pediu alguma permissão no caminho, diga qual foi e por quê.
 
-## Consertar o que foi provado de fora
+## Corrigir o que foi achado
 
-O conserto é código do projeto: uma migration nova em `supabase/migrations/` com o que o achado propõe (o RLS, a
+A correção é código do projeto: uma migration nova em `supabase/migrations/` com o que o achado propõe (o RLS, a
 policy, o `revoke` do anon, a view com `security_invoker`, o bucket privado). Não mude uma migration que já existe.
-Só escreva o conserto se a pessoa pedir; mostre a migration antes. A pessoa publica (`supabase db push`, ou o SQL no
-painel do projeto); o Ronda nunca publica nem escreve na produção. Depois de publicado:
+Só escreva a correção se a pessoa pedir; mostre a migration antes. A pessoa publica (`supabase db push`, ou o SQL no
+painel do projeto); o Ronda nunca publica nem escreve na produção. Depois de publicado, para o que foi provado de
+fora:
 
 ```sh
 ronda rapido reteste F-NNN
 ```
 
 É a mesma leitura sem login, só daquele achado: se agora não lê nada, o achado fecha. Se ainda lê, continua aberto
-e o reteste diz o que voltou.
+e o reteste diz o que voltou. O que é só afirmado pelo código fecha pelo completo (o `INSPECIONAR.md` prova e o
+reteste fecha).

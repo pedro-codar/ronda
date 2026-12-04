@@ -44,7 +44,9 @@ function dadosComAchados(dados: string): void {
   const ev = (id: string, rotulo: string) =>
     escreve(join(dados, 'evidencias', 'tarefas', '2026-12-02', `${id}-${rotulo}.json`), {
       id: `2026-12-02/${id}`,
-      response: { status: 200, body: `[{"titulo":"RESPOSTA-DA-API-${id}","token":"${JWT}"}]` },
+      como: rotulo.includes('controle') ? 'membro-a' : 'membro-b',
+      curl: `curl -s "http://127.0.0.1:56321/rest/v1/tarefas?select=*" -H "apikey: $ANON_KEY" -H "Authorization: Bearer $TOKEN_MEMBRO_B" -H "x-teste: ${JWT}"`,
+      response: { status: 200, headers: { 'content-range': '0-0/1' }, body: `[{"titulo":"RESPOSTA-DA-API-${id}","token":"${JWT}"}]`, bodyLength: 60, cut: false },
     });
   ev('001', 'controle');
   ev('002', 'ataque');
@@ -151,10 +153,12 @@ test('sem perfil e sem dados: a página avisa que falta o iniciar', async () => 
   const saida: string[] = [];
   assert.equal(await rodar(['situacao', '--projeto', dir], (t) => saida.push(t)), SAIDA.ok);
   const html = readFileSync(join(dir, '.ronda', 'dados', 'situacao.html'), 'utf8');
-  assert.match(html, /Falta o perfil do projeto/);
-  assert.match(html, /\/ronda iniciar/);
+  assert.match(html, /<h1>Segurança do sistema<\/h1>/);
+  assert.match(html, /Ainda não há o mapa das áreas/);
+  assert.match(html, /Peça ao Claude "\/ronda"/);
   assert.match(html, /Ainda não dá para dizer/);
-  assert.doesNotMatch(html, /Placar por área/);
+  assert.doesNotMatch(html, /Áreas do sistema/);
+  assert.doesNotMatch(html, /furo/i, 'o painel fala em vulnerabilidade');
   assert.match(saida.join('\n'), /situacao\.html/);
 });
 
@@ -164,7 +168,8 @@ test('com perfil e sem dados: avisa que falta inspecionar e põe toda área como
   assert.deepEqual(s.areas.map((a) => a.nome), ['organizacao', 'tarefas', 'cobranca', 'tempo-real']);
   const html = paginaDaSituacao(s);
   assert.match(html, /Ainda não há inspeção/);
-  assert.equal(html.match(/nunca inspecionada</g)?.length, 4);
+  assert.equal(html.match(/>Não inspecionada</g)?.length, 4);
+  assert.match(html, /0 de 4<\/b><span>áreas inspecionadas/);
   assert.match(resposta(s).detalhe, /Nenhuma área foi inspecionada/);
 });
 
@@ -181,8 +186,8 @@ test('com achados: o topo responde, o crítico vem primeiro, cada um com classe,
   const s = lerSituacao({ raiz: dir, rondaDir: join(dir, '.ronda'), dadosDir: join(dir, '.ronda', 'dados') }, fichasDoCatalogo(CATALOGO), new Date('2026-12-03T12:00:00Z'));
   const r = resposta(s);
   assert.equal(r.tom, 'perigo');
-  assert.equal(r.titulo, 'Não. Há 3 furos abertos: 1 crítico, 1 alto e 1 médio.');
-  assert.match(r.detalhe, /1 já tem o conserto provado numa branch e espera entrar no ar/);
+  assert.equal(r.titulo, 'Não. Há 3 vulnerabilidades abertas: 1 crítica, 1 alta e 1 média.');
+  assert.match(r.detalhe, /1 já tem a correção comprovada numa branch e espera entrar no ar/);
   assert.match(r.detalhe, /3 áreas ainda não foram inspecionadas/);
 
   assert.deepEqual(s.achados.map((a) => a.id), ['F-002', 'F-001', 'F-004', 'F-003', 'F-005']);
@@ -226,16 +231,38 @@ test('com achados: o topo responde, o crítico vem primeiro, cada um com classe,
   assert.match(html, /<a href="file:\/\/[^"]*catalogo\/rls-ausente-ou-frouxo\.md">Tabela ou view que não separa as empresas/);
   assert.match(html, /Tabela ou view que não separa as empresas \(RLS ausente ou frouxo\)<\/a> <span class="pequeno">\(do catálogo do Ronda\)<\/span>/, 'o achado diz de qual catálogo veio a classe');
   assert.match(html, /<a href="evidencias\/tarefas\/2026-12-02\/002-ataque\.json"><code>2026-12-02\/002<\/code><\/a>/);
-  assert.match(html, /<a href="relatorios\/2026-12-02-tarefas\.md">relatório<\/a>/);
-  assert.match(html, /fechado pelo reteste em 02\/12\/2026/);
-  assert.match(html, /Corrigidos numa branch, esperando entrar no ar \(1\)/);
-  assert.match(html, /<b>Antes do conserto<\/b>[^]*?<a href="evidencias\/tarefas\/2026-12-02\/002-ataque\.json">/);
-  assert.match(html, /<b>Depois do conserto<\/b>[^]*?branch <code>ronda\/conserto-2026-12-02<\/code>, commit <code>abc1234<\/code>[^]*?ataque recusado <a href="evidencias\/tarefas\/2026-12-02\/005-depois-ataque\.json">/);
+  assert.match(html, /<a href="relatorios\/2026-12-02-tarefas\.md">Relatório da inspeção<\/a>/);
+  assert.match(html, /Já corrigidas nesta área: <code>F-004<\/code> \(projetos de outra organização aparecem na lista\)/);
+  assert.match(html, /<span class="estado">Corrigida numa branch, falta publicar<\/span><span class="fid">F-003<\/span>/);
+  assert.match(html, /<b>Antes da correção<\/b>[^]*?<a href="evidencias\/tarefas\/2026-12-02\/002-ataque\.json">/);
+  assert.match(html, /<b>Depois da correção<\/b>[^]*?branch <code>ronda\/conserto-2026-12-02<\/code>, commit <code>abc1234<\/code>[^]*?ataque recusado <a href="evidencias\/tarefas\/2026-12-02\/005-depois-ataque\.json">/);
   assert.match(html, /controle ainda passa <a href="evidencias\/tarefas\/2026-12-02\/004-depois-controle\.json">/);
-  assert.match(html, /Sem regressão: 7 provas protegido refeitas/);
-  assert.ok(html.indexOf('Furos abertos') < html.indexOf('Corrigidos numa branch'));
-  assert.match(html, /lista pública de propósito/);
-  assert.match(html, /<tr class="nunca">/);
+  assert.match(html, /Sem regressão: 7 provas de proteção refeitas/);
+  assert.match(html, /Aceitas de propósito[^]*lista pública de propósito/);
+  assert.match(html, />Não inspecionada</);
+  assert.match(html, />Inspecionada<\/span><span class="nome">Tarefas<\/span>/);
+  assert.match(html, /inspecionada em 02\/12\/2026/);
+
+  // O topo: os totais por gravidade e as áreas inspecionadas.
+  assert.match(html, /<b>3<\/b><span>vulnerabilidades abertas<\/span>/);
+  assert.match(html, /<b>1<\/b><span>críticas<\/span>/);
+  assert.match(html, /<b>1 de 4<\/b><span>áreas inspecionadas/);
+  // A área mais grave vem primeiro e abre; a vulnerabilidade tem o selo da gravidade, o título e o F-NNN.
+  assert.ok(html.indexOf('<span class="nome">Cobranca</span>') < html.indexOf('<span class="nome">Tarefas</span>'), 'a área com a crítica vem antes');
+  assert.match(html, /<details class="area barra-critico" open>/);
+  assert.match(html, /<span class="selo s-alto">Alta<\/span><span class="titulo">Um membro de outra organização lê as tarefas desta<\/span><span class="fid">F-001<\/span>/);
+  assert.doesNotMatch(html, />Aberta</, 'o painel nunca escreve "Aberta"');
+  assert.doesNotMatch(html, /furo/i, 'o painel fala em vulnerabilidade');
+  // As duas camadas: a de quem não é técnico e, fechada, a técnica com o curl de variáveis e a resposta mascarada.
+  const f1html = html.slice(html.indexOf('<span class="fid">F-001</span>'), html.indexOf('</details>\n        </details>', html.indexOf('<span class="fid">F-001</span>')));
+  for (const rotulo of ['Descrição', 'Risco', 'Como corrigir']) assert.match(f1html, new RegExp(`<div class="rotulo">${rotulo}</div>`));
+  assert.match(f1html, /policy que confere a organização do membro/);
+  assert.match(f1html, /<details class="tecnico">\s*<summary>Detalhes técnicos<\/summary>/);
+  assert.match(f1html, /<b>Objetos envolvidos:<\/b> <code>tarefas<\/code>/);
+  assert.match(f1html, /<pre>curl -s &quot;\$SUPABASE_URL\/rest\/v1\/tarefas\?select=\*&quot; \\\n  -H &quot;apikey: \$ANON_KEY&quot; \\\n  -H &quot;Authorization: Bearer \$TOKEN_MEMBRO_B&quot;/);
+  assert.match(f1html, /Resposta obtida: HTTP 200, 1 registro, colunas titulo, token, amostra mascarada/);
+  assert.match(f1html, /A conta de teste membro-a, que tem direito ao dado, fez o pedido/);
+  assert.doesNotMatch(html, /127\.0\.0\.1|56321/, 'o endereço vira $SUPABASE_URL');
   assert.match(html, /id="pendencias"/);
   assert.match(html, /Content-Security-Policy" content="default-src 'none'/);
   assert.doesNotMatch(html, /<script|https?:\/\//i, 'sem script e sem endereço de fora');

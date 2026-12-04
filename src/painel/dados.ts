@@ -1,7 +1,9 @@
-// O que o painel da situação lê, e só lê: o perfil (.ronda/perfil.json), os achados (dados/achados.json), os
-// registros das rodadas (dados/inspecoes/) e os NOMES dos arquivos de evidência (nunca o conteúdo: a página
-// não leva resposta da API). Daqui sai um retrato pronto para a página, sem HTML.
-import { existsSync, readdirSync } from 'node:fs';
+// O que o painel da situação lê, e só lê: o mapa das áreas (dados/areas/), o perfil (.ronda/perfil.json), os
+// achados (dados/achados.json), os registros das rodadas (dados/inspecoes/), a leitura do código do modo rápido e
+// as evidências da prova de cada vulnerabilidade, das quais sai só o pedido (com as chaves como variáveis) e a
+// forma da resposta (o status, quantos registros, as colunas e uma amostra mascarada): nunca um valor lido.
+// Daqui sai um retrato pronto para a página, sem HTML.
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { baseName, DANGERS, loadFindingStates, loadInspections, nivelDe, type Danger, type FindingState, type Inspection, type InspectionResult, type Nivel } from '../achados.ts';
 import { lerJson, pastasDoRapido, type Rodada as RodadaDeFora, type VereditoDeFora } from '../rapido/de-fora.ts';
@@ -10,7 +12,10 @@ import { briefDoAchado } from '../brief.ts';
 import { lerEmCurso, lerHistorico, MINUTOS_DA_RODADA, type Rodada } from '../agenda.ts';
 import { exclusivoAtual, pistaDoExclusivo } from '../exclusivo.ts';
 import { reservas } from '../pista.ts';
-import { evidenceFile } from '../evidencia.ts';
+import { evidenceFile, readEvidence, redact, type Evidence } from '../evidencia.ts';
+import { areaDoObjeto, contarPorPerigo, estadoDaArea, inspecoesDasAreas, lerMapa, pistasPorArea, type EstadoDaArea, type MapaDeAreas } from '../areas.ts';
+import { amostraMascarada, type EvidenciaDeFora } from '../rapido/de-fora.ts';
+import { SEM_LOGIN } from '../perfil.ts';
 import { lerEstadoDoLab, type EstadoDoLab } from '../laboratorio.ts';
 import { lerPendencias, naCaixa, type Pendencia } from '../pendencias.ts';
 import { carregarPerfil, PerfilInvalido, temPerfil, type Area } from '../perfil-projeto.ts';
@@ -64,6 +69,19 @@ export interface AchadoNoPainel {
   nivel: Nivel;
   /** O brief de conserto (relativo a .ronda/dados/, com /), no achado aberto ou corrigido que tem um. */
   brief?: string;
+  /** A área em que o painel o mostra (a do mapa, quando o achado foi registrado com outro nome, como "de-fora"). */
+  areaNoPainel: string;
+  /** A camada de quem não é técnico. */
+  titulo: string;
+  descricao: string;
+  risco: string;
+  corrigir?: string;
+  /** A camada técnica. */
+  causa?: string;
+  objetos: string[];
+  comprovacao: string;
+  /** O pedido para reproduzir (as chaves como variáveis, nunca o valor) e a resposta obtida, mascarada. */
+  reproduzir?: { curl: string; resposta: string };
 }
 
 /** O modo rápido no painel: as suspeitas que ainda não viraram achado e a última leitura de fora. */
@@ -97,9 +115,23 @@ export interface ProvaNoPainel {
 
 export interface AreaNoPainel {
   nome: string;
+  /** Como a pessoa chama a área (o título do mapa; sem mapa, o nome). */
+  titulo: string;
   descricao?: string;
-  /** A área não está no perfil (achado ou rodada de uma área que saiu ou de antes do perfil). */
+  telas?: string[];
+  /** A área não está no mapa nem no perfil (achado ou rodada de uma área que saiu ou de antes deles). */
   foraDoPerfil: boolean;
+  estado: EstadoDaArea;
+  /** As vulnerabilidades expostas, por gravidade: [crítica, alta, média, baixa]. */
+  porPerigo: number[];
+  /** As pistas da leitura do código ainda não julgadas nem provadas: só contagem, não vulnerabilidade. */
+  pontosSuspeitos: number;
+  /** As pistas descartadas no julgamento, com o motivo escrito. */
+  descartadas: Array<{ objeto: string; motivo: string }>;
+  /** A leitura do código: quando começou e quando fechou (olhada pelo código). */
+  olhada?: { inicio: string; fim?: string };
+  /** A posição na ordem sugerida pelo risco (o mapa), para desempatar. */
+  ordem: number;
   abertos: number;
   fechados: number;
   aceitos: number;
@@ -134,6 +166,8 @@ export interface Situacao {
   briefs: Record<string, string>;
   /** O que corre agora (várias inspeções ao mesmo tempo, cada uma na sua pista). */
   agora?: AgoraNoPainel;
+  /** O mapa das áreas: aprovado ou não, ou o erro de leitura. Sem mapa: undefined. */
+  mapa?: { aprovado?: { por: string; data: string }; erro?: string };
 }
 
 const ABERTO = (s: FindingState['status']) => s === 'aberto' || s === 'corrigido';
@@ -160,7 +194,7 @@ export function ondeEsta(f: Pick<FindingState, 'status' | 'live'>, testadoNoCodi
   return `Aceito; o que está no ar (commit ${l.commit}) recusa.`;
 }
 const ID_DE_EVIDENCIA = /\b\d{4}-\d{2}-\d{2}\/\d{3,}\b/g;
-const PREFIXO_DO_REGISTRO = /^(?:Registrado na inspeção\.|Provado de fora \([^)]*\)\.)\s*/;
+const PREFIXO_DO_REGISTRO = /^(?:Registrado na inspeção\.|Provado de fora \([^)]*\)\.|Afirmado pelo código \([^)]*\)\.)\s*/;
 const CONSERTO = /\bconserto(?: proposto)?\s*:\s*/i;
 
 /** Caminho relativo a .ronda/dados/, com barras para a frente (é o href da página). */
@@ -194,6 +228,118 @@ function resultadosDoAchado(f: FindingState, inspecoes: readonly Inspection[]): 
   return out;
 }
 
+// ---------------------------------------------------------------------------------------------------------
+// A reprodução: o pedido (com as chaves como variáveis) e a forma da resposta, nunca um valor lido
+
+/** O curl com o endereço e as chaves como variáveis ($SUPABASE_URL, $ANON_KEY, $TOKEN_...). */
+export function curlComVariaveis(curl: string): string {
+  return redact(curl)
+    .replace(/\$CHAVE_PUBLICA\b/g, '$ANON_KEY')
+    .replace(/(["'])https?:\/\/[^/"'\s]+/g, '$1$SUPABASE_URL')
+    .replace(/ (-H |-X |-d |-F |--data-binary )/g, ' \\\n  $1');
+}
+
+const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+
+function amostraEmTexto(a: Record<string, string> | string | undefined): string {
+  if (a === undefined) return '';
+  if (typeof a === 'string') return a;
+  const campos = Object.entries(a).slice(0, 8).map(([k, v]) => `${k}: ${v}`);
+  return campos.length ? `{ ${campos.join(', ')}${Object.keys(a).length > 8 ? ', ...' : ''} }` : '';
+}
+
+/** A forma da resposta de uma evidência do completo: o status, quantos registros, as colunas e a amostra mascarada. */
+export function respostaMascarada(r: Evidence['response']): string {
+  const partes = [`HTTP ${r.status}`];
+  const total = /\/(\d+)$/.exec(r.headers?.['content-range'] ?? '')?.[1];
+  let corpo: unknown;
+  try {
+    corpo = r.body ? JSON.parse(r.body) : undefined;
+  } catch {
+    corpo = undefined;
+  }
+  if (Array.isArray(corpo)) {
+    partes.push(total !== undefined ? plural(Number(total), 'registro', 'registros') : `${plural(corpo.length, 'registro', 'registros')}${r.cut ? ' (ou mais)' : ''}`);
+    const primeiro = corpo[0];
+    if (primeiro && typeof primeiro === 'object' && !Array.isArray(primeiro)) {
+      partes.push(`colunas ${Object.keys(primeiro).slice(0, 10).join(', ')}`);
+      partes.push(`amostra mascarada ${amostraEmTexto(amostraMascarada(primeiro))}`);
+    }
+  } else if (corpo && typeof corpo === 'object') {
+    const campos = Object.keys(corpo as object);
+    partes.push(campos.length ? `objeto com os campos ${campos.slice(0, 10).join(', ')}` : 'objeto vazio');
+  } else if (corpo !== undefined) partes.push(`valor ${amostraEmTexto(amostraMascarada(corpo))}`);
+  else if (r.bodyLength) partes.push(`${r.bodyLength} bytes de resposta`);
+  else partes.push('sem corpo');
+  return partes.join(', ');
+}
+
+const quem = (como: string) => (como === SEM_LOGIN ? 'sem login' : `a conta de teste ${como}`);
+
+/** A reprodução de um achado provado de fora: a evidência da leitura sem login. */
+function reproducaoDeFora(dados: string, id: string): { curl: string; resposta: string; comprovacao: string } | undefined {
+  const [dia, n] = id.split('/');
+  const arquivo = join(dados, 'rapido', 'evidencias', dia!, `${n}.json`);
+  let ev: EvidenciaDeFora;
+  try {
+    ev = JSON.parse(readFileSync(arquivo, 'utf8')) as EvidenciaDeFora;
+  } catch {
+    return undefined;
+  }
+  const partes = [`HTTP ${ev.status}`];
+  if (ev.contagem !== null) partes.push(plural(ev.contagem, ev.tipo === 'bucket' ? 'arquivo' : 'registro', ev.tipo === 'bucket' ? 'arquivos' : 'registros'));
+  if (ev.colunas.length) partes.push(`colunas ${ev.colunas.slice(0, 10).join(', ')}`);
+  const amostra = amostraEmTexto(ev.amostra);
+  if (amostra) partes.push(`amostra mascarada ${amostra}`);
+  return {
+    curl: curlComVariaveis(ev.curl),
+    resposta: partes.join(', '),
+    comprovacao: `Em ${dataCurta(ev.data)}, sem login e apenas com a chave pública que está no site, a leitura de ${ev.objeto.replace(/^bucket:/, 'bucket ')} no projeto hospedado ${ev.explicacao.replace(/\.$/, '')}.`,
+  };
+}
+
+/** A reprodução de um achado do completo: o controle e o ataque da prova. */
+function reproducaoDoCompleto(area: string, controle: string | undefined, ataque: string | undefined, raiz: string): { curl: string; resposta: string; comprovacao: string } | undefined {
+  // Evidência velha ou incompleta (sem o curl ou sem a resposta) não derruba o painel: fica sem a reprodução.
+  const completa = (e: Evidence | undefined) => (e && typeof e.curl === 'string' && e.response && typeof e.response.status === 'number' ? e : undefined);
+  const at = completa(ataque ? readEvidence(area, ataque, raiz) : undefined);
+  if (!at) return undefined;
+  const ct = completa(controle ? readEvidence(area, controle, raiz) : undefined);
+  const r = respostaMascarada(at.response);
+  const comprovacao = ct
+    ? `${quem(ct.como).replace(/^./, (c) => c.toUpperCase())}, que tem direito ao dado, fez o pedido e obteve ${respostaMascarada(ct.response).split(', ').slice(0, 2).join(', ')}. ${quem(at.como).replace(/^./, (c) => c.toUpperCase())}, que não devia ter acesso, fez o mesmo pedido e obteve ${r.split(', ').slice(0, 2).join(', ')}.`
+    : `${quem(at.como).replace(/^./, (c) => c.toUpperCase())}, que não devia ter acesso, fez o pedido e obteve ${r.split(', ').slice(0, 2).join(', ')}.`;
+  return { curl: curlComVariaveis(at.curl), resposta: r, comprovacao };
+}
+
+const dataCurta = (iso: string) => {
+  const [y, m, d] = iso.slice(0, 10).split('-');
+  return `${d}/${m}/${y}`;
+};
+
+/** A primeira frase (o título quando quem registrou não escreveu um). */
+function primeiraFrase(s: string): string {
+  const t = s.replace(/\s+/g, ' ').trim();
+  const m = /^(.{20,180}?[.;:])(\s|$)/.exec(t);
+  const f = (m ? m[1]! : t.slice(0, 180)).replace(/[.;:]$/, '');
+  return f.charAt(0).toUpperCase() + f.slice(1);
+}
+
+const RISCO_DO_PERIGO: Record<Danger, string> = {
+  critico: 'A gravidade é crítica: a exploração é simples e expõe ou altera dados de outras pessoas ou empresas.',
+  alto: 'A gravidade é alta: a exploração expõe ou altera dados que deviam ser restritos.',
+  medio: 'A gravidade é média: a exposição é limitada, mas revela informação que devia ser restrita.',
+  baixo: 'A gravidade é baixa: hoje expõe pouco, mas enfraquece a proteção do sistema.',
+};
+
+function riscoPadrao(f: Pick<FindingState, 'attacker' | 'danger'>): string {
+  const quemExplora =
+    f.attacker === SEM_LOGIN
+      ? 'Qualquer pessoa na internet, sem login, consegue explorar esta vulnerabilidade.'
+      : 'Uma conta do sistema, sem a permissão devida, consegue explorar esta vulnerabilidade.';
+  return `${quemExplora}${f.danger ? ` ${RISCO_DO_PERIGO[f.danger]}` : ''}`;
+}
+
 function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalogo: ReadonlyMap<string, FichaDaClasse>, dados: string, evidencias: string, usaLab: boolean): AchadoNoPainel {
   const evidenciasDoAr = join(dados, 'laboratorio', 'evidencias');
   const registro = separarNota(f.history[0]?.note ?? '');
@@ -209,7 +355,7 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
     classe = { id: comClasse.class, ...(ficha ? { titulo: ficha.titulo, arquivo: ficha.arquivo } : {}), ...(camada ? { camada } : {}) };
   }
   if (!classe && f.nivel === 'provado de fora') {
-    const id = /Classe ([a-z0-9-]+):/.exec(f.history[0]?.note ?? '')?.[1];
+    const id = /\bClasse ([a-z0-9-]+):/.exec(f.history[0]?.note ?? '')?.[1];
     const ficha = id ? catalogo.get(id) : undefined;
     if (id) classe = { id, ...(ficha ? { titulo: ficha.titulo, arquivo: ficha.arquivo, camada: ficha.camada } : {}) };
   }
@@ -248,7 +394,7 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
   // As evidências da leitura de fora (rapido/evidencias/<dia>/<hora>-<n>.json): a prova e os retestes.
   if (f.nivel === 'provado de fora') {
     for (const e of f.history) {
-      for (const m of e.note.matchAll(/(\d{4}-\d{2}-\d{2})\/(\d{6}-\d{3})/g)) {
+      for (const m of e.note.matchAll(/\b(\d{4}-\d{2}-\d{2})\/(\d{6}-\d{3})\b/g)) {
         const id = `${m[1]}/${m[2]}`;
         if (evs.some((x) => x.id === id)) continue;
         const arquivo = join(dados, 'rapido', 'evidencias', m[1]!, `${m[2]}.json`);
@@ -282,6 +428,19 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
 
   const onde = ondeEsta(f, f.status !== 'aberto' || doCodigo.length > 0, usaLab);
   const pastaDaArea = join(evidencias, f.area);
+  // A reprodução: a evidência que provou (a leitura de fora, ou o controle e o ataque do completo).
+  const nivel = nivelDe(f);
+  const idDeFora = nivel === 'provado de fora' ? evs.find((e) => e.papel === 'leitura sem login')?.id : undefined;
+  const repro = idDeFora ? reproducaoDeFora(dados, idDeFora) : prova ? reproducaoDoCompleto(f.area, prova.control, prova.attack, provaDoAr ? evidenciasDoAr : evidencias) : undefined;
+  const t = f.texto ?? {};
+  const comprovacao =
+    repro?.comprovacao ??
+    (nivel === 'afirmado pelo código'
+      ? `Afirmada pela leitura do código em ${dataCurta(f.history[0]?.date ?? '')}; ainda não foi reproduzida com uma requisição. ${f.attacker === SEM_LOGIN ? 'A leitura sem login do projeto hospedado prova, com o sim da pessoa.' : 'O modo completo prova, com as contas de teste no Supabase local.'}`
+      : nivel === 'provado de fora'
+        ? 'Provada de fora, pela leitura sem login do projeto hospedado (a evidência está nos arquivos abaixo).'
+        : 'Provada no ambiente local, com uma conta que tem direito (o controle) e uma que não tem (o ataque); as evidências estão nos arquivos abaixo.');
+  const conserto = consertoDoAchado ?? daClasse;
   const brief = ABERTO(f.status) ? briefDoAchado(dados, f.id) : undefined;
   const desde = [...f.history].reverse().find((e) => e.status === f.status)?.date ?? f.history[0]?.date ?? '';
   return {
@@ -302,8 +461,17 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
     ...(f.live ? { noAr: { estado: f.live.verdict, commit: f.live.commit, ...(f.live.since ? { desde: f.live.since } : {}), data: f.live.date } } : {}),
     ...(onde ? { onde } : {}),
     exposto: EXPOSTO(f.status, f.live),
-    nivel: nivelDe(f),
+    nivel,
     ...(brief ? { brief: rel(dados, brief) } : {}),
+    areaNoPainel: f.area,
+    titulo: t.titulo ?? (registro.oQueE ? primeiraFrase(registro.oQueE) : f.target),
+    descricao: t.descricao ?? (registro.oQueE || `Vulnerabilidade em ${f.target}.`),
+    risco: t.risco ?? riscoPadrao(f),
+    ...(t.corrigir ?? conserto ? { corrigir: t.corrigir ?? conserto! } : {}),
+    ...(t.causa ?? classe?.titulo ? { causa: t.causa ?? classe!.titulo! } : {}),
+    objetos: t.objetos?.length ? t.objetos : [f.target],
+    comprovacao,
+    ...(repro ? { reproduzir: { curl: repro.curl, resposta: repro.resposta } } : {}),
   };
 }
 
@@ -375,21 +543,58 @@ export function lerSituacao(
     .map((f) => montarAchado(f, inspecoes, catalogo, dados, evidencias, usa))
     .sort((a, b) => ordemDoPerigo(a.perigo) - ordemDoPerigo(b.perigo) || a.id.localeCompare(b.id, 'pt-BR', { numeric: true }));
 
+  // O mapa das áreas (o primeiro passo do Ronda); sem ele, as áreas do perfil e as que aparecem nos dados.
+  let mapa: MapaDeAreas | undefined;
+  let erroDoMapa: string | undefined;
+  try {
+    mapa = lerMapa(dados);
+  } catch (err) {
+    erroDoMapa = (err as Error).message;
+  }
+  if (mapa) for (const a of achados) if (!mapa.areas.some((x) => x.nome === a.area)) a.areaNoPainel = areaDoObjeto(mapa, a.alvo) ?? a.area;
+
+  const rapido = lerRapido(p.rondaDir, estados);
+  const julgamentos = inspecoesDasAreas(dados);
+  const julgadas = new Set([...julgamentos.values()].flatMap((i) => i.julgamentos.flatMap((j) => j.pistas)));
+  const pendentes = (rapido?.suspeitas ?? []).filter((x) => !julgadas.has(x.id));
+  const SEM_MAPA = 'sistema';
+  const pistasDe = mapa ? pistasPorArea(mapa, pendentes) : new Map([[SEM_MAPA, pendentes]]);
+  const todasAsSuspeitas = new Map((lerTodasAsSuspeitas(p.rondaDir) ?? []).map((x) => [x.id, x]));
+
   const doPerfil = perfil.estado === 'ok' ? perfil.areas : [];
-  const nomes = [...doPerfil.map((a) => a.nome)];
-  const deFora = [...new Set([...estados.map((f) => f.area), ...inspecoes.map((i) => i.area)])].filter((n) => !nomes.includes(n)).sort();
+  const nomes = [...(mapa?.ordem ?? []), ...doPerfil.map((a) => a.nome).filter((n) => !mapa?.ordem.includes(n))];
+  const deFora = [...new Set([...achados.map((a) => a.areaNoPainel), ...inspecoes.map((i) => i.area)])].filter((n) => !nomes.includes(n)).sort();
+  const extras: string[] = [];
+  if (mapa && (pistasDe.get('')?.length ?? 0) > 0) extras.push('');
+  if (!mapa && pendentes.length) extras.push(SEM_MAPA);
   const pistas = reservas(dados, geradoEm.getTime());
-  const areas: AreaNoPainel[] = [...nomes, ...deFora].map((nome) => {
+  const areas: AreaNoPainel[] = [...nomes, ...deFora, ...extras.filter((x) => !deFora.includes(x))].map((nome, ordem) => {
     const emInspecao = pistas.find((r) => r.areas.includes(nome))?.pista;
-    const daArea = estados.filter((f) => f.area === nome);
+    const daArea = estados.filter((f) => achados.find((a) => a.id === f.id)?.areaNoPainel === nome);
     const ultima = inspecoes.filter((i) => i.area === nome && !i.live).at(-1);
-    const descricao = doPerfil.find((a) => a.nome === nome)?.descricao;
+    const doMapa = mapa?.areas.find((a) => a.nome === nome);
+    const descricao = doMapa?.descricao ?? doPerfil.find((a) => a.nome === nome)?.descricao;
     const relatorio = ultima?.report && /^[^/\\]+\.md$/.test(ultima.report) ? ultima.report : undefined;
+    const leitura = julgamentos.get(nome);
+    const pendentesDaArea = pistasDe.get(nome) ?? [];
+    const titulo =
+      doMapa?.titulo ?? (nome === '' ? 'Fora do mapa das áreas' : nome === SEM_MAPA && !mapa && !nomes.includes(nome) ? 'O sistema (ainda sem o mapa das áreas)' : nome === 'de-fora' ? 'Lido de fora, sem login' : nome.charAt(0).toUpperCase() + nome.slice(1).replace(/-/g, ' '));
+    const expostos = daArea.filter((f) => EXPOSTO(f.status, f.live));
     return {
       nome,
+      titulo,
       ...(descricao ? { descricao } : {}),
+      ...(doMapa?.telas.length ? { telas: doMapa.telas } : {}),
       foraDoPerfil: !nomes.includes(nome),
-      abertos: daArea.filter((f) => EXPOSTO(f.status, f.live)).length,
+      estado: estadoDaArea({ inspecaoCompleta: Boolean(ultima), pistaAberta: emInspecao !== undefined, ...(leitura ? { rapido: leitura } : {}) }),
+      porPerigo: contarPorPerigo(expostos.map((f) => ({ ...(f.danger ? { perigo: f.danger } : {}) }))),
+      pontosSuspeitos: pendentesDaArea.length,
+      descartadas: (leitura?.julgamentos ?? [])
+        .filter((j) => j.veredito === 'descartada')
+        .map((j) => ({ objeto: [...new Set(j.pistas.map((id) => todasAsSuspeitas.get(id)?.objeto ?? id))].join(', '), motivo: j.motivo })),
+      ...(leitura ? { olhada: { inicio: leitura.inicio, ...(leitura.fim ? { fim: leitura.fim } : {}) } } : {}),
+      ordem,
+      abertos: expostos.length,
       fechados: daArea.filter((f) => f.status === 'fechado' && !EXPOSTO(f.status, f.live)).length,
       aceitos: daArea.filter((f) => f.status === 'aceito').length,
       ...(emInspecao !== undefined ? { emInspecao } : {}),
@@ -413,7 +618,6 @@ export function lerSituacao(
     pendencias = [];
   }
   const ultimaAutomatica = lerHistorico(dados).at(-1);
-  const rapido = lerRapido(p.rondaDir, estados);
   const briefs: Record<string, string> = {};
   for (const id of new Set([...pendencias.flatMap((x) => x.achados ?? []), ...achados.map((a) => a.id)])) {
     const b = briefDoAchado(dados, id);
@@ -444,7 +648,17 @@ export function lerSituacao(
     ...(rapido ? { rapido } : {}),
     briefs,
     ...(agora ? { agora } : {}),
+    ...(mapa ? { mapa: { ...(mapa.aprovado ? { aprovado: mapa.aprovado } : {}) } } : erroDoMapa ? { mapa: { erro: erroDoMapa } } : {}),
   };
+}
+
+/** Todas as suspeitas da leitura do código (para dizer o objeto de uma pista descartada). */
+function lerTodasAsSuspeitas(rondaDir: string): Suspeita[] | undefined {
+  try {
+    return lerJson<Leitura>(pastasDoRapido(rondaDir).leitura)?.suspeitas;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Há alguma coisa em .ronda/dados/ que o painel mostra? */

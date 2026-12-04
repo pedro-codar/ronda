@@ -1,6 +1,6 @@
 // `ronda achado novo|muda|ver`: o registro dos achados (F-NNN) com a trava do estado. O Claude não edita o
 // achados.json à mão: duas sessões ao mesmo tempo escolheriam o mesmo número ou uma apagaria a entrada da outra.
-import { addFinding, changeFinding, DANGER_LABELS, loadFindingStates, type FindingState, type StateFiles } from '../achados.ts';
+import { addFinding, changeFinding, DANGER_LABELS, loadFindingStates, type FindingState, type StateFiles, type TextoDoAchado } from '../achados.ts';
 
 export interface NewFindingArgs {
   area: string;
@@ -8,6 +8,8 @@ export interface NewFindingArgs {
   attacker: string;
   danger: string;
   note: string;
+  /** O texto do painel (--titulo, --descricao, --risco, --corrigir, --causa, --objeto). */
+  texto?: TextoDoAchado;
 }
 
 export function describeFinding(f: FindingState): string {
@@ -16,7 +18,8 @@ export function describeFinding(f: FindingState): string {
 }
 
 export function runAchadoNovo(args: NewFindingArgs, files: StateFiles, contas: readonly string[], out: (t: string) => void = console.log): number {
-  const f = addFinding({ area: args.area, target: args.target, attacker: args.attacker, danger: args.danger, note: args.note }, files, contas);
+  const f = addFinding({ area: args.area, target: args.target, attacker: args.attacker, danger: args.danger, note: args.note, ...(args.texto ? { texto: args.texto } : {}) }, files, contas);
+  if (!f.texto?.titulo) out('Sem --titulo: o painel mostra a nota como título. Para o painel ficar claro a quem não é técnico, complete com achado muda ' + f.id + ' --nota "texto do painel" --titulo ... --descricao ... --risco ... --corrigir ...');
   out(`Registrado: ${describeFinding(f)}.`);
   return 0;
 }
@@ -29,6 +32,7 @@ export interface ChangeArgs {
   danger?: string;
   target?: string;
   attacker?: string;
+  texto?: TextoDoAchado;
 }
 
 export function runAchadoMuda(args: ChangeArgs, files: StateFiles, contas: readonly string[], out: (t: string) => void = console.log): number {

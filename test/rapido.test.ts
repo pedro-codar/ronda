@@ -315,11 +315,15 @@ test('do ler ao provar: o vazou vira achado provado de fora; o reteste fecha; o 
 
   const s = lerSituacao({ raiz, rondaDir: join(raiz, '.ronda'), dadosDir: join(raiz, '.ronda', 'dados') }, new Map());
   const r = resposta(s);
-  assert.match(r.detalhe, /suspeitas, 1 provada de fora; o completo prova o resto\./);
+  assert.match(r.titulo, /^Não\. Há 1 vulnerabilidade aberta/);
+  assert.match(r.detalhe, /pontos? suspeitos? no código, ainda não verificados?/);
   assert.doesNotMatch(`${r.titulo} ${r.detalhe}`, /tudo certo\.|^Sim/);
   const html = paginaDaSituacao(s);
-  assert.match(html, /provado de fora/);
-  assert.match(html, /Suspeitas, ainda sem prova/);
+  assert.match(html, /<b>Comprovação:<\/b> Em 03\/12\/2026, sem login e apenas com a chave pública que está no site, a leitura de notas/);
+  assert.match(html, /<pre>curl [^<]*\$SUPABASE_URL\/rest\/v1\/notas[^<]*apikey: \$ANON_KEY/);
+  assert.match(html, /Ainda não há o mapa das áreas/);
+  assert.match(html, /pontos? suspeitos? no código, ainda não verificados?/, 'as suspeitas sem prova só aparecem como contagem');
+  assert.doesNotMatch(html, /abcdefghijklmnop/, 'o endereço do projeto vira $SUPABASE_URL');
   assert.ok(!html.includes('CANARIO-RONDA-A-notas'));
 
   // O conserto entra no código (o anon perde a tabela): o plano de hoje já não lê "notas", mas o reteste refaz a

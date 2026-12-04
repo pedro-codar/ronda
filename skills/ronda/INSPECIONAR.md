@@ -7,6 +7,12 @@ evidência; quem acha, prova e julga é você, pelas regras do juiz. Siga a orde
 `ronda <comando>` abaixo é `node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" <comando> --projeto <pasta do projeto>`
 (sem `--projeto`, vale a pasta atual).
 
+**As áreas são as do mapa aprovado** (`ronda areas ver`; o primeiro passo do Ronda, no `RAPIDO.md`), com o sim da
+pessoa para cada uma. "Inspeciona o projeto inteiro" é o único pedido que olha todas: diga quantas áreas são e
+confirme antes. Uma área que passa pela inspeção completa (o `fechar` com a rodada) fica **inspecionada** no
+painel, com a prova de cada vulnerabilidade; o que o rápido afirmou pelo código nessa área é provado aqui (o
+achado com o mesmo alvo vira `provado completo` quando vaza).
+
 **Inspeção do que está no ar:** o mesmo roteiro, com `--lab` em todo comando, contra o laboratório do ar (o
 código do commit publicado num 2º Supabase local). Antes, siga o `LABORATORIO.md` até ele estar de pé.
 
@@ -145,8 +151,16 @@ Todo `vazou` vira achado na hora, sem perguntar (o `fechar` recusa vazou sem ach
 
 ```sh
 ronda achado novo --area <área> --alvo <o target da rodada> --atacante <o attacker da rodada> \
-  --perigo <critico|alto|medio|baixo> --nota "<o que é, numa frase>. Evidências <controle>, <ataque>. Conserto: <o da classe, adaptado>"
+  --perigo <critico|alto|medio|baixo> --nota "<o que é, numa frase>. Evidências <controle>, <ataque>. Conserto: <o da classe, adaptado>" \
+  --titulo "<o que a vulnerabilidade permite, numa frase>" --descricao "<o que acontece, para quem não é técnico>" \
+  --risco "<o que alguém consegue fazer e o que expõe>" --corrigir "<o que precisa ser feito no sistema>" \
+  --causa "<a causa técnica>" [--objeto "<tabela x>" ...]
 ```
+
+O `--titulo`, a `--descricao`, o `--risco` e o `--corrigir` são a camada do painel para quem não é técnico:
+linguagem formal e direta, sempre "vulnerabilidade" (nunca "furo"), pela tela quando der ("o cadastro de
+clientes", não "public.clientes"). A `--causa`, os `--objeto` e a prova (o curl com as chaves como variáveis e a
+resposta mascarada, que o painel tira da evidência) ficam nos "Detalhes técnicos".
 
 A nota é o que o brief de conserto leva para quem vai consertar sem conhecer o Ronda: a frase de negócio clara,
 e o `Conserto:` adaptado ao projeto. Quando um conserto só fecha alvos diferentes (a mesma função de apoio

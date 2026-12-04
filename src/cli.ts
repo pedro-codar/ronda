@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
-import { FindingError, loadInspections } from './achados.ts';
+import { FindingError, loadInspections, type TextoDoAchado } from './achados.ts';
 import { idsDoCatalogo, lerCatalogo, type Catalogo } from './catalogo.ts';
 import { aprendizadosDaRodada, CatalogoError } from './catalogo-do-projeto.ts';
 import { avisosDoCatalogo, responderComCatalogo, runCatalogoAprender, runCatalogoLista, runCatalogoPropor, runCatalogoVer } from './comandos/catalogo.ts';
@@ -19,6 +19,8 @@ import { runPendenciaLista, runPendenciaNova, runPendenciaResolver } from './com
 import { runPerfilConferir, runPerfilVer } from './comandos/perfil.ts';
 import { runFechar } from './comandos/fechar.ts';
 import { runMapa } from './comandos/mapa.ts';
+import { runAreasAprovar, runAreasComecar, runAreasFechar, runAreasGravar, runAreasJulgar, runAreasPistas, runAreasPropor, runAreasVer } from './comandos/areas.ts';
+import { MapaInvalido } from './areas.ts';
 import { runVarredura } from './comandos/varredura.ts';
 import { descreverExclusivo, esperarExclusivo, exclusivoAtual, ExclusivoOcupado, pegarExclusivo, soltarExclusivo } from './exclusivo.ts';
 import { runSituacao } from './comandos/situacao.ts';
@@ -65,6 +67,22 @@ A pasta do projeto vem de --projeto ou é a pasta atual (o completo precisa do s
 config.toml, as chaves do "supabase status", e tudo o que o Ronda grava fica em <projeto>/.ronda/dados/.
 
 Comandos:
+  O MAPA POR ÁREAS, o primeiro passo (só o Node)
+  areas propor [--url <endereço>]
+             lê o repositório e grava o rascunho do mapa (.ronda/dados/areas/rascunho.json): uma área por
+             módulo do app, com as tabelas, funções, Edges e buckets que ele chama, e o projeto inteiro
+  areas gravar [--arquivo <json>]
+             confere o rascunho ajustado pelo Claude (os nomes das telas que a pessoa reconhece) e grava o
+             mapa, com a ordem sugerida pelo risco; a pessoa ainda precisa aprovar
+  areas ver [--json] | aprovar --por <quem>
+             o mapa em texto (as áreas, o que tem em cada uma, as pistas e o estado); o sim da pessoa
+  areas comecar <área> --por <quem>
+             o sim da pessoa para olhar AQUELA área: a inspeção vai área por área, nunca tudo de uma vez
+  areas pistas <área> [--todas] [--json] | julgar <área> --arquivo <json> | fechar <área>
+             as pistas da área; o julgamento do Claude lendo o código (cada pista vira vulnerabilidade
+             afirmada pelo código, ou é descartada com o motivo); com todas julgadas, a área fica
+             "olhada pelo código"
+
   O modo RÁPIDO, o primeiro uso (só o Node: sem Docker e sem preparação)
   ambiente [--json]
              o que a máquina tem (Node, Docker, Supabase CLI, o Supabase local deste projeto) e qual modo
@@ -73,12 +91,12 @@ Comandos:
              lê o repositório, sem banco e sem rede: acha o projeto hospedado (a URL e a chave PÚBLICA do
              .env do front ou do createClient) e as migrations, policies, funções, buckets e Edges, e tira as
              SUSPEITAS, cada uma com a classe do catálogo, o motivo e como provar
-  rapido plano [--teto N]
+  rapido plano [--teto N] [--area <área>]
              o que a leitura sem login vai fazer: "vou fazer N leituras sem login em <host>" (GET em tabelas,
              views e funções STABLE ou IMMUTABLE, listagem de buckets; até 30 por rodada)
   rapido aprovar --por <quem> [--teto N]
              grava o sim da pessoa para aquele host, com a data (.ronda/dados/rapido/aprovacao.json)
-  rapido provar [--url <endereço>]
+  rapido provar [--url <endereço>] [--area <área>]
              a leitura sem login, pela trava de fora (um host só, só leitura, só a chave pública, sem
              rajada). O que leu o que não devia vira achado "provado de fora"; a evidência guarda só a
              contagem, as colunas e uma amostra mascarada
@@ -137,7 +155,11 @@ Comandos:
              evidência por conta. A provocação (a escrita da dona pelo req, o envio de broadcast, ou a
              entrada na sala) acontece no meio da janela; o controle é a dona recebendo o próprio evento
   achado novo --area <área> --alvo <objeto> --atacante <conta|sem-login> --perigo <critico|alto|medio|baixo> --nota <texto>
+             [--titulo <texto>] [--descricao <texto>] [--risco <texto>] [--corrigir <texto>] [--causa <texto>] [--objeto <texto>]...
   achado muda F-NNN --nota <texto> [--estado aberto|aceito] [--motivo <texto>] [--perigo ...] [--alvo ...] [--atacante ...]
+             [--titulo ...] [--descricao ...] [--risco ...] [--corrigir ...] [--causa ...] [--objeto ...]...
+             o título, a descrição, o risco e como corrigir são a camada do painel para quem não é técnico;
+             a causa e os objetos, a camada técnica
   achado ver [F-NNN]
              o registro dos achados, com trava entre processos
   fechar --area <área> [--dia AAAA-MM-DD] [--reteste]
@@ -258,6 +280,19 @@ function semPista(values: { pista?: string }, comando: string, porque: string): 
 /** O comando não fala com o laboratório: --lab é recusado em vez de ignorado. */
 function semLab(values: { lab?: boolean }, comando: string, porque: string): void {
   if (values.lab) throw new UsageError(`${comando} não tem --lab: ${porque}`);
+}
+
+/** O texto do painel que veio nas opções do achado (undefined se nenhuma veio). */
+function textoDoAchado(v: { titulo?: string; descricao?: string; risco?: string; corrigir?: string; causa?: string; objeto?: string[] }): TextoDoAchado | undefined {
+  const t: TextoDoAchado = {
+    ...(v.titulo ? { titulo: v.titulo } : {}),
+    ...(v.descricao ? { descricao: v.descricao } : {}),
+    ...(v.risco ? { risco: v.risco } : {}),
+    ...(v.corrigir ? { corrigir: v.corrigir } : {}),
+    ...(v.causa ? { causa: v.causa } : {}),
+    ...(v.objeto?.length ? { objetos: v.objeto } : {}),
+  };
+  return Object.keys(t).length ? t : undefined;
 }
 
 function stateFiles(ctx: Contexto) {
@@ -419,9 +454,16 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
         nota: { type: 'string' },
         estado: { type: 'string' },
         motivo: { type: 'string' },
+        titulo: { type: 'string' },
+        descricao: { type: 'string' },
+        risco: { type: 'string' },
+        corrigir: { type: 'string' },
+        causa: { type: 'string' },
+        objeto: { type: 'string', multiple: true },
       });
       const ctx = contexto(values);
       const [sub, id] = positionals;
+      const texto = textoDoAchado(values);
       if (sub === 'ver') return runAchadoVer(id, stateFiles(ctx), escrever);
       const contas = Object.keys(ctx.cenario().contas);
       if (sub === 'novo') {
@@ -432,6 +474,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
             attacker: exige(values.atacante, 'atacante'),
             danger: exige(values.perigo, 'perigo'),
             note: exige(values.nota, 'nota'),
+            ...(texto ? { texto } : {}),
           },
           stateFiles(ctx),
           contas,
@@ -449,6 +492,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
             ...(values.perigo !== undefined ? { danger: values.perigo } : {}),
             ...(values.alvo !== undefined ? { target: values.alvo } : {}),
             ...(values.atacante !== undefined ? { attacker: values.atacante } : {}),
+            ...(texto ? { texto } : {}),
           },
           stateFiles(ctx),
           contas,
@@ -627,6 +671,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
         teto: { type: 'string' },
         por: { type: 'string' },
         motivo: { type: 'string' },
+        area: { type: 'string' },
       });
       semLab(values, 'rapido', 'o modo rápido lê o projeto hospedado, não o laboratório.');
       const [sub, ...args] = positionals;
@@ -634,9 +679,9 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
       if (teto !== undefined && (!Number.isInteger(teto) || teto < 1)) throw new UsageError('--teto precisa ser um número inteiro de 1 a 60.');
       const url = values.url;
       if (sub === 'ler') return runRapidoLer(values.projeto, { ronda: versao(), ...(url ? { url } : {}), json: values.json === true }, escrever);
-      if (sub === 'plano') return runRapidoPlano(values.projeto, { ronda: versao(), ...(url ? { url } : {}), ...(teto ? { teto } : {}) }, escrever);
+      if (sub === 'plano') return runRapidoPlano(values.projeto, { ronda: versao(), ...(url ? { url } : {}), ...(teto ? { teto } : {}), ...(values.area ? { area: values.area } : {}) }, escrever);
       if (sub === 'aprovar') return runRapidoAprovar(values.projeto, { ...(values.por ? { por: values.por } : {}), ...(teto ? { teto } : {}) }, escrever);
-      if (sub === 'provar') return runRapidoProvar(values.projeto, { ronda: versao(), ...(url ? { url } : {}) }, escrever);
+      if (sub === 'provar') return runRapidoProvar(values.projeto, { ronda: versao(), ...(url ? { url } : {}), ...(values.area ? { area: values.area } : {}) }, escrever);
       if (sub === 'reteste') {
         const so = objetosDoReteste(join(abrirRaiz(values.projeto).dadosDir, 'achados.json'), args);
         if (!so.size) {
@@ -647,6 +692,22 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
       }
       if (sub === 'publico') return runRapidoPublico(values.projeto, { ...(args[0] ? { objeto: args[0] } : {}), ...(values.motivo ? { motivo: values.motivo } : {}), ...(values.por ? { por: values.por } : {}) }, escrever);
       throw new UsageError('use: rapido ler | plano | aprovar --por <quem> | provar | reteste [F-NNN ...] | publico <objeto> --motivo <por quê> --por <quem>.');
+    }
+    case 'areas': {
+      const { values, positionals } = opcoes(resto, { url: { type: 'string' }, json: { type: 'boolean' }, arquivo: { type: 'string' }, por: { type: 'string' }, todas: { type: 'boolean' } });
+      semLab(values, 'areas', 'o mapa das áreas é um só, o do repositório.');
+      semPista(values, 'areas', 'o mapa das áreas é um só.');
+      const [sub, area] = positionals;
+      const base = { ronda: versao() };
+      if (sub === 'propor') return runAreasPropor(values.projeto, { ...base, ...(values.url ? { url: values.url } : {}) }, escrever);
+      if (sub === 'gravar') return runAreasGravar(values.projeto, { ...base, ...(values.arquivo ? { arquivo: values.arquivo } : {}) }, escrever);
+      if (sub === 'ver') return runAreasVer(values.projeto, { ...base, json: values.json === true }, escrever);
+      if (sub === 'aprovar') return runAreasAprovar(values.projeto, { ...(values.por ? { por: values.por } : {}) }, escrever);
+      if (sub === 'comecar') return runAreasComecar(values.projeto, { ...base, ...(area ? { area } : {}), ...(values.por ? { por: values.por } : {}) }, escrever);
+      if (sub === 'pistas') return runAreasPistas(values.projeto, { ...base, ...(area ? { area } : {}), json: values.json === true, todas: values.todas === true }, escrever);
+      if (sub === 'julgar') return runAreasJulgar(values.projeto, { ...base, ...(area ? { area } : {}), ...(values.arquivo ? { arquivo: values.arquivo } : {}) }, escrever);
+      if (sub === 'fechar') return runAreasFechar(values.projeto, { ...base, ...(area ? { area } : {}) }, escrever);
+      throw new UsageError('use: areas propor | gravar [--arquivo <json>] | ver [--json] | aprovar --por <quem> | comecar <área> --por <quem> | pistas <área> [--todas] [--json] | julgar <área> --arquivo <json> | fechar <área>.');
     }
     case 'agenda': {
       const { values, positionals } = opcoes(resto, { 'so-olhar': { type: 'boolean' }, json: { type: 'boolean' }, resumo: { type: 'string' }, parou: { type: 'string' } });
@@ -752,7 +813,7 @@ export async function rodar(args: string[], escrever: (texto: string) => void = 
     return await executar(args, escrever);
   } catch (err) {
     const msg = (err as Error).message;
-    if (err instanceof UsageError || err instanceof FindingError || err instanceof PendenciaError || err instanceof CatalogoError) {
+    if (err instanceof UsageError || err instanceof FindingError || err instanceof PendenciaError || err instanceof CatalogoError || err instanceof MapaInvalido) {
       escrever(`Erro: ${msg}`);
       return SAIDA.uso;
     }

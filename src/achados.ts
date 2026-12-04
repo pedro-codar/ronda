@@ -35,10 +35,12 @@ export const DANGER_LABELS: Record<Danger, string> = { critico: 'crítico', alto
 
 /**
  * Até onde o achado foi provado. A suspeita (o que a leitura do código aponta, sem prova) não é achado: fica na
- * leitura do modo rápido. "provado de fora": a leitura sem login do projeto hospedado leu o que não devia.
- * "provado completo": controle e ataque no Supabase local, com as contas de teste. Sem o campo, completo.
+ * leitura do modo rápido. "afirmado pelo código": o Claude leu o código da área e o código afirma a vulnerabilidade
+ * (a tabela sem RLS, a função que não confere quem chama), ainda sem requisição que prove. "provado de fora": a
+ * leitura sem login do projeto hospedado leu o que não devia. "provado completo": controle e ataque no Supabase
+ * local, com as contas de teste. Sem o campo, completo.
  */
-export const NIVEIS = ['provado de fora', 'provado completo'] as const;
+export const NIVEIS = ['afirmado pelo código', 'provado de fora', 'provado completo'] as const;
 export type Nivel = (typeof NIVEIS)[number];
 export const nivelDe = (f: Pick<FindingState, 'nivel'>): Nivel => f.nivel ?? 'provado completo';
 
@@ -85,7 +87,36 @@ export interface FindingState {
   live?: LiveState;
   /** Até onde foi provado (sem o campo: provado completo). */
   nivel?: Nivel;
+  /** O texto do painel, em duas camadas (quem registrou escreve; sem ele, o painel usa a nota). */
+  texto?: TextoDoAchado;
   history: FindingEvent[];
+}
+
+/**
+ * O que o painel mostra do achado. A camada de quem não é técnico: o título, a descrição, o risco e como corrigir
+ * (o que precisa ser feito, não o pedido ao Claude). A técnica: a causa e os objetos envolvidos.
+ */
+export interface TextoDoAchado {
+  titulo?: string;
+  descricao?: string;
+  risco?: string;
+  corrigir?: string;
+  causa?: string;
+  objetos?: string[];
+}
+
+export const CAMPOS_DO_TEXTO = ['titulo', 'descricao', 'risco', 'corrigir', 'causa'] as const;
+
+/** Junta o texto novo no velho (campo vazio não apaga) e confere a forma. */
+export function juntarTexto(velho: TextoDoAchado | undefined, novo: TextoDoAchado | undefined): TextoDoAchado | undefined {
+  if (!novo) return velho;
+  const out: TextoDoAchado = { ...(velho ?? {}) };
+  for (const c of CAMPOS_DO_TEXTO) {
+    const v = novo[c];
+    if (typeof v === 'string' && v.trim()) out[c] = v.trim();
+  }
+  if (novo.objetos?.length) out.objetos = [...new Set(novo.objetos.map((o) => o.trim()).filter(Boolean))];
+  return Object.keys(out).length ? out : undefined;
 }
 
 /** Pedido de achado recusado (número, par repetido, perigo inválido): sai com o código 2. */
@@ -150,6 +181,11 @@ export function parseFindingStates(source: string, file: string): FindingState[]
       }
     }
     if (f.nivel !== undefined && !NIVEIS.includes(f.nivel as Nivel)) throw new FindingError(`${where}: "nivel" precisa ser ${NIVEIS.join(' ou ')}.`);
+    if (f.texto !== undefined) {
+      const t = f.texto as Record<string, unknown>;
+      const ruim = !t || typeof t !== 'object' || Array.isArray(t) || CAMPOS_DO_TEXTO.some((c) => t[c] !== undefined && typeof t[c] !== 'string') || (t.objetos !== undefined && (!Array.isArray(t.objetos) || t.objetos.some((o) => typeof o !== 'string')));
+      if (ruim) throw new FindingError(`${where}: "texto" é { titulo, descricao, risco, corrigir, causa, objetos[] }, todos texto.`);
+    }
     if (!Array.isArray(f.history) || f.history.length === 0) throw new FindingError(`${where}: falta "history".`);
     for (const e of f.history as FindingEvent[]) {
       if (!DATE.test(e.date) || !FINDING_STATUSES.includes(e.status)) throw new FindingError(`${where}: evento do histórico com data (AAAA-MM-DD) ou status inválido.`);
@@ -180,6 +216,12 @@ export function nextFindingId(findings: readonly FindingState[]): string {
   return `F-${String(max + 1).padStart(3, '0')}`;
 }
 
+const PREFIXO_DO_NIVEL: Record<Nivel, string> = {
+  'afirmado pelo código': 'Afirmado pelo código (leitura do código da área, sem requisição).',
+  'provado de fora': 'Provado de fora (leitura sem login do projeto hospedado).',
+  'provado completo': 'Registrado na inspeção.',
+};
+
 export interface NewFinding {
   target: string;
   area: string;
@@ -190,6 +232,8 @@ export interface NewFinding {
   date?: string;
   /** Sem o campo: provado completo. */
   nivel?: Nivel;
+  /** O texto do painel (título, descrição, risco, como corrigir, causa, objetos). */
+  texto?: TextoDoAchado;
 }
 
 /** Registra um achado novo com o próximo número. O mesmo alvo com o mesmo atacante já registrado é recusado. */
@@ -216,7 +260,8 @@ export function addFinding(input: NewFinding, files: StateFiles, contas?: readon
         status: 'aberto',
         danger: input.danger as Danger,
         ...(input.nivel && input.nivel !== 'provado completo' ? { nivel: input.nivel } : {}),
-        history: [{ date: input.date ?? today(), status: 'aberto', note: `${input.nivel === 'provado de fora' ? 'Provado de fora (leitura sem login do projeto hospedado).' : 'Registrado na inspeção.'} ${input.note.trim()}` }],
+        ...(juntarTexto(undefined, input.texto) ? { texto: juntarTexto(undefined, input.texto)! } : {}),
+        history: [{ date: input.date ?? today(), status: 'aberto', note: `${PREFIXO_DO_NIVEL[input.nivel ?? 'provado completo']} ${input.note.trim()}` }],
       };
       checkedSave([...findings, finding], files.findings);
       return finding;
@@ -235,6 +280,8 @@ export interface FindingChange {
   target?: string;
   attacker?: string;
   date?: string;
+  /** O texto do painel: os campos dados substituem os de antes. */
+  texto?: TextoDoAchado;
 }
 
 /** Muda um achado e acrescenta a linha no histórico, segurando a trava. */
@@ -257,6 +304,8 @@ export function changeFinding(change: FindingChange, files: StateFiles, contas?:
       if (change.danger !== undefined) f.danger = change.danger as Danger;
       if (change.status !== undefined) f.status = change.status as FindingStatus;
       if (change.reason !== undefined) f.reason = change.reason;
+      const texto = juntarTexto(f.texto, change.texto);
+      if (texto) f.texto = texto;
       // Reaberto à mão (a branch do conserto foi descartada, por exemplo): a prova antiga deixa de valer.
       if (change.status === 'aberto') delete f.fix;
       if (f.status !== 'aceito') delete f.reason;
@@ -267,6 +316,15 @@ export function changeFinding(change: FindingChange, files: StateFiles, contas?:
     { dir: files.locks, what: `mudar ${change.id}` },
   );
 }
+
+/**
+ * O atacante genérico do que o código afirma e só o login prova ("uma conta sem a permissão devida"): a rodada
+ * completa o troca pela conta do cenário que provou (ou que foi recusada).
+ */
+export const OUTRA_CONTA = 'outra-conta';
+
+/** O resultado da rodada vale para o achado: o mesmo atacante, ou a conta do cenário no lugar da genérica. */
+const mesmoAtacante = (achado: string, daRodada: string) => achado === daRodada || (achado === OUTRA_CONTA && daRodada !== 'sem-login');
 
 /** O que uma rodada do `fechar` concluiu sobre um alvo, com um atacante, e com que evidências. */
 export interface RoundOutcome {
@@ -286,7 +344,7 @@ export function leaksWithoutFinding(outcomes: readonly RoundOutcome[], findings:
     const key = `${target}\u0000${o.attacker}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    if (!findings.some((f) => f.target === target && f.attacker === o.attacker)) missing.push({ target, attacker: o.attacker });
+    if (!findings.some((f) => f.target === target && mesmoAtacante(f.attacker, o.attacker))) missing.push({ target, attacker: o.attacker });
   }
   return missing;
 }
@@ -319,10 +377,15 @@ export function applyRoundRetest(
   const day = date.slice(0, 10);
   const ids = (list: readonly RoundOutcome[]) => [...new Set(list.flatMap((o) => o.evidence))].join(', ');
   const next = findings.map((f) => {
-    const mine = outcomes.filter((o) => baseName(o.target) === f.target && o.attacker === f.attacker);
+    const mine = outcomes.filter((o) => baseName(o.target) === f.target && mesmoAtacante(f.attacker, o.attacker));
     if (!mine.length || f.status === 'aceito') return f;
     const leaked = mine.filter((o) => o.outcome === 'vazou');
     if (leaked.length) {
+      // O que o código afirmava e a rodada completa provou: sobe de nível, com a conta que provou no lugar da genérica.
+      if (f.nivel === 'afirmado pelo código' && f.status !== 'fechado') {
+        const conta = f.attacker === OUTRA_CONTA ? leaked[0]!.attacker : f.attacker;
+        return { ...f, attacker: conta, nivel: 'provado completo' as const, history: [...f.history, { date: day, status: f.status, note: `provado completo (${scope}; evidências ${ids(leaked)})` }] };
+      }
       // O furo provado de fora que a rodada completa também provou sobe de nível.
       if (f.nivel === 'provado de fora' && f.status !== 'fechado') {
         return { ...f, nivel: 'provado completo' as const, history: [...f.history, { date: day, status: f.status, note: `provado completo (${scope}; evidências ${ids(leaked)})` }] };
