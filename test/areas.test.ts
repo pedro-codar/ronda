@@ -240,9 +240,22 @@ test('o primeiro /ronda: propor, gravar, aprovar; depois área por área, sempre
   assert.equal(f!.texto?.titulo, 'Qualquer pessoa consegue ler o cadastro de clientes');
   assert.match(f!.history[0]!.note, /^Suspeita forte \(o código da área mostra a vulnerabilidade; ainda sem comprovação\)\./);
 
-  // Julgar de novo a mesma pista não duplica a vulnerabilidade.
-  assert.equal(await rodar(['areas', 'julgar', 'clientes', '--arquivo', julg, '--projeto', dir], () => {}), SAIDA.ok);
-  assert.equal(loadFindingStates(join(dados, 'achados.json')).length, 1);
+  // Julgar de novo a mesma pista não duplica a vulnerabilidade; com texto ou atacante novos, atualiza o achado.
+  const igual = saida();
+  assert.equal(await rodar(['areas', 'julgar', 'clientes', '--arquivo', julg, '--projeto', dir], igual.escrever), SAIDA.ok);
+  assert.match(igual.texto(), /Já registradas antes, sem mudança: F-001/);
+  const antes = JSON.parse(readFileSync(julg, 'utf8')) as Array<Record<string, unknown>>;
+  antes[0] = { ...antes[0], atacante: OUTRA_CONTA, risco: 'Qualquer conta do sistema lê nomes e telefones de todos os clientes.' };
+  writeFileSync(julg, JSON.stringify(antes));
+  const novo = saida();
+  assert.equal(await rodar(['areas', 'julgar', 'clientes', '--arquivo', julg, '--projeto', dir], novo.escrever), SAIDA.ok);
+  assert.match(novo.texto(), /Atualizadas com o julgamento novo[^:]*: F-001/);
+  const depois = loadFindingStates(join(dados, 'achados.json'));
+  assert.equal(depois.length, 1);
+  assert.equal(depois[0]!.attacker, OUTRA_CONTA);
+  assert.equal(depois[0]!.texto?.risco, 'Qualquer conta do sistema lê nomes e telefones de todos os clientes.');
+  assert.equal(depois[0]!.texto?.titulo, 'Qualquer pessoa consegue ler o cadastro de clientes');
+  assert.match(depois[0]!.history.at(-1)!.note, /^Julgamento refeito na leitura da área/);
 
   const fe = saida();
   assert.equal(await rodar(['areas', 'fechar', 'clientes', '--projeto', dir], fe.escrever), SAIDA.ok);

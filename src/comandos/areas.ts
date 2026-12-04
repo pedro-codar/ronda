@@ -11,7 +11,7 @@
 //   areas fechar <área>       todas as pistas julgadas: a área fica "olhada pelo código"
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { addFinding, DANGER_LABELS, DANGERS, FindingError, loadFindingStates, OUTRA_CONTA, today, type Danger, type FindingState } from '../achados.ts';
+import { addFinding, changeFinding, DANGER_LABELS, DANGERS, FindingError, juntarTexto, loadFindingStates, OUTRA_CONTA, today, type Danger, type FindingState, type TextoDoAchado } from '../achados.ts';
 import {
   areaDoObjeto,
   conferirMapa,
@@ -332,6 +332,8 @@ export function runAreasJulgar(projeto: string | undefined, opcoes: { ronda: str
   const files = { findings: arquivoDosAchados, inspections: join(r.dadosDir, 'inspecoes'), locks: join(r.dadosDir, 'travas') };
   const novos: string[] = [];
   const ja: string[] = [];
+  const atualizados: string[] = [];
+  const seguemAbertos: string[] = [];
   const descartadas: string[] = [];
   const julgamentos = new Map<string, Julgamento>([...julgadas(i)].map(([k, v]) => [k, v]));
   for (const v of validas) {
@@ -343,10 +345,42 @@ export function runAreasJulgar(projeto: string | undefined, opcoes: { ronda: str
       const atacante = txt(v.e.atacante) ?? (ps.some((p) => p.de_fora) ? SEM_LOGIN : OUTRA_CONTA);
       const corrigir = txt(v.e.corrigir)!;
       const objetos = Array.isArray(v.e.objetos) ? v.e.objetos.filter((x): x is string => typeof x === 'string') : [...new Set(ps.map((p) => `${p.tipo} ${p.objeto.replace(/^(bucket|edge):/, '')}`))];
-      const existente = loadFindingStates(arquivoDosAchados).find((f: FindingState) => f.target === alvo && f.attacker === atacante);
+      const texto: TextoDoAchado = {
+        titulo: txt(v.e.titulo)!,
+        descricao: txt(v.e.descricao)!,
+        risco: txt(v.e.risco)!,
+        corrigir,
+        ...(txt(v.e.causa) ? { causa: txt(v.e.causa)! } : { causa: v.motivo }),
+        objetos,
+      };
+      // Julgar de novo as mesmas pistas atualiza o achado delas (o texto, quem explora, o perigo), nunca duplica.
+      const todos = loadFindingStates(arquivoDosAchados);
+      const anterior = [...julgadas(i).values()].find((j) => j.achado && v.ids.some((x) => j.pistas.includes(x)))?.achado;
+      const existente = todos.find((f: FindingState) => f.id === anterior) ?? todos.find((f: FindingState) => f.target === alvo && f.attacker === atacante);
       if (existente) {
         achado = existente.id;
-        ja.push(existente.id);
+        const mudaAtacante = txt(v.e.atacante) !== undefined && atacante !== existente.attacker;
+        const mudaPerigo = v.e.perigo !== undefined && perigo !== existente.danger;
+        const mudaTexto = JSON.stringify(juntarTexto(existente.texto, texto)) !== JSON.stringify(existente.texto);
+        if (mudaAtacante || mudaPerigo || mudaTexto) {
+          try {
+            changeFinding(
+              {
+                id: existente.id,
+                date: dia,
+                note: `Julgamento refeito na leitura da área (${v.ids.join(', ')}): ${v.motivo}`,
+                texto,
+                ...(mudaAtacante ? { attacker: atacante } : {}),
+                ...(mudaPerigo ? { danger: perigo } : {}),
+              },
+              files,
+            );
+          } catch (err) {
+            if (err instanceof FindingError) throw new UsageError(`${v.ids.join(', ')}: ${err.message}`);
+            throw err;
+          }
+          atualizados.push(existente.id);
+        } else ja.push(existente.id);
       } else {
         try {
           const f = addFinding(
@@ -358,14 +392,7 @@ export function runAreasJulgar(projeto: string | undefined, opcoes: { ronda: str
               nivel: 'suspeita forte',
               date: dia,
               note: `${v.motivo} Pistas: ${v.ids.join(', ')}. Conserto: ${corrigir}`,
-              texto: {
-                titulo: txt(v.e.titulo)!,
-                descricao: txt(v.e.descricao)!,
-                risco: txt(v.e.risco)!,
-                corrigir,
-                ...(txt(v.e.causa) ? { causa: txt(v.e.causa)! } : { causa: v.motivo }),
-                objetos,
-              },
+              texto,
             },
             files,
           );
@@ -376,7 +403,11 @@ export function runAreasJulgar(projeto: string | undefined, opcoes: { ronda: str
           throw err;
         }
       }
-    } else descartadas.push(...v.ids);
+    } else {
+      descartadas.push(...v.ids);
+      const antes = [...julgadas(i).values()].find((j) => j.achado && v.ids.some((x) => j.pistas.includes(x)))?.achado;
+      if (antes) seguemAbertos.push(antes);
+    }
     const j: Julgamento = { pistas: v.ids, veredito: v.veredito, motivo: v.motivo, ...(achado ? { achado } : {}), data: dia };
     for (const id of v.ids) julgamentos.set(id, j);
   }
@@ -385,7 +416,9 @@ export function runAreasJulgar(projeto: string | undefined, opcoes: { ronda: str
   gravarInspecaoDaArea(r.dadosDir, i);
   const faltam = pistas.filter((p) => !julgamentos.has(p.id));
   if (novos.length) out(`Suspeitas fortes (o código mostra a vulnerabilidade): ${novos.join(', ')}.`);
-  if (ja.length) out(`Já registradas antes: ${[...new Set(ja)].join(', ')}.`);
+  if (atualizados.length) out(`Atualizadas com o julgamento novo (o texto do painel, quem explora ou o perigo): ${[...new Set(atualizados)].join(', ')}.`);
+  if (ja.length) out(`Já registradas antes, sem mudança: ${[...new Set(ja)].join(', ')}.`);
+  if (seguemAbertos.length) out(`Atenção: ${[...new Set(seguemAbertos)].join(', ')} ${seguemAbertos.length === 1 ? 'vinha' : 'vinham'} de pista agora descartada e ${seguemAbertos.length === 1 ? 'continua aberto' : 'continuam abertos'}: diga à pessoa; quem decide fechar ou aceitar é ela.`);
   if (descartadas.length) out(`${plural(descartadas.length, 'pista descartada', 'pistas descartadas')}, com o motivo escrito.`);
   out(`Área ${a.titulo} [${a.nome}]: ${plural(pistas.length - faltam.length, 'pista julgada', 'pistas julgadas')} de ${pistas.length}.`);
   out(faltam.length ? `Faltam ${faltam.length}: areas pistas ${a.nome}.` : `Todas julgadas. Se o projeto hospedado foi achado, a prova de fora desta área: rapido plano --area ${a.nome}. Depois: areas fechar ${a.nome}.`);
