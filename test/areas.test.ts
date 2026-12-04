@@ -233,12 +233,12 @@ test('o primeiro /ronda: propor, gravar, aprovar; depois área por área, sempre
   );
   const j = saida();
   assert.equal(await rodar(['areas', 'julgar', 'clientes', '--arquivo', julg, '--projeto', dir], j.escrever), SAIDA.ok);
-  assert.match(j.texto(), /Vulnerabilidades afirmadas pelo código: F-001/);
+  assert.match(j.texto(), /Suspeitas fortes \(o código mostra a vulnerabilidade\): F-001/);
   const [f] = loadFindingStates(join(dados, 'achados.json'));
-  assert.equal(f!.nivel, 'afirmado pelo código');
+  assert.equal(f!.nivel, 'suspeita forte');
   assert.equal(f!.area, 'clientes');
   assert.equal(f!.texto?.titulo, 'Qualquer pessoa consegue ler o cadastro de clientes');
-  assert.match(f!.history[0]!.note, /^Afirmado pelo código/);
+  assert.match(f!.history[0]!.note, /^Suspeita forte \(o código da área mostra a vulnerabilidade; ainda sem comprovação\)\./);
 
   // Julgar de novo a mesma pista não duplica a vulnerabilidade.
   assert.equal(await rodar(['areas', 'julgar', 'clientes', '--arquivo', julg, '--projeto', dir], () => {}), SAIDA.ok);
@@ -260,10 +260,10 @@ test('o primeiro /ronda: propor, gravar, aprovar; depois área por área, sempre
   html = paginaDaSituacao(s);
   assert.match(html, /<b>1 de 3<\/b><span>áreas inspecionadas <span class="pequeno">\(1 só pelo código\)<\/span>/);
   assert.match(html, /<details class="area barra-critico" open>\s*<summary><span class="chip azul">Olhada pelo código<\/span><span class="nome">Clientes<\/span><span class="selo s-critico">1 crítica<\/span><span class="rodape">olhada pelo código em 04\/12\/2026<\/span>/);
-  assert.match(html, /<span class="titulo">Qualquer pessoa consegue ler o cadastro de clientes<\/span><span class="estado">Afirmada pelo código<\/span><span class="fid">F-001<\/span>/);
+  assert.match(html, /<span class="titulo">Qualquer pessoa consegue ler o cadastro de clientes<\/span><span class="estado">Suspeita forte<\/span><span class="fid">F-001<\/span>/);
   assert.match(html, /<div class="rotulo">Como corrigir<\/div><div>Ligar as regras de acesso por linha/);
   assert.match(html, /<b>Causa:<\/b> RLS desligado em public.clientes/);
-  assert.match(html, /<b>Comprovação:<\/b> Afirmada pela leitura do código em 04\/12\/2026; ainda não foi reproduzida/);
+  assert.match(html, /<b>Comprovação:<\/b> Suspeita forte: a leitura do código em 04\/12\/2026 mostra a vulnerabilidade, mas ela ainda não foi comprovada/);
   assert.match(resposta(s).titulo, /^Não\. Há 1 vulnerabilidade aberta: 1 crítica\.$/);
   assert.doesNotMatch(html, /furo|<script|https?:\/\//i);
 });
@@ -283,18 +283,18 @@ test('rapido plano --area: só os objetos da área entram na leitura sem login',
   assert.doesNotMatch(o.texto(), /pedidos/, 'a tabela de outra área fica de fora');
 });
 
-test('a rodada completa prova o que o código afirmou: a conta do cenário entra no lugar da genérica', () => {
-  const afirmado = (id: string, target: string): FindingState => ({
+test('a rodada completa prova a suspeita forte: a conta do cenário entra no lugar da genérica', () => {
+  const forte = (id: string, target: string): FindingState => ({
     id,
     area: 'clientes',
     target,
     attacker: OUTRA_CONTA,
     status: 'aberto',
     danger: 'alto',
-    nivel: 'afirmado pelo código',
-    history: [{ date: '2026-12-04', status: 'aberto', note: 'Afirmado pelo código (leitura do código da área, sem requisição). x' }],
+    nivel: 'suspeita forte',
+    history: [{ date: '2026-12-04', status: 'aberto', note: 'Suspeita forte (o código da área mostra a vulnerabilidade; ainda sem comprovação). x' }],
   });
-  const achados = [afirmado('F-001', 'clientes'), afirmado('F-002', 'enderecos')];
+  const achados = [forte('F-001', 'clientes'), forte('F-002', 'enderecos')];
   const rodada = [
     { target: 'clientes', attacker: 'membro-b', outcome: 'vazou' as const, evidence: ['2026-12-05/002'] },
     { target: 'enderecos', attacker: 'membro-b', outcome: 'recusado' as const, evidence: ['2026-12-05/004'] },
@@ -306,6 +306,6 @@ test('a rodada completa prova o que o código afirmou: a conta do cenário entra
   assert.equal(f1!.nivel, 'provado completo');
   assert.equal(f1!.attacker, 'membro-b');
   assert.equal(f1!.status, 'aberto');
-  assert.equal(f2!.status, 'fechado', 'a rodada completa recusou o que o código afirmava');
+  assert.equal(f2!.status, 'fechado', 'a rodada completa recusou o que o código mostrava');
   assert.deepEqual(r.closed, ['F-002']);
 });

@@ -35,12 +35,13 @@ export const DANGER_LABELS: Record<Danger, string> = { critico: 'crítico', alto
 
 /**
  * Até onde o achado foi provado. A suspeita (o que a leitura do código aponta, sem prova) não é achado: fica na
- * leitura do modo rápido. "afirmado pelo código": o Claude leu o código da área e o código afirma a vulnerabilidade
- * (a tabela sem RLS, a função que não confere quem chama), ainda sem requisição que prove. "provado de fora": a
+ * leitura do modo rápido. "suspeita forte": o Claude leu o código da área e o código mostra a vulnerabilidade
+ * (a tabela sem RLS, a função que não confere quem chama), ainda sem comprovação por requisição; sobe de nível
+ * quando a leitura de fora ou a rodada completa a comprova. "provado de fora": a
  * leitura sem login do projeto hospedado leu o que não devia. "provado completo": controle e ataque no Supabase
  * local, com as contas de teste. Sem o campo, completo.
  */
-export const NIVEIS = ['afirmado pelo código', 'provado de fora', 'provado completo'] as const;
+export const NIVEIS = ['suspeita forte', 'provado de fora', 'provado completo'] as const;
 export type Nivel = (typeof NIVEIS)[number];
 export const nivelDe = (f: Pick<FindingState, 'nivel'>): Nivel => f.nivel ?? 'provado completo';
 
@@ -217,7 +218,7 @@ export function nextFindingId(findings: readonly FindingState[]): string {
 }
 
 const PREFIXO_DO_NIVEL: Record<Nivel, string> = {
-  'afirmado pelo código': 'Afirmado pelo código (leitura do código da área, sem requisição).',
+  'suspeita forte': 'Suspeita forte (o código da área mostra a vulnerabilidade; ainda sem comprovação).',
   'provado de fora': 'Provado de fora (leitura sem login do projeto hospedado).',
   'provado completo': 'Registrado na inspeção.',
 };
@@ -381,8 +382,8 @@ export function applyRoundRetest(
     if (!mine.length || f.status === 'aceito') return f;
     const leaked = mine.filter((o) => o.outcome === 'vazou');
     if (leaked.length) {
-      // O que o código afirmava e a rodada completa provou: sobe de nível, com a conta que provou no lugar da genérica.
-      if (f.nivel === 'afirmado pelo código' && f.status !== 'fechado') {
+      // A suspeita forte que a rodada completa provou: sobe de nível, com a conta que provou no lugar da genérica.
+      if (f.nivel === 'suspeita forte' && f.status !== 'fechado') {
         const conta = f.attacker === OUTRA_CONTA ? leaked[0]!.attacker : f.attacker;
         return { ...f, attacker: conta, nivel: 'provado completo' as const, history: [...f.history, { date: day, status: f.status, note: `provado completo (${scope}; evidências ${ids(leaked)})` }] };
       }

@@ -194,7 +194,7 @@ export function ondeEsta(f: Pick<FindingState, 'status' | 'live'>, testadoNoCodi
   return `Aceito; o que está no ar (commit ${l.commit}) recusa.`;
 }
 const ID_DE_EVIDENCIA = /\b\d{4}-\d{2}-\d{2}\/\d{3,}\b/g;
-const PREFIXO_DO_REGISTRO = /^(?:Registrado na inspeção\.|Provado de fora \([^)]*\)\.|Afirmado pelo código \([^)]*\)\.)\s*/;
+const PREFIXO_DO_REGISTRO = /^(?:Registrado na inspeção\.|Provado de fora \([^)]*\)\.|Suspeita forte \([^)]*\)\.|Suspeita forte, sem comprovação: [^)]*\)\.)\s*/;
 const CONSERTO = /\bconserto(?: proposto)?\s*:\s*/i;
 
 /** Caminho relativo a .ronda/dados/, com barras para a frente (é o href da página). */
@@ -435,8 +435,8 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
   const t = f.texto ?? {};
   const comprovacao =
     repro?.comprovacao ??
-    (nivel === 'afirmado pelo código'
-      ? `Afirmada pela leitura do código em ${dataCurta(f.history[0]?.date ?? '')}; ainda não foi reproduzida com uma requisição. ${f.attacker === SEM_LOGIN ? 'A leitura sem login do projeto hospedado prova, com o sim da pessoa.' : 'O modo completo prova, com as contas de teste no Supabase local.'}`
+    (nivel === 'suspeita forte'
+      ? `Suspeita forte: a leitura do código em ${dataCurta(f.history[0]?.date ?? '')} mostra a vulnerabilidade, mas ela ainda não foi comprovada com uma requisição. ${f.attacker === SEM_LOGIN ? 'A leitura sem login do projeto hospedado prova, com o sim da pessoa.' : 'O modo completo prova, com as contas de teste no Supabase local.'}`
       : nivel === 'provado de fora'
         ? 'Provada de fora, pela leitura sem login do projeto hospedado (a evidência está nos arquivos abaixo).'
         : 'Provada no ambiente local, com uma conta que tem direito (o controle) e uma que não tem (o ataque); as evidências estão nos arquivos abaixo.');

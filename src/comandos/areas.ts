@@ -6,7 +6,7 @@
 //   areas aprovar --por       a pessoa aprovou o mapa
 //   areas comecar <área> --por   o sim da pessoa para inspecionar AQUELA área (nunca todas de uma vez)
 //   areas pistas <área>       as pistas da área que ainda esperam o julgamento do Claude
-//   areas julgar <área> --arquivo <json>   o julgamento: cada pista vira vulnerabilidade afirmada pelo código
+//   areas julgar <área> --arquivo <json>   o julgamento: cada pista vira suspeita forte (o código mostra)
 //                             (um achado) ou é descartada com o motivo escrito
 //   areas fechar <área>       todas as pistas julgadas: a área fica "olhada pelo código"
 import { existsSync, readFileSync } from 'node:fs';
@@ -355,7 +355,7 @@ export function runAreasJulgar(projeto: string | undefined, opcoes: { ronda: str
               target: alvo,
               attacker: atacante,
               danger: perigo,
-              nivel: 'afirmado pelo código',
+              nivel: 'suspeita forte',
               date: dia,
               note: `${v.motivo} Pistas: ${v.ids.join(', ')}. Conserto: ${corrigir}`,
               texto: {
@@ -384,7 +384,7 @@ export function runAreasJulgar(projeto: string | undefined, opcoes: { ronda: str
   i.julgamentos = [...new Set(julgamentos.values())];
   gravarInspecaoDaArea(r.dadosDir, i);
   const faltam = pistas.filter((p) => !julgamentos.has(p.id));
-  if (novos.length) out(`Vulnerabilidades afirmadas pelo código: ${novos.join(', ')}.`);
+  if (novos.length) out(`Suspeitas fortes (o código mostra a vulnerabilidade): ${novos.join(', ')}.`);
   if (ja.length) out(`Já registradas antes: ${[...new Set(ja)].join(', ')}.`);
   if (descartadas.length) out(`${plural(descartadas.length, 'pista descartada', 'pistas descartadas')}, com o motivo escrito.`);
   out(`Área ${a.titulo} [${a.nome}]: ${plural(pistas.length - faltam.length, 'pista julgada', 'pistas julgadas')} de ${pistas.length}.`);
@@ -407,7 +407,7 @@ export function runAreasFechar(projeto: string | undefined, opcoes: { ronda: str
   gravarInspecaoDaArea(r.dadosDir, i);
   const fortes = new Set(i.julgamentos.filter((j) => j.veredito === 'forte').map((j) => j.achado));
   const desc = i.julgamentos.filter((j) => j.veredito === 'descartada').flatMap((j) => j.pistas).length;
-  out(`A área ${a.titulo} [${a.nome}] fica OLHADA PELO CÓDIGO: ${plural(fortes.size, 'vulnerabilidade afirmada', 'vulnerabilidades afirmadas')}${fortes.size ? ` (${[...fortes].join(', ')})` : ''}, ${plural(desc, 'pista descartada', 'pistas descartadas')} com o motivo.`);
+  out(`A área ${a.titulo} [${a.nome}] fica OLHADA PELO CÓDIGO: ${plural(fortes.size, 'suspeita forte', 'suspeitas fortes')}${fortes.size ? ` (${[...fortes].join(', ')})` : ''}, ${plural(desc, 'pista descartada', 'pistas descartadas')} com o motivo.`);
   const proxima = m.ordem.map((n) => m.areas.find((x) => x.nome === n)!).find((x) => x.nome !== a.nome && !lerInspecaoDaArea(r.dadosDir, x.nome)?.fim);
   out(`Próximo passo: situacao --abrir (o painel). ${proxima ? `A próxima área pelo risco é ${proxima.titulo} [${proxima.nome}]: pergunte à pessoa antes de começar.` : 'Todas as áreas foram olhadas pelo código.'} O que precisa de login só o completo prova.`);
   return 0;

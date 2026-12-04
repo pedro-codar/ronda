@@ -24,7 +24,7 @@ raiz do repositório (a que tem `supabase/`, ou o app).
 4. **Sem dado real.** A evidência guarda a contagem, os nomes das colunas e uma amostra mascarada. Nunca peça,
    mostre ou copie um valor lido.
 5. **Ponto suspeito não é vulnerabilidade.** A pista da leitura do código só vira vulnerabilidade quando você a
-   julga FORTE lendo o código (afirmada pelo código) ou quando a leitura sem login a prova (provada de fora). O
+   julga FORTE lendo o código (suspeita forte: o código a mostra) ou quando a leitura sem login a prova (provada de fora). O
    painel conta só essas; a pista não julgada aparece só como "N pontos suspeitos" da área.
 6. **Nunca "tudo certo".** O rápido vê o código e o que um visitante sem login vê. O que precisa de login, a
    escrita e as Edges só o completo prova.
@@ -128,13 +128,13 @@ nos "Detalhes técnicos".
 ronda areas julgar <área> --arquivo .ronda/dados/areas/julgar-<área>.json
 ```
 
-Cada FORTE vira um achado `F-NNN` com o nível **afirmado pelo código**; cada descartada fica no painel com o motivo.
+Cada FORTE vira um achado `F-NNN` com o nível **suspeita forte**; cada descartada fica no painel com o motivo.
 Julgar de novo a mesma pista não duplica o achado.
 
 ## 5. A prova de fora da área (se o projeto hospedado foi achado)
 
 Só quando o `areas propor` achou a URL e a chave pública do projeto. Sem isso, pule para o passo 6: o que
-precisaria da prova de fora fica afirmado pelo código.
+precisaria da prova de fora fica como suspeita forte.
 
 ```sh
 ronda rapido plano --area <área>
@@ -151,7 +151,7 @@ ronda rapido provar --area <área>
 ```
 
 Leia o resultado pelo [juiz](JUIZ.md) (a regra "provado de fora"). O que vazou vira achado `provado de fora` (o
-afirmado pelo código que vazou sobe de nível, com a evidência). Se algo vazou, pergunte **uma vez, numa mensagem
+a suspeita forte que vazou sobe de nível, com a evidência). Se algo vazou, pergunte **uma vez, numa mensagem
 só**, se algum é público de propósito (a vitrine do site, a lista de planos), com o padrão "não é público" para
 quem não responder. O que ela confirmar: `ronda rapido publico <objeto> --motivo "<as palavras dela>" --por
 "<quem>"`.
@@ -191,5 +191,5 @@ ronda rapido reteste F-NNN
 ```
 
 É a mesma leitura sem login, só daquele achado: se agora não lê nada, o achado fecha. Se ainda lê, continua aberto
-e o reteste diz o que voltou. O que é só afirmado pelo código fecha pelo completo (o `INSPECIONAR.md` prova e o
+e o reteste diz o que voltou. A suspeita forte fecha pelo completo (o `INSPECIONAR.md` prova e o
 reteste fecha).

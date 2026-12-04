@@ -47,7 +47,7 @@ está seguro?"). O Claude:
 3. sugere a primeira área pelo risco e só começa com o seu sim (`areas comecar`). **Uma área por vez**, nunca tudo
    de uma vez;
 4. na área, julga cada pista que a leitura do código apontou, lendo o código: a que o código afirma vira
-   vulnerabilidade **afirmada pelo código**; a que não é, fica descartada com o motivo escrito (`areas julgar`);
+   **suspeita forte** (uma vulnerabilidade que o código mostra, ainda sem comprovação); a que não é, fica descartada com o motivo escrito (`areas julgar`);
 5. se o repositório declara o projeto hospedado (a URL e a chave **pública** no `.env` do front ou no
    `createClient`), mostra o plano daquela área (`rapido plano --area`): "vou fazer N leituras sem login em <seu
    projeto>". Só segue com o seu sim, que fica gravado com a data e o host. As leituras (`rapido provar --area`)
@@ -58,8 +58,8 @@ está seguro?"). O Claude:
    simples o que achou e pergunta se pode olhar a próxima área. Nunca diz "tudo certo". Quando você parar, se a
    máquina tem Docker e o Supabase CLI, ele oferece configurar o completo, que usa as mesmas áreas.
 
-Cada vulnerabilidade diz até onde foi provada: **afirmada pelo código** (o Claude leu o código e explicou por que a
-falha existe), **provada de fora** (lida sem login no seu projeto) ou **provada completa** (controle e ataque no
+Cada vulnerabilidade diz até onde foi provada: **suspeita forte** (o Claude leu o código e mostrou por que a
+falha existe, ainda sem comprovação), **provada de fora** (lida sem login no seu projeto) ou **provada completa** (controle e ataque no
 Supabase local). O ponto suspeito que ainda não foi julgado não conta como vulnerabilidade: aparece só como
 contagem da área. Depois de corrigir e publicar, `rapido reteste` refaz a mesma leitura e fecha o que agora é
 recusado.
@@ -204,10 +204,10 @@ do git do projeto.
 | `ambiente [--json]` | o que a máquina tem (Node, Docker, Supabase CLI, o Supabase local deste projeto) e qual modo roda. `RONDA_SEM_DOCKER=1` força o rápido |
 | `rapido ler [--url <endereço>] [--json]` | a leitura do repositório, sem banco e sem rede: o projeto hospedado declarado (a URL e de onde vem a chave pública, que não é gravada) e as suspeitas, cada uma com a classe, o motivo, onde está, como provar e se a leitura de fora prova. Grava `.ronda/dados/rapido/leitura.json` |
 | `areas propor \| gravar [--arquivo] \| ver [--json] \| aprovar --por <quem>` | o mapa das áreas, o primeiro passo: `propor` lê o repositório e grava o rascunho (uma área por módulo do app, mais o `projeto-inteiro`) em `.ronda/dados/areas/rascunho.json`; o Claude ajusta os nomes pelas telas; `gravar` confere e grava o mapa na ordem do risco; `aprovar` grava o sim da pessoa |
-| `areas comecar <área> --por <quem> \| pistas <área> \| julgar <área> --arquivo <json> \| fechar <área>` | a inspeção do rápido, uma área por vez e com o sim: as pistas da área, o julgamento do Claude (cada uma vira vulnerabilidade afirmada pelo código, com o texto do painel, ou é descartada com o motivo) e o fim (a área fica olhada pelo código) |
+| `areas comecar <área> --por <quem> \| pistas <área> \| julgar <área> --arquivo <json> \| fechar <área>` | a inspeção do rápido, uma área por vez e com o sim: as pistas da área, o julgamento do Claude (cada uma vira suspeita forte, um achado com o texto do painel, ou é descartada com o motivo) e o fim (a área fica olhada pelo código) |
 | `rapido plano [--teto N] [--area <área>]` | "vou fazer N leituras sem login em <host>": as suspeitas primeiro, até 30 por rodada (60 no máximo), sem o que o perfil diz que é público; com `--area`, só os objetos da área |
 | `rapido aprovar --por <quem> [--teto N]` | grava o sim da pessoa para aquele host, com a data (`.ronda/dados/rapido/aprovacao.json`) |
-| `rapido provar [--url] [--area <área>]` | a leitura sem login, pela trava de fora: só GET em `/rest/v1/<tabela ou view>` e `/rest/v1/rpc/<função STABLE ou IMMUTABLE do repositório>`, e a listagem dos buckets do repositório; um pedido de cada vez. A evidência (`.ronda/dados/rapido/evidencias/`) guarda a contagem, as colunas e uma amostra mascarada; o que vazou vira achado `provado de fora` (na área do mapa; sem mapa, `de-fora`), e o afirmado pelo código que vazou sobe de nível |
+| `rapido provar [--url] [--area <área>]` | a leitura sem login, pela trava de fora: só GET em `/rest/v1/<tabela ou view>` e `/rest/v1/rpc/<função STABLE ou IMMUTABLE do repositório>`, e a listagem dos buckets do repositório; um pedido de cada vez. A evidência (`.ronda/dados/rapido/evidencias/`) guarda a contagem, as colunas e uma amostra mascarada; o que vazou vira achado `provado de fora` (na área do mapa; sem mapa, `de-fora`), e a suspeita forte que vazou sobe de nível |
 | `rapido reteste [F-NNN ...]` | a mesma leitura, só dos achados provados de fora: o que agora não lê nada fecha, o que voltou a ler reabre |
 | `rapido publico <objeto> --motivo --por` | o que é público de propósito vai para o perfil (`.ronda/publico.json`): sai do plano, e o achado dele fica aceito |
 | `descobrir [--json]` | os fatos do projeto para o perfil, só leitura: portas e serviços do config.toml, tabelas com colunas, chaves e grants, a empresa e o vínculo candidatos (com a evidência), policies, funções, gatilhos, buckets, Edges, pastas do app e git. Grava `.ronda/dados/descoberta.json` |

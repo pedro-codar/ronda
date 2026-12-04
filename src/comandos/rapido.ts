@@ -212,7 +212,7 @@ function consertoDe(objeto: string, tipo: EvidenciaDeFora['tipo'], views: Readon
 
 export interface ResultadoDaRodada {
   novos: string[];
-  /** Afirmados pelo código que a leitura sem login provou. */
+  /** Suspeitas fortes que a leitura sem login provou. */
   provados: string[];
   reabertos: string[];
   fechados: string[];
@@ -276,7 +276,7 @@ export function aplicarRodada(arquivo: string, locks: string, rodada: Rodada, id
         const mesmo = findings.find((f) => f.target === ev.objeto && f.attacker === SEM_LOGIN);
         if (mesmo) {
           // O que o código afirmava e agora a leitura sem login prova: sobe de nível, com a evidência.
-          if (mesmo.nivel === 'afirmado pelo código' && vazou && mesmo.status !== 'aceito') {
+          if (mesmo.nivel === 'suspeita forte' && vazou && mesmo.status !== 'aceito') {
             mesmo.nivel = 'provado de fora';
             mesmo.history.push({ date: dia, status: mesmo.status, note: `Provado de fora (leitura sem login do projeto hospedado): qualquer pessoa na internet, ${ev.explicacao} Evidência ${evid}.` });
             res.provados.push(mesmo.id);
@@ -380,7 +380,7 @@ export async function runRapidoProvar(projeto: string | undefined, opcoes: Opcoe
   const vazou = rodada.evidencias.filter((e) => e.veredito === 'vazou');
   out('');
   if (res.novos.length) out(`Achados novos, provados de fora: ${res.novos.join(', ')}.`);
-  if (res.provados.length) out(`Afirmados pelo código e agora provados de fora: ${res.provados.join(', ')}.`);
+  if (res.provados.length) out(`Suspeitas fortes agora provadas de fora: ${res.provados.join(', ')}.`);
   if (res.reabertos.length) out(`Voltaram a vazar: ${res.reabertos.join(', ')}.`);
   if (res.fechados.length) out(`Fechados (a leitura sem login agora não lê nada): ${res.fechados.join(', ')}.`);
   for (const j of res.ja) out(`${j.objeto} já é o ${j.id}.`);

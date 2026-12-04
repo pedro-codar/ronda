@@ -79,8 +79,8 @@ Comandos:
   areas comecar <área> --por <quem>
              o sim da pessoa para olhar AQUELA área: a inspeção vai área por área, nunca tudo de uma vez
   areas pistas <área> [--todas] [--json] | julgar <área> --arquivo <json> | fechar <área>
-             as pistas da área; o julgamento do Claude lendo o código (cada pista vira vulnerabilidade
-             afirmada pelo código, ou é descartada com o motivo); com todas julgadas, a área fica
+             as pistas da área; o julgamento do Claude lendo o código (cada pista vira suspeita forte,
+             um achado, ou é descartada com o motivo); com todas julgadas, a área fica
              "olhada pelo código"
 
   O modo RÁPIDO, o primeiro uso (só o Node: sem Docker e sem preparação)

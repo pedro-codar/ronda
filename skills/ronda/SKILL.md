@@ -87,7 +87,7 @@ repositório do Ronda por conta dela.
   áreas pelos módulos do app, mais o `projeto-inteiro`), `areas gravar` (confere o rascunho que você ajustou com
   os nomes das telas e grava o mapa, na ordem sugerida pelo risco), `areas ver`, `areas aprovar --por <quem>`,
   `areas comecar <área> --por <quem>` (o sim para AQUELA área), `areas pistas <área>`, `areas julgar <área>
-  --arquivo <json>` (cada pista vira vulnerabilidade afirmada pelo código ou é descartada com o motivo) e `areas
+  --arquivo <json>` (cada pista vira suspeita forte, um achado, ou é descartada com o motivo) e `areas
   fechar <área>` (a área fica olhada pelo código). Tudo em `.ronda/dados/areas/`.
 - Modo rápido (o roteiro está em `RAPIDO.md`; não precisa do `supabase/config.toml` nem de Docker): `ambiente`
   (Node, Docker, Supabase CLI, o Supabase local de pé, e qual modo roda), `rapido ler` (as SUSPEITAS do código, cada

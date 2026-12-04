@@ -8,7 +8,7 @@
 // não é técnico (Descrição, Risco, Como corrigir) e, fechada, a técnica (objetos, causa, comprovação, a
 // requisição para reproduzir com as chaves como variáveis e a resposta mascarada).
 //
-// O placar conta só vulnerabilidade comprovada ou afirmada pelo código; o ponto suspeito ainda não julgado só
+// O placar conta só vulnerabilidade comprovada ou suspeita forte (o código a mostra); o ponto suspeito ainda não julgado só
 // aparece como contagem na área. Tudo o que vem dos dados passa por `texto()`: tira token e senha (a mesma
 // limpeza das evidências) e escapa o HTML. A página nunca leva corpo de resposta: só a forma mascarada.
 import { pathToFileURL } from 'node:url';
@@ -250,7 +250,7 @@ function estadoDaVulnerabilidade(a: AchadoNoPainel): string {
   if (a.status === 'corrigido') return 'Corrigida numa branch, falta publicar';
   if (a.status === 'fechado') return 'Corrigida';
   if (a.status === 'aceito') return 'Aceita de propósito';
-  if (a.nivel === 'afirmado pelo código') return 'Afirmada pelo código';
+  if (a.nivel === 'suspeita forte') return 'Suspeita forte';
   return '';
 }
 
@@ -497,7 +497,7 @@ export function paginaDaSituacao(s: Situacao, versao = ''): string {
   ${avisos(s)}
   ${secaoDasAreas(s)}
   <footer class="pequeno">
-    <p><b>Como ler.</b> Uma <b>vulnerabilidade</b> entra nos totais quando foi comprovada ou afirmada pela leitura do código. <b>Afirmada pelo código</b>: o Claude leu o código da área e explicou por que a falha existe, sem requisição. <b>Provada de fora</b>: lida sem login no projeto hospedado, apenas com a chave pública do site. <b>Provada completa</b>: quem tem direito ao dado conseguiu (o controle) e quem não tem também conseguiu (o ataque), no Supabase local, com as contas de teste. O <b>ponto suspeito</b> é só o que a leitura do código aponta: aparece como contagem na área e só vira vulnerabilidade depois de comprovado. Uma área <b>olhada pelo código</b> teve todos os pontos suspeitos julgados; <b>inspecionada</b> é a que passou pela inspeção completa, com prova.${s.laboratorio ? ' <b>No ar</b> é o que o laboratório do ar comprovou: o mesmo ataque, contra uma cópia local do código publicado (nunca contra a produção).' : ''}</p>
+    <p><b>Como ler.</b> Uma <b>vulnerabilidade</b> entra nos totais quando foi comprovada ou quando o código a mostra. <b>Suspeita forte</b>: o Claude leu o código da área e mostrou por que a falha existe, ainda sem comprovação por requisição. <b>Provada de fora</b>: lida sem login no projeto hospedado, apenas com a chave pública do site. <b>Provada completa</b>: quem tem direito ao dado conseguiu (o controle) e quem não tem também conseguiu (o ataque), no Supabase local, com as contas de teste. O <b>ponto suspeito</b> é só o que a leitura do código aponta: aparece como contagem na área e só vira vulnerabilidade depois de comprovado. Uma área <b>olhada pelo código</b> teve todos os pontos suspeitos julgados; <b>inspecionada</b> é a que passou pela inspeção completa, com prova.${s.laboratorio ? ' <b>No ar</b> é o que o laboratório do ar comprovou: o mesmo ataque, contra uma cópia local do código publicado (nunca contra a produção).' : ''}</p>
     <p>Para atualizar esta página: <code>situacao --abrir</code>.${versao ? ` ${esc(versao)}.` : ''}</p>
   </footer>
 </main>
