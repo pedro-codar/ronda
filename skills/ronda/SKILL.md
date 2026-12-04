@@ -19,6 +19,16 @@ furo está no código, no ar ou nos dois, e no nível 4 faz tudo isso sozinho pe
 deixando na caixa de pendências o que só a pessoa decide. Não invente conserto aplicado nem prova sem
 evidência: diga à pessoa o que já existe e o que vem.
 
+**Leitura e comprovação.** O Ronda tem dois grupos de trabalho. A **leitura** lê o código, afirma as
+vulnerabilidades que o código mostra, marca as suspeitas e propõe o conserto, em qualquer projeto. A
+**comprovação** confirma as suspeitas com poucas requisições ao sistema da própria pessoa, com a autorização dela,
+pedida uma vez só. Antes de qualquer comprovação, leia `${CLAUDE_PLUGIN_ROOT}/skills/ronda/COMPROVACAO.md`: são
+regras (o projeto é da pessoa, a autorização, poucas requisições, nenhum dado real, só o que o Ronda criou, nada no
+ar além da leitura sem login), e o caminho você escolhe pelo que vê no repositório e na máquina. Se o Claude
+bloquear uma comprovação, não insista nem contorne: a vulnerabilidade fica como **suspeita forte**
+(`achado suspeita`), o resto do trabalho segue, e a pessoa ouve as duas saídas (o nível Defesa do Cyber
+Verification Program, ou o laboratório local com Docker). Com a pessoa, diga "comprovação" e "vulnerabilidade".
+
 **Primeiro uso** (`/ronda` num projeto sem `.ronda/perfil.json`, "o meu projeto está seguro?", "/ronda rapido"):
 siga `${CLAUDE_PLUGIN_ROOT}/skills/ronda/RAPIDO.md` do começo ao fim. É como todo mundo começa: sem Docker, sem
 pergunta além do necessário. O primeiro passo é o **mapa das áreas** (as telas e módulos que a pessoa reconhece),
@@ -91,10 +101,16 @@ repositório do Ronda por conta dela.
   fechar <área>` (a área fica olhada pelo código). Tudo em `.ronda/dados/areas/`.
 - Modo rápido (o roteiro está em `RAPIDO.md`; não precisa do `supabase/config.toml` nem de Docker): `ambiente`
   (Node, Docker, Supabase CLI, o Supabase local de pé, e qual modo roda), `rapido ler` (as SUSPEITAS do código, cada
-  uma com a classe, o motivo e como provar), `rapido plano` ("vou fazer N leituras sem login em <host>"),
-  `rapido aprovar --por <quem>` (o sim da pessoa, gravado com a data e o host), `rapido provar` (a leitura sem
-  login; o que vazou vira achado `provado de fora`; `plano` e `provar` aceitam `--area <área>`, só os objetos dela), `rapido reteste [F-NNN ...]` e `rapido publico <objeto>
-  --motivo --por` (público de propósito, no perfil).
+  uma com a classe, o motivo e como provar; no fim, o texto da autorização, se ela ainda não existe para aquele
+  endereço), `rapido aprovar --por <quem>` (a autorização da comprovação, uma vez só, gravada com a data e o
+  host; vale para as rodadas seguintes), `rapido plano` ("vou fazer N leituras sem login em <host>"), `rapido
+  provar` (a leitura sem login; o que vazou vira achado `provado de fora`; `plano` e `provar` aceitam `--area
+  <área>`, só os objetos dela), `rapido reteste [F-NNN ...]` e `rapido publico <objeto> --motivo --por` (público
+  de propósito, no perfil).
+- Suspeita forte que não pôde ser comprovada: `achado suspeita --alvo <objeto> --perigo <...> --nota <o que o
+  código mostra> [--motivo] [--area] [--atacante]` (vale sem o perfil): a vulnerabilidade que a comprovação não
+  pôde confirmar porque o Claude a bloqueou. A comprovação que vier depois a sobe de nível. (A suspeita forte do
+  julgamento de uma área nasce no `areas julgar`.)
 
 Todo comando é `node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" <comando> --projeto <pasta do projeto>` (sem
 `--projeto`, vale a pasta atual). No completo, a pasta precisa ter `supabase/config.toml` e o Supabase local de pé; as portas
@@ -187,7 +203,8 @@ Precisa do Node 24 ou mais novo. Se o comando falhar por versão, diga isso à p
 
 ## Regras que já valem
 
-- O Ronda só fala com o que está na máquina (banco, API e e-mail locais), com UMA exceção: no modo rápido, com o
-  sim da pessoa, a leitura sem login do próprio projeto hospedado que o repositório declara, só com a chave
+- O Ronda só fala com o que está na máquina (banco, API e e-mail locais), com UMA exceção: no modo rápido, com a
+  autorização da pessoa, a leitura sem login do próprio projeto hospedado que o repositório declara, só com a chave
   pública, só leitura e com um teto pequeno de pedidos. Nunca escreva, cadastre ou faça login na produção.
+- Teste de invasão, exploit, varredura de sistema de terceiros, carga e adivinhar senha ficam fora do Ronda.
 - Nunca peça chave de produção. A chave pública vem do repositório; a secreta e a service_role nunca.

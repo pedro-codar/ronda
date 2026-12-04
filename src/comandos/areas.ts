@@ -39,9 +39,9 @@ import { writeFileAtomic } from '../lock.ts';
 import { loadInspections } from '../achados.ts';
 import { reservas } from '../pista.ts';
 import { SEM_LOGIN } from '../perfil.ts';
-import { pastasDoRapido, lerJson } from '../rapido/de-fora.ts';
+import { pastasDoRapido, lerJson, type Aprovacao } from '../rapido/de-fora.ts';
 import { lerProjeto, type Leitura, type Suspeita } from '../rapido/leitura.ts';
-import { abrirRaiz, type Raiz } from './rapido.ts';
+import { abrirRaiz, linhasDaAutorizacao, type Raiz } from './rapido.ts';
 import { UsageError } from './uso.ts';
 
 
@@ -90,11 +90,12 @@ export function runAreasPropor(projeto: string | undefined, opcoes: { ronda: str
   const pastas = pastasDasAreas(r.dadosDir);
   writeFileAtomic(pastas.rascunho, `${JSON.stringify(rascunho, null, 2)}\n`);
   out(`Li o repositório: ${plural(fatos.tabelas.length, 'tabela ou view', 'tabelas e views')}, ${plural(fatos.funcoes.length, 'função', 'funções')}, ${plural(fatos.edges.length, 'Edge', 'Edges')}, ${plural(fatos.buckets.length, 'bucket', 'buckets')} e ${plural(fatos.modulos.length, 'módulo do app que chama o banco', 'módulos do app que chamam o banco')}; ${plural(l.suspeitas.length, 'pista', 'pistas')} no código.`);
-  out(
-    'host' in l.projeto
-      ? `Projeto hospedado: ${l.projeto.host} (a URL de ${l.projeto.url_de}, a chave pública de ${l.projeto.chave_de}). Em cada área, a prova de fora é com o sim da pessoa: rapido plano --area <área>.`
-      : `Projeto hospedado: não achei (${l.projeto.erro}). As áreas ficam só com o julgamento do código.`,
-  );
+  if ('host' in l.projeto) {
+    out(`Projeto hospedado: ${l.projeto.host} (a URL de ${l.projeto.url_de}, a chave pública de ${l.projeto.chave_de}). Em cada área, a comprovação de fora é rapido plano --area <área> e rapido provar --area <área>.`);
+    for (const x of linhasDaAutorizacao(l.projeto.host, lerJson<Aprovacao>(pastasDoRapido(r.rondaDir).aprovacao))) out(x);
+  } else {
+    out(`Projeto hospedado: não achei (${l.projeto.erro}). As áreas ficam só com o julgamento do código.`);
+  }
   out('');
   out(`RASCUNHO do mapa (${plural(rascunho.areas.length, 'área', 'áreas')}), pelos módulos do app:`);
   const por = pistasPorArea({ areas: rascunho.areas }, l.suspeitas);

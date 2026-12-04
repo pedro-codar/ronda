@@ -35,13 +35,16 @@ export const DANGER_LABELS: Record<Danger, string> = { critico: 'crítico', alto
 
 /**
  * Até onde o achado foi provado. A suspeita (o que a leitura do código aponta, sem prova) não é achado: fica na
- * leitura do modo rápido. "suspeita forte": o Claude leu o código da área e o código mostra a vulnerabilidade
- * (a tabela sem RLS, a função que não confere quem chama), ainda sem comprovação por requisição; sobe de nível
- * quando a leitura de fora ou a rodada completa a comprova. "provado de fora": a
- * leitura sem login do projeto hospedado leu o que não devia. "provado completo": controle e ataque no Supabase
- * local, com as contas de teste. Sem o campo, completo.
+ * leitura do modo rápido. "suspeita forte": o código mostra a vulnerabilidade (a tabela sem RLS, a função que não
+ * confere quem chama), ainda sem comprovação por requisição: o Claude a julgou forte lendo a área, ou a comprovação
+ * não pôde ser feita (o Claude a bloqueou, o modelo trocou; o motivo fica na nota). Sobe de nível quando a leitura
+ * de fora ou a rodada completa a comprova. "provado de fora": a leitura sem login do projeto hospedado leu o que não
+ * devia. "provado completo": controle e comprovação no Supabase local, com as contas de teste. Sem o campo, completo.
  */
 export const NIVEIS = ['suspeita forte', 'provado de fora', 'provado completo'] as const;
+
+/** O motivo padrão da suspeita forte que não pôde ser comprovada: a comprovação foi recusada pelo próprio Claude. */
+export const MOTIVO_DO_BLOQUEIO = 'o Claude bloqueou a comprovação';
 export type Nivel = (typeof NIVEIS)[number];
 export const nivelDe = (f: Pick<FindingState, 'nivel'>): Nivel => f.nivel ?? 'provado completo';
 
@@ -223,6 +226,12 @@ const PREFIXO_DO_NIVEL: Record<Nivel, string> = {
   'provado completo': 'Registrado na inspeção.',
 };
 
+/** A abertura da nota: o nível, e o motivo quando a suspeita forte é a comprovação que não pôde ser feita. */
+function aberturaDaNota(input: Pick<NewFinding, 'nivel' | 'motivo'>): string {
+  if (input.nivel === 'suspeita forte' && input.motivo?.trim()) return `Suspeita forte, sem comprovação: não foi possível comprovar (${input.motivo.trim()}).`;
+  return PREFIXO_DO_NIVEL[input.nivel ?? 'provado completo'];
+}
+
 export interface NewFinding {
   target: string;
   area: string;
@@ -235,6 +244,8 @@ export interface NewFinding {
   nivel?: Nivel;
   /** O texto do painel (título, descrição, risco, como corrigir, causa, objetos). */
   texto?: TextoDoAchado;
+  /** Só na suspeita forte que não pôde ser comprovada: por que a comprovação não foi feita. */
+  motivo?: string;
 }
 
 /** Registra um achado novo com o próximo número. O mesmo alvo com o mesmo atacante já registrado é recusado. */
@@ -262,7 +273,7 @@ export function addFinding(input: NewFinding, files: StateFiles, contas?: readon
         danger: input.danger as Danger,
         ...(input.nivel && input.nivel !== 'provado completo' ? { nivel: input.nivel } : {}),
         ...(juntarTexto(undefined, input.texto) ? { texto: juntarTexto(undefined, input.texto)! } : {}),
-        history: [{ date: input.date ?? today(), status: 'aberto', note: `${PREFIXO_DO_NIVEL[input.nivel ?? 'provado completo']} ${input.note.trim()}` }],
+        history: [{ date: input.date ?? today(), status: 'aberto', note: `${aberturaDaNota(input)} ${input.note.trim()}` }],
       };
       checkedSave([...findings, finding], files.findings);
       return finding;

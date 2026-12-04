@@ -121,6 +121,13 @@ também), mas só para as **áreas que o gatilho listou**, cada uma com a sua ro
 O que a rodada ensinou vai para o catálogo do projeto como no INSPECIONAR (1.8 e 1.10): o aprendizado entra
 direto; a classe nova vai para a caixa pelo `catalogo propor` e **nunca** é gravada sem a aprovação da pessoa.
 
+**O Claude bloqueou uma comprovação** (as regras em [`COMPROVACAO.md`](COMPROVACAO.md)): não insista nem
+contorne. A vulnerabilidade vira suspeita forte (`ronda achado suspeita ...`), a rodada segue, e a caixa ganha um
+aviso com as duas saídas: `ronda pendencia nova --tipo aviso --titulo "Não foi possível comprovar <F-NNN>: o Claude
+bloqueou a comprovação" --achado F-NNN --detalhe "Para comprovar: o nível Defesa do Cyber Verification Program da
+Anthropic, ou o laboratório local com Docker."`. Uma rodada automática nunca pede autorização: sem a autorização
+gravada, a comprovação de fora não acontece, e a caixa diz isso.
+
 Cada **dúvida** do relatório (o `doubts` do `_rodada.json`, o que nenhuma fonte do projeto decide) vira
 pendência: `ronda pendencia nova --tipo duvida --titulo "<a pergunta>" --area <área> --detalhe "<como conferir>" --padrao "<o que a rodada considera até a resposta>"`.
 
@@ -192,3 +199,4 @@ ver a caixa: `ronda pendencia lista` (ou o painel, `ronda situacao --abrir`).
 - Editar `pendencias.json`, `achados.json` ou os arquivos de `.ronda/dados/agenda/` à mão: só pelos comandos.
 - Responder uma pendência pela pessoa, ou gravar uma classe em `.ronda/catalogo/` sem a aprovação dela.
 - Pular o gatilho, ou seguir depois da saída 9.
+- Insistir ou contornar quando o Claude bloquear uma comprovação, ou autorizar uma comprovação pela pessoa.

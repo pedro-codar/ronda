@@ -1,8 +1,15 @@
 # Inspecionar: uma área, ou o projeto inteiro
 
 O roteiro de quando a pessoa pede "inspeciona a área X", "inspeciona o projeto inteiro", "procura furo" ou
-"/ronda inspecionar". Você conduz como quem ataca: o Ronda dá o mapa, a varredura e o `req` que grava a
-evidência; quem acha, prova e julga é você, pelas regras do juiz. Siga a ordem, sem pular passo.
+"/ronda inspecionar". O Ronda dá o mapa, a varredura e o `req` que grava a evidência; quem acha, comprova e julga
+é você, pelas regras do juiz. Siga a ordem, sem pular passo.
+
+**As regras da comprovação valem aqui inteiras** ([`COMPROVACAO.md`](COMPROVACAO.md)): tudo acontece no Supabase
+local, com as contas de teste do cenário, só pelo `req` e pelo `canal`, desfazendo o que escreveu; nada vai para
+o ar. Se o Claude bloquear uma comprovação, não insista nem contorne: registre `ronda achado suspeita --area <área>
+--alvo <objeto> --atacante <conta> --perigo <...> --nota "<o que o código mostra>. Conserto: <...>"`, siga com o
+resto da área, e no relatório a vulnerabilidade vai em `## Dúvidas para conferir` com "suspeita forte: o Claude
+bloqueou a comprovação". Com a pessoa, diga "comprovação" e "vulnerabilidade".
 
 `ronda <comando>` abaixo é `node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" <comando> --projeto <pasta do projeto>`
 (sem `--projeto`, vale a pasta atual).
@@ -365,6 +372,8 @@ rodada. Recusada, o mesmo tipo não volta a ser proposto. Ajuste pedido: reescre
   (`catalogo aprender`); a classe nova só entra pela aprovação da pessoa.
 - Mandar o catálogo do projeto (ou qualquer coisa dele) para fora da máquina, ou sugerir que vá para o plugin.
 - Falar com endereço fora da máquina, ou mandar em lote para Edge que fala com fora sem a aprovação da pessoa.
+- Insistir ou contornar quando o Claude bloquear uma comprovação (reformular, dividir, trocar de ferramenta): a
+  vulnerabilidade fica como suspeita forte (`achado suspeita`) e a inspeção segue.
   Quem grava a aprovação (`aprovar lote`) é você, e só com o sim que a pessoa deu: nunca aprove por conta
   própria para a prova andar.
 - Usar a pista de outra sessão, escrever com filtro aberto, ou rodar `cenario criar`/`apagar` sem `--pista` com

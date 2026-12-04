@@ -23,7 +23,9 @@ Todo comando é `node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" <comando> --projeto <pa
 1. **Só escreve em `.ronda/`.** Nunca mude migration, policy, função, Edge, seed nem código do app do projeto,
    nem para o cenário "funcionar": o cenário se adapta ao projeto, nunca o contrário.
 2. **Só o banco local**, pelo `ronda`. Nada de chave de serviço, painel da produção ou endereço de fora (a leitura
-   sem login do projeto hospedado é do modo rápido, não do `iniciar`).
+   sem login do projeto hospedado é do modo rápido, não do `iniciar`). As regras da comprovação
+   ([`COMPROVACAO.md`](COMPROVACAO.md)) valem aqui: o sim que a pessoa dá ao perfil no fim é a autorização da
+   comprovação no Supabase local, e não se pergunta de novo a cada inspeção.
 3. **Só fato, nenhum veredito.** O `iniciar` não diz se algo é furo, nem testa ataque: isso é a inspeção, com
    prova. O que chamar a atenção fica para ela, sem nome de furo.
 4. **Nada à mão da pessoa.** O `iniciar` escreve todos os arquivos; a pessoa só responde às perguntas e aprova.

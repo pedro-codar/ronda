@@ -6,7 +6,7 @@ import { FindingError, loadInspections, type TextoDoAchado } from './achados.ts'
 import { idsDoCatalogo, lerCatalogo, type Catalogo } from './catalogo.ts';
 import { aprendizadosDaRodada, CatalogoError } from './catalogo-do-projeto.ts';
 import { avisosDoCatalogo, responderComCatalogo, runCatalogoAprender, runCatalogoLista, runCatalogoPropor, runCatalogoVer } from './comandos/catalogo.ts';
-import { runAchadoMuda, runAchadoNovo, runAchadoVer } from './comandos/achado.ts';
+import { runAchadoMuda, runAchadoNovo, runAchadoSuspeita, runAchadoVer } from './comandos/achado.ts';
 import { runAprovarLote, runAprovarVer } from './comandos/aprovar.ts';
 import { runAgendaFim, runAgendaGatilho, runAgendaVer } from './comandos/agenda.ts';
 import { runCanal } from './comandos/canal.ts';
@@ -24,7 +24,7 @@ import { MapaInvalido } from './areas.ts';
 import { runVarredura } from './comandos/varredura.ts';
 import { descreverExclusivo, esperarExclusivo, exclusivoAtual, ExclusivoOcupado, pegarExclusivo, soltarExclusivo } from './exclusivo.ts';
 import { runSituacao } from './comandos/situacao.ts';
-import { abrirRaiz, objetosDoReteste, runAmbiente, runRapidoAprovar, runRapidoLer, runRapidoPlano, runRapidoProvar, runRapidoPublico } from './comandos/rapido.ts';
+import { abrirRaiz, AREA_DE_FORA, objetosDoReteste, runAmbiente, runRapidoAprovar, runRapidoLer, runRapidoPlano, runRapidoProvar, runRapidoPublico } from './comandos/rapido.ts';
 import { parseBody, parseCampo, runReq, undoGitBashPath } from './comandos/req.ts';
 import { runToken } from './comandos/token.ts';
 import { runPistaAbrir, runPistaEsperar, runPistaFechar, runPistaLista } from './comandos/pista.ts';
@@ -34,6 +34,7 @@ import { UsageError } from './comandos/uso.ts';
 import { abrirContexto, type Contexto } from './contexto.ts';
 import { codigoNaBase, isMergedInto } from './git.ts';
 import { carregarPerfil, temPerfil } from './perfil-projeto.ts';
+import { SEM_LOGIN } from './perfil.ts';
 import { NotLocalError, RefusedError } from './guard.ts';
 import { PendenciaError } from './pendencias.ts';
 import { ConfigError } from './projeto.ts';
@@ -156,6 +157,11 @@ Comandos:
              entrada na sala) acontece no meio da janela; o controle é a dona recebendo o próprio evento
   achado novo --area <área> --alvo <objeto> --atacante <conta|sem-login> --perigo <critico|alto|medio|baixo> --nota <texto>
              [--titulo <texto>] [--descricao <texto>] [--risco <texto>] [--corrigir <texto>] [--causa <texto>] [--objeto <texto>]...
+  achado suspeita --alvo <objeto> --perigo <critico|alto|medio|baixo> --nota <o que o código mostra>
+                  [--motivo <por que não comprovou>] [--area <área>] [--atacante <conta|sem-login>] [--titulo ...]...
+             a suspeita forte: a vulnerabilidade que o código mostra e que não pôde ser comprovada (sem
+             --motivo: o Claude bloqueou a comprovação). Vale sem o perfil (área de-fora, sem login); a
+             comprovação que vier depois a sobe de nível
   achado muda F-NNN --nota <texto> [--estado aberto|aceito] [--motivo <texto>] [--perigo ...] [--alvo ...] [--atacante ...]
              [--titulo ...] [--descricao ...] [--risco ...] [--corrigir ...] [--causa ...] [--objeto ...]...
              o título, a descrição, o risco e como corrigir são a camada do painel para quem não é técnico;
@@ -461,12 +467,61 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
         causa: { type: 'string' },
         objeto: { type: 'string', multiple: true },
       });
-      const ctx = contexto(values);
       const [sub, id] = positionals;
       const texto = textoDoAchado(values);
-      if (sub === 'ver') return runAchadoVer(id, stateFiles(ctx), escrever);
-      const contas = Object.keys(ctx.cenario().contas);
+      // A suspeita forte, o muda e o ver valem também no modo rápido: sem o supabase/config.toml, os achados ficam na
+      // pasta .ronda; sem o cenário, qualquer apelido serve de atacante (não há contas para conferir).
+      const comSupabase = existsSync(join(values.projeto ?? '.', 'supabase', 'config.toml'));
+      const ctx = comSupabase ? contexto(values) : undefined;
+      const raiz = ctx ? undefined : abrirRaiz(values.projeto);
+      const files = ctx ? stateFiles(ctx) : { findings: join(raiz!.dadosDir, 'achados.json'), inspections: join(raiz!.dadosDir, 'inspecoes'), locks: join(raiz!.dadosDir, 'travas') };
+      const contasSeHouver = (): string[] | undefined => {
+        if (!ctx) return undefined;
+        try {
+          return Object.keys(ctx.cenario().contas);
+        } catch (err) {
+          if (err instanceof ConfigError) return undefined;
+          throw err;
+        }
+      };
+      if (sub === 'suspeita') {
+        return runAchadoSuspeita(
+          {
+            area: values.area ?? AREA_DE_FORA,
+            target: exige(values.alvo, 'alvo'),
+            attacker: values.atacante ?? SEM_LOGIN,
+            danger: exige(values.perigo, 'perigo'),
+            note: exige(values.nota, 'nota'),
+            ...(values.motivo ? { motivo: values.motivo } : {}),
+            ...(texto ? { texto } : {}),
+          },
+          files,
+          contasSeHouver(),
+          escrever,
+        );
+      }
+      if (sub === 'ver') return runAchadoVer(id, files, escrever);
+      if (sub === 'muda') {
+        if (!id || !/^F-\d{3,}$/.test(id)) throw new UsageError('use: achado muda F-NNN --nota <texto> [...].');
+        return runAchadoMuda(
+          {
+            id,
+            note: exige(values.nota, 'nota'),
+            ...(values.estado !== undefined ? { status: values.estado } : {}),
+            ...(values.motivo !== undefined ? { reason: values.motivo } : {}),
+            ...(values.perigo !== undefined ? { danger: values.perigo } : {}),
+            ...(values.alvo !== undefined ? { target: values.alvo } : {}),
+            ...(values.atacante !== undefined ? { attacker: values.atacante } : {}),
+            ...(texto ? { texto } : {}),
+          },
+          files,
+          contasSeHouver(),
+          escrever,
+        );
+      }
       if (sub === 'novo') {
+        if (!ctx) throw new UsageError('achado novo é do modo completo (precisa do supabase/config.toml e do cenário); no modo rápido, a suspeita forte é achado suspeita.');
+        const contas = Object.keys(ctx.cenario().contas);
         return runAchadoNovo(
           {
             area: exige(values.area, 'area'),
@@ -481,25 +536,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
           escrever,
         );
       }
-      if (sub === 'muda') {
-        if (!id || !/^F-\d{3,}$/.test(id)) throw new UsageError('use: achado muda F-NNN --nota <texto> [...].');
-        return runAchadoMuda(
-          {
-            id,
-            note: exige(values.nota, 'nota'),
-            ...(values.estado !== undefined ? { status: values.estado } : {}),
-            ...(values.motivo !== undefined ? { reason: values.motivo } : {}),
-            ...(values.perigo !== undefined ? { danger: values.perigo } : {}),
-            ...(values.alvo !== undefined ? { target: values.alvo } : {}),
-            ...(values.atacante !== undefined ? { attacker: values.atacante } : {}),
-            ...(texto ? { texto } : {}),
-          },
-          stateFiles(ctx),
-          contas,
-          escrever,
-        );
-      }
-      throw new UsageError('use: achado novo | achado muda F-NNN | achado ver [F-NNN].');
+      throw new UsageError('use: achado novo | achado suspeita | achado muda F-NNN | achado ver [F-NNN].');
     }
     case 'fechar': {
       const { values } = opcoes(resto, { area: { type: 'string' }, dia: { type: 'string' }, reteste: { type: 'boolean' } });

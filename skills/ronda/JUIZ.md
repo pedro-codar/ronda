@@ -85,10 +85,13 @@ das 12 acima:
     - A evidência guarda só a contagem, os nomes das colunas e uma amostra mascarada (o formato do valor, nunca o
       valor). Nunca copie um valor lido para o relatório, o achado ou a conversa.
 
-**Os três níveis.** Todo achado diz até onde foi provado: **suspeita** (o que o código aponta, sem prova; fica na
-leitura do modo rápido, não vira F-NNN), **provado de fora** (regra 13) e **provado completo** (regras 1 a 12,
-no Supabase local). O furo provado de fora que a rodada completa também prova sobe para provado completo no
-`fechar`. Com só o rápido, o painel diz "X suspeitas, Y provadas de fora; o completo prova o resto", nunca
+**Os níveis.** Todo achado diz até onde foi provado: **suspeita** (o que o código aponta, sem prova; fica na
+leitura do modo rápido, não vira F-NNN), **suspeita forte** (o código mostra a vulnerabilidade, e a comprovação
+não pôde ser feita porque o Claude a bloqueou ou o modelo trocou: vira F-NNN pelo `achado suspeita`, com o
+motivo, e nunca conta como `vazou` numa rodada), **provado de fora** (regra 13) e **provado completo** (regras 1
+a 12, no Supabase local). A suspeita forte que a leitura de fora comprova sobe para provado de fora; o provado de
+fora (ou a suspeita forte) que a rodada completa comprova sobe para provado completo no `fechar`. `nada lido`
+não derruba uma suspeita forte. Com só o rápido, o painel diz "X suspeitas, Y provadas de fora; o completo prova o resto", nunca
 "tudo certo".
 
 ## Os vereditos

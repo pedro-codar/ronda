@@ -185,8 +185,13 @@ export interface FuncaoLida {
   retorno: string;
   security_definer: boolean;
   volatilidade: 'immutable' | 'stable' | 'volatile';
-  /** O anon executa (o padrão do Supabase é sim; um revoke do anon tira). */
+  /**
+   * O anon executa: pelo grant ao anon ou pelo do PUBLIC. O padrão é sim pelos dois (o Postgres dá EXECUTE ao
+   * PUBLIC e o Supabase dá ao anon e ao authenticated); só um revoke dos dois tira.
+   */
   anon_executa: boolean;
+  /** A conta logada (authenticated) executa: pelo grant a ela ou pelo do PUBLIC. */
+  logado_executa: boolean;
   corpo: string;
   onde: Onde;
 }
@@ -213,6 +218,8 @@ const DROP = new RegExp(String.raw`^drop\s+(table|view|materialized\s+view|funct
 const CREATE_FUNCTION = new RegExp(String.raw`^create\s+(?:or\s+replace\s+)?function\s+${QNOME}\s*\(`, 'i');
 const CREATE_POLICY = new RegExp(String.raw`^create\s+policy\s+(${PARTE})\s+on\s+${QNOME}(.*)$`, 'is');
 const GRANT = /^(grant|revoke)\s+(.*?)\s+on\s+(.*?)\s+(?:to|from)\s+(.*)$/is;
+/** alter default privileges [for role r] [in schema s] grant|revoke ... on functions to|from ... */
+const DEFAULT_PRIVILEGES = /^alter\s+default\s+privileges\s+(?:for\s+(?:role|user)\s+(.+?)\s+)?(?:in\s+schema\s+(.+?)\s+)?(grant|revoke)\s+(.*?)\s+on\s+(functions|routines)\s+(?:to|from)\s+(.*)$/is;
 const INSERT_BUCKET = /^insert\s+into\s+storage\s*\.\s*buckets\s*\(([^)]*)\)\s*values\s*(.*)$/is;
 
 function literal(v: string): string | boolean | null {
@@ -298,6 +305,7 @@ export function lerFuncao(texto: string, onde: Onde): FuncaoLida | undefined {
     security_definer: /\bsecurity\s+definer\b/i.test(atributos),
     volatilidade: vol ?? 'volatile',
     anon_executa: true,
+    logado_executa: true,
     corpo,
     onde,
   };
@@ -316,6 +324,15 @@ function objetosDoGrant(alvo: string): { tipo: 'tabela' | 'funcao' | 'todas-tabe
 
 const chave = (o: { schema: string; nome: string }) => `${o.schema}.${o.nome}`;
 
+/** Os papéis de fora que podem chamar uma função pela API: PUBLIC (todo mundo), o anon e a conta logada. */
+const PAPEIS_DE_FORA = ['public', 'anon', 'authenticated'] as const;
+type Execucao = Record<(typeof PAPEIS_DE_FORA)[number], boolean>;
+
+/** Os papéis do "to"/"from" de um grant, sem o "with grant option", o "granted by" e o "cascade". */
+function papeisDoGrant(texto: string): string[] {
+  return texto.replace(/\b(with\s+grant\s+option|granted\s+by\s+\S+|cascade|restrict)\b/gi, '').split(',').map((p) => nomeSql(p)).filter(Boolean);
+}
+
 /**
  * Remonta o schema a partir dos arquivos SQL, na ordem dada (a das migrations). `arquivos` é a lista de
  * [nome relativo, conteúdo].
@@ -325,6 +342,10 @@ export function lerSchema(arquivos: Array<[string, string]>): SchemaLido {
   const funcoes = new Map<string, FuncaoLida>();
   const buckets = new Map<string, BucketLido>();
   const doStorage: PolicyLida[] = [];
+  // Quem executa cada função (PUBLIC, anon, authenticated), e o padrão das funções novas por schema ("*": todos).
+  const execucao = new Map<string, Execucao>();
+  const padrao = new Map<string, Execucao>();
+  const padraoDe = (schema: string): Execucao => ({ ...(padrao.get(schema) ?? padrao.get('*') ?? { public: true, anon: true, authenticated: true }) });
   for (const [arquivo, sql] of arquivos) {
     for (const cmd of dividirSql(sql)) {
       const texto = cmd.texto;
@@ -378,7 +399,11 @@ export function lerSchema(arquivos: Array<[string, string]>): SchemaLido {
             }
           }
         } else if (tipo === 'function') {
-          for (const x of dividirVirgulas(m[2]!.replace(/\s+(cascade|restrict)\s*$/i, ''))) funcoes.delete(chave(nomeQualificado(x.replace(/\(.*$/s, ''))));
+          for (const x of dividirVirgulas(m[2]!.replace(/\s+(cascade|restrict)\s*$/i, ''))) {
+            const k = chave(nomeQualificado(x.replace(/\(.*$/s, '')));
+            funcoes.delete(k);
+            execucao.delete(k);
+          }
         } else {
           for (const x of dividirVirgulas(m[2]!.replace(/\s+(cascade|restrict)\s*$/i, ''))) tabelas.delete(chave(nomeQualificado(x)));
         }
@@ -387,8 +412,23 @@ export function lerSchema(arquivos: Array<[string, string]>): SchemaLido {
       if (CREATE_FUNCTION.test(texto)) {
         const f = lerFuncao(texto, onde);
         if (f) {
-          const antes = funcoes.get(chave(f));
-          funcoes.set(chave(f), { ...f, anon_executa: antes?.anon_executa ?? true });
+          // Redefinida (create or replace): vale o corpo novo, e os grants de antes ficam (o Postgres os guarda).
+          funcoes.set(chave(f), f);
+          if (!execucao.has(chave(f))) execucao.set(chave(f), padraoDe(f.schema));
+        }
+        continue;
+      }
+      if ((m = DEFAULT_PRIVILEGES.exec(texto))) {
+        // Só o que vale para as migrations (que rodam como postgres): sem "for role", ou com o postgres nele.
+        const papeisDono = m[1] ? m[1].split(',').map((p) => nomeSql(p)) : undefined;
+        if (papeisDono && !papeisDono.includes('postgres')) continue;
+        if (!/\b(all|execute)\b/i.test(m[4]!)) continue;
+        const concede = m[3]!.toLowerCase() === 'grant';
+        const papeis = papeisDoGrant(m[6]!);
+        for (const s of m[2] ? m[2].split(',').map((x) => nomeSql(x)) : ['*']) {
+          const p = padraoDe(s);
+          for (const r of PAPEIS_DE_FORA) if (papeis.includes(r)) p[r] = concede;
+          padrao.set(s, p);
         }
         continue;
       }
@@ -402,15 +442,20 @@ export function lerSchema(arquivos: Array<[string, string]>): SchemaLido {
       if ((m = GRANT.exec(texto))) {
         const concede = m[1]!.toLowerCase() === 'grant';
         const privilegios = m[2]!.toLowerCase();
-        const papeis = m[4]!.replace(/\b(with\s+grant\s+option|granted\s+by\s+\S+|cascade|restrict)\b/gi, '').split(',').map((p) => nomeSql(p));
-        if (!papeis.includes('anon')) continue;
+        const papeis = papeisDoGrant(m[4]!);
         const alvo = objetosDoGrant(m[3]!);
         const leitura = /\b(all|select)\b/.test(privilegios);
-        const execucao = /\b(all|execute)\b/.test(privilegios);
+        const executa = /\b(all|execute)\b/.test(privilegios);
+        // Funções: o grant ou o revoke vale por papel (PUBLIC, anon, authenticated); o último de cada um vence.
+        const mudar = (k: string) => {
+          const e = execucao.get(k);
+          if (e) for (const r of PAPEIS_DE_FORA) if (papeis.includes(r)) e[r] = concede;
+        };
+        if (alvo.tipo === 'funcao' && executa) for (const o of alvo.nomes) mudar(chave(o));
+        if (alvo.tipo === 'todas-funcoes' && executa) for (const f of funcoes.values()) if (alvo.nomes.some((s) => s.schema === f.schema)) mudar(chave(f));
+        if (!papeis.includes('anon')) continue;
         if (alvo.tipo === 'tabela' && leitura) for (const o of alvo.nomes) { const t = tabelas.get(chave(o)); if (t) t.anon_le = concede; }
         if (alvo.tipo === 'todas-tabelas' && leitura) for (const t of tabelas.values()) if (alvo.nomes.some((s) => s.schema === t.schema)) t.anon_le = concede;
-        if (alvo.tipo === 'funcao' && execucao) for (const o of alvo.nomes) { const f = funcoes.get(chave(o)); if (f) f.anon_executa = concede; }
-        if (alvo.tipo === 'todas-funcoes' && execucao) for (const f of funcoes.values()) if (alvo.nomes.some((s) => s.schema === f.schema)) f.anon_executa = concede;
         continue;
       }
       if ((m = INSERT_BUCKET.exec(texto))) {
@@ -430,6 +475,11 @@ export function lerSchema(arquivos: Array<[string, string]>): SchemaLido {
         continue;
       }
     }
+  }
+  for (const [k, f] of funcoes) {
+    const e = execucao.get(k) ?? padraoDe(f.schema);
+    f.anon_executa = e.anon || e.public;
+    f.logado_executa = e.authenticated || e.public;
   }
   return {
     tabelas: [...tabelas.values()],

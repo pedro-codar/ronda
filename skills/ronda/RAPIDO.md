@@ -11,27 +11,32 @@ Todo comando é `node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" <comando> --projeto <pa
 `ronda <comando>`), escrito sempre nessa forma: é a forma que a skill libera no Claude Code. A pasta do projeto é a
 raiz do repositório (a que tem `supabase/`, ou o app).
 
+**Antes de comprovar qualquer coisa, leia as regras da comprovação: [`COMPROVACAO.md`](COMPROVACAO.md).** Elas
+valem aqui inteiras: só o projeto da própria pessoa, a autorização uma vez só, poucas leituras, nenhum dado real
+guardado, nada no ar além da leitura sem login, e o que fazer quando o Claude bloquear.
+
 ## Regras do modo rápido
 
 1. **Área por área, sempre com o sim.** Nunca "inspeciono tudo de uma vez": você sugere a próxima área pela ordem
    do risco, pergunta, e só começa com o sim (`areas comecar` recusa sem ele). Terminou uma área, pergunta de novo.
    Se a pessoa autorizar de uma vez todas as que faltam, ainda assim vá uma por uma (`comecar` com as palavras
    dela, `fechar` em cada), e mostre o painel no fim.
-2. **Só leitura, só o próprio projeto, só com o sim.** Nenhum pedido sai antes de a pessoa ver o plano e dizer
-   sim. Nada de escrita, cadastro, login, Edge ou rajada: a trava do Ronda recusa, e você não tenta outro jeito
-   (nem curl, nem WebFetch, nem o navegador).
+2. **Só leitura, só o próprio projeto, com a autorização dela, uma vez só.** Nenhum pedido sai antes de a pessoa
+   confirmar que o endereço é o projeto dela e autorizar a comprovação (o `COMPROVACAO.md`). Nada de escrita,
+   cadastro, login, Edge ou rajada: a trava do Ronda recusa, e você não tenta outro jeito (nem curl, nem WebFetch,
+   nem o navegador).
 3. **Nunca a chave secreta.** O Ronda usa só a chave pública que o repositório entrega ao front. Se ele achar a
    service_role ou a `sb_secret_` num lugar que vai para o navegador, isso é pista crítica; nunca leia o valor nem o
    repita.
 4. **Sem dado real.** A evidência guarda a contagem, os nomes das colunas e uma amostra mascarada. Nunca peça,
    mostre ou copie um valor lido.
 5. **Ponto suspeito não é vulnerabilidade.** A pista da leitura do código só vira vulnerabilidade quando você a
-   julga FORTE lendo o código (suspeita forte: o código a mostra) ou quando a leitura sem login a prova (provada de fora). O
-   painel conta só essas; a pista não julgada aparece só como "N pontos suspeitos" da área.
+   julga FORTE lendo o código (suspeita forte: o código a mostra) ou quando a leitura sem login a prova (provada
+   de fora). O painel conta só essas; a pista não julgada aparece só como "N pontos suspeitos" da área.
 6. **Nunca "tudo certo".** O rápido vê o código e o que um visitante sem login vê. O que precisa de login, a
    escrita e as Edges só o completo prova.
-7. **Pergunte só o necessário:** o sim do mapa, o sim de cada área, o sim do plano de leitura e, se algo vazou, se
-   é público de propósito. Mais nada.
+7. **Pergunte só o necessário:** o sim do mapa (com a autorização da comprovação, na mesma mensagem), o sim de
+   cada área e, se algo vazou, se é público de propósito. Mais nada.
 
 ## 1. A máquina
 
@@ -75,11 +80,19 @@ Confere o rascunho (nomes que não existem, objeto em duas áreas, objeto sem á
 calcula a **ordem sugerida pelo risco** (as áreas com as pistas mais graves primeiro). Mostre à pessoa, numa
 mensagem só e em palavras simples: cada área com o nome, as telas e quantos pontos suspeitos o código aponta nela,
 na ordem do risco. Pergunte: **"Este é o mapa do seu sistema. Aprova, ou quer renomear, juntar ou dividir alguma
-área?"** Na mesma mensagem, numa linha: "Depois da sua resposta, o Claude Code pode pedir para aprovar o comando do
-Ronda (`node "<pasta do plugin>/src/cli.ts" *`)". Espere a resposta.
+área?"** Se o `areas propor` achou o projeto hospedado e imprimiu o texto da AUTORIZAÇÃO, a mesma mensagem pergunta
+também se aquele endereço é o projeto dela e se o Ronda pode comprovar as suspeitas nele, com o texto em palavras
+simples (é a única vez que você pergunta isso). Na mesma mensagem, numa linha: "Depois da sua resposta, o Claude
+Code pode pedir para aprovar o comando do Ronda (`node "<pasta do plugin>/src/cli.ts" *`)". Espere a resposta.
+
+- Mais de um endereço no repositório: o Ronda pega o de fora antes do desta máquina e lista os outros. Se não for
+  o certo, pergunte qual é o de produção e rode `ronda rapido ler --url <endereço>` (só aceita um dos que o
+  repositório declara). Não achou o projeto: diga o que faltou (a URL ou a chave pública) e siga só com o código.
+  Não peça a chave nem a URL no chat.
 
 - **Mudanças:** ajuste o rascunho e rode `areas gravar` de novo; mostre o que mudou e pergunte outra vez.
-- **Sim:** `ronda areas aprovar --por "<nome da pessoa, ou 'a pessoa, na conversa'>"`. Mudar as áreas depois
+- **Sim:** `ronda areas aprovar --por "<nome da pessoa, ou 'a pessoa, na conversa'>"`. Se ela autorizou também a
+  comprovação: `ronda rapido aprovar --por "<o mesmo>"` (fica gravada com a data e o endereço). Mudar as áreas depois
   (renomear, juntar, mover objeto) tira a aprovação: o `gravar` avisa, e você pergunta de novo.
 - Depois do sim: `ronda situacao --abrir`. O painel nasce com todas as áreas "Não inspecionada" e os pontos
   suspeitos de cada uma.
@@ -138,30 +151,31 @@ como FORTE, com o `"alvo"` (o objeto da área: a tabela, a função, `realtime:<
 `"perigo"`, mais os mesmos textos. Não a deixe nas pendências: pendência é decisão da pessoa, não vulnerabilidade.
 O alvo precisa ser desta área (o de outra área espera a vez dela).
 
-## 5. A prova de fora da área (se o projeto hospedado foi achado)
+## 5. A comprovação de fora da área (com a autorização gravada)
 
-Só quando o `areas propor` achou a URL e a chave pública do projeto. Sem isso, pule para o passo 6: o que
-precisaria da prova de fora fica como suspeita forte.
+Só quando o projeto hospedado foi achado e a pessoa autorizou a comprovação (passo 2). Sem isso, pule para o passo
+6: o que precisaria da comprovação fica como suspeita forte, e você diz que a comprovação espera a autorização.
 
 ```sh
 ronda rapido plano --area <área>
-```
-
-Só os objetos da área entram. Na primeira vez, mostre à pessoa, numa mensagem só: o host, quantas leituras, o que
-cada uma lê, e que nada é escrito. Pergunte: **"Posso fazer estas N leituras sem login em <host>?"** (com a linha
-sobre a aprovação do comando do Ronda). Com o sim: `ronda rapido aprovar --por "<quem>"`. A aprovação fica gravada
-com a data e o host; nas próximas áreas o plano diz "já aprovado" e você só mostra o que vai ler. Sem sim, ou sem
-ninguém para responder: não aprove por ela; siga para o passo 6.
-
-```sh
 ronda rapido provar --area <área>
 ```
 
-Leia o resultado pelo [juiz](JUIZ.md) (a regra "provado de fora"). O que vazou vira achado `provado de fora` (a
+Só os objetos da área entram. Com a autorização gravada, não pergunte de novo: mostre o plano em uma ou duas linhas
+("vou fazer 4 leituras sem login em <host>: 3 tabelas e 1 bucket") e siga. Pergunte de novo só se o endereço mudou
+ou se o plano passa do teto autorizado.
+
+Leia o resultado pelo [juiz](JUIZ.md) (a regra 13). Cada leitura sai como `VAZOU`, `nada lido`, `recusado`,
+`não existe` ou `inconclusivo`. O que vazou vira achado `provado de fora` (a
 suspeita forte que vazou sobe de nível, com a evidência). Se algo vazou, pergunte **uma vez, numa mensagem
 só**, se algum é público de propósito (a vitrine do site, a lista de planos), com o padrão "não é público" para
 quem não responder. O que ela confirmar: `ronda rapido publico <objeto> --motivo "<as palavras dela>" --por
-"<quem>"`.
+"<quem>"` (vai para `.ronda/publico.json` e não é lido de novo).
+
+**O Claude bloqueou** a comprovação (recusa, resposta cortada, modelo trocado): não insista. O que você já julgou
+forte continua suspeita forte; o que ficou sem julgamento e sem comprovação vira `ronda achado suspeita --area
+<área> --alvo <objeto> --perigo <...> --nota "<o que o código mostra>. Conserto: <...>"`, e você segue para o passo 6
+(o `COMPROVACAO.md`, "Quando o Claude bloquear").
 
 ## 6. Fechar a área e dizer o que achou
 
@@ -197,6 +211,6 @@ fora:
 ronda rapido reteste F-NNN
 ```
 
-É a mesma leitura sem login, só daquele achado: se agora não lê nada, o achado fecha. Se ainda lê, continua aberto
-e o reteste diz o que voltou. A suspeita forte fecha pelo completo (o `INSPECIONAR.md` prova e o
-reteste fecha).
+É a mesma leitura sem login, só daquele achado, dentro da autorização que já existe: se agora não lê nada, o
+achado fecha. Se ainda lê, continua aberto e o reteste diz o que voltou. A suspeita forte que a leitura de fora
+não alcança fecha pelo completo (o `INSPECIONAR.md` comprova e o reteste fecha).

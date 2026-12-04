@@ -376,7 +376,8 @@ export function textoDoBrief(g: Grupo, entrada: EntradaDoBrief): string {
   for (const { f, prova: p } of provas) {
     if (!p && f.nivel === 'provado de fora') {
       // O modo rápido: não há cenário nem contas de teste; a prova é a leitura sem login do projeto hospedado.
-      const nota = f.history[0]?.note ?? '';
+      // A nota da prova: a primeira (ou a da comprovação, quando o achado nasceu como suspeita forte).
+      const nota = f.history.find((e) => e.note.startsWith('Provado de fora'))?.note ?? f.history[0]?.note ?? '';
       const evid = /Evidência (\d{4}-\d{2}-\d{2}\/[\w-]+)/.exec(nota)?.[1];
       prova.push(
         `### ${f.id} (provado de fora)`,
@@ -384,6 +385,15 @@ export function textoDoBrief(g: Grupo, entrada: EntradaDoBrief): string {
         '- Provado de fora: a leitura SEM LOGIN do projeto hospedado, só com a chave pública que o site já entrega (o modo rápido do Ronda). Não há cenário nem contas de teste: quem ataca é qualquer pessoa na internet.',
         ...(nota ? [`- O que o Ronda viu: ${umaLinha(nota)}`] : []),
         ...(evid ? [`- A evidência (o pedido, a contagem, os nomes das colunas e uma amostra mascarada, sem valor real): \`.ronda/dados/rapido/evidencias/${evid}.json\`.`] : []),
+      );
+      continue;
+    }
+    if (!p && f.nivel === 'suspeita forte') {
+      prova.push(
+        `### ${f.id} (suspeita forte, sem comprovação)`,
+        '',
+        `- O código mostra a vulnerabilidade, e a comprovação não pôde ser feita: ${umaLinha(f.history[0]?.note ?? '')}`,
+        '- O conserto parte do que o código mostra. Depois dele, a conferência do Ronda tenta comprovar que fechou; se ela também não puder ser feita, diga isso no relato.',
       );
       continue;
     }

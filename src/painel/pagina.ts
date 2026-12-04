@@ -85,13 +85,15 @@ export function resposta(s: Situacao): { tom: Tom; titulo: string; detalhe: stri
   const pontos = s.areas.reduce((n, a) => n + a.pontosSuspeitos, 0);
   const faltamTxt = faltam ? ` ${plural(faltam, 'área ainda não foi inspecionada', 'áreas ainda não foram inspecionadas')}.` : '';
   const pontosTxt = pontos ? ` Há ${pontosSuspeitos(pontos)}: só contam como vulnerabilidade depois de comprovados.` : '';
+  const fortes = s.achados.filter((a) => a.exposto && a.nivel === 'suspeita forte').length;
+  const fortesTxt = fortes ? `${fortes === 1 ? '1 delas é suspeita forte' : `${fortes} delas são suspeitas fortes`}: o código mostra a vulnerabilidade, mas ela ainda não foi comprovada com uma requisição. ` : '';
 
   if (abertos > 0) {
     const grave = porPerigo.some((x) => x.perigo === 'critico' || x.perigo === 'alto');
     return {
       tom: grave ? 'perigo' : 'atencao',
       titulo: `Não. ${abertos === 1 ? 'Há 1 vulnerabilidade aberta' : `Há ${abertos} vulnerabilidades abertas`}: ${listaPorGravidade(porPerigo)}.`,
-      detalhe: `${soNoAr ? `${plural(soNoAr, 'já está corrigida no código, mas ainda está no ar', 'já estão corrigidas no código, mas ainda estão no ar')}: falta publicar. ` : ''}${faltaReteste ? `${plural(faltaReteste, 'já tem a correção comprovada numa branch e espera', 'já têm a correção comprovada numa branch e esperam')} entrar no ar. ` : ''}Comece pela área do topo: cada vulnerabilidade traz como corrigir.${faltamTxt}${pontosTxt}`,
+      detalhe: `${fortesTxt}${soNoAr ? `${plural(soNoAr, 'já está corrigida no código, mas ainda está no ar', 'já estão corrigidas no código, mas ainda estão no ar')}: falta publicar. ` : ''}${faltaReteste ? `${plural(faltaReteste, 'já tem a correção comprovada numa branch e espera', 'já têm a correção comprovada numa branch e esperam')} entrar no ar. ` : ''}Comece pela área do topo: cada vulnerabilidade traz como corrigir.${faltamTxt}${pontosTxt}`,
     };
   }
   if (!feitas.length) {
