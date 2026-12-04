@@ -324,8 +324,10 @@ function suspeita(a: AchadoNoPainel, area: AreaNoPainel, nivel: 1 | 2): string {
   const porque = `${texto(a.descricao)}${s?.semComprovacao ? ` A comprovação foi tentada e não pôde ser feita (${texto(s.semComprovacao)}).` : ''}`;
   const falta = a.atacante === 'sem-login' ? FALTA_PARA_COMPROVAR.semLogin : FALTA_PARA_COMPROVAR.comLogin;
   const frase = nivel === 1 ? PEDIDO_DO_NIVEL_2 : `Ronda, comprove a suspeita ${a.id} da área ${area.titulo}.`;
+  // No nível 1, falta o nível 2; já no nível 2, falta o teste (sem login, ou com uma conta de teste).
+  const requer = nivel === 1 ? 'requer nível 2' : a.atacante === 'sem-login' ? 'requer teste sem login' : 'requer teste com login';
   return `<details class="susp">
-          <summary><span class="selo-susp">Suspeita</span><span class="titulo">${texto(a.titulo)}</span><span class="prov">gravidade provável: ${esc(GRAVIDADE[g].um)}</span><span class="req">requer nível 2</span><span class="fid">${esc(a.id)}</span></summary>
+          <summary><span class="selo-susp">Suspeita</span><span class="titulo">${texto(a.titulo)}</span><span class="prov">gravidade provável: ${esc(GRAVIDADE[g].um)}</span><span class="req">${requer}</span><span class="fid">${esc(a.id)}</span></summary>
           <div class="corpo">
             <div><div class="rotulo">Por que é suspeita</div><div>${porque}</div></div>
             <div><div class="rotulo">O que falta para comprovar</div><div>${esc(falta)}</div></div>

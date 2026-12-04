@@ -562,7 +562,16 @@ test('o brief e o painel da suspeita forte: sem prova, com o motivo, e o painel 
   assert.match(resposta(s).detalhe, /Nenhuma vulnerabilidade confirmada\. Há 1 suspeita que o código indica e que espera a comprovação/);
   const html = paginaDaSituacao(s);
   assert.match(html, /<details class="susp">/);
+  assert.match(html, /<span class="req">requer nível 2<\/span>/, 'no nível 1, a suspeita pede o nível 2');
   assert.match(html, /<b>O que o código mostra:<\/b> A tabela não tem RLS\./);
   assert.match(html, /A comprovação foi tentada e não pôde ser feita \(o Claude bloqueou a comprovação\)\./);
   assert.match(html, /<b>0<\/b><span>vulnerabilidades abertas<\/span>/, 'a suspeita não entra na contagem');
+
+  // No nível 2 (a autorização gravada), a suspeita pede o teste, não o nível que a pessoa já tem.
+  mkdirSync(join(raiz, '.ronda', 'dados', 'rapido'), { recursive: true });
+  writeFileSync(join(raiz, '.ronda', 'dados', 'rapido', 'aprovacao.json'), JSON.stringify({ host: 'exemplo.supabase.co', por: 'a pessoa', data: '2026-12-04T10:00:00.000Z', teto: 60 }));
+  const html2 = paginaDaSituacao(lerSituacao({ raiz, rondaDir: join(raiz, '.ronda'), dadosDir: join(raiz, '.ronda', 'dados') }, new Map()));
+  assert.match(html2, /<span class="req">requer teste sem login<\/span>/);
+  assert.match(html2, /“Ronda, comprove a suspeita F-001 da área /);
+  assert.doesNotMatch(html2, /requer nível 2/);
 });
