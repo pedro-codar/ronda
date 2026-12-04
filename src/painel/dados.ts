@@ -67,6 +67,8 @@ export interface AchadoNoPainel {
   exposto: boolean;
   /** Até onde foi provado: de fora (leitura sem login do projeto hospedado) ou completo (Supabase local). */
   nivel: Nivel;
+  /** Só na suspeita forte: o que o código mostra e, se houve, por que a comprovação não pôde ser feita. */
+  suspeita?: { mostra: string; semComprovacao?: string };
   /** O brief de conserto (relativo a .ronda/dados/, com /), no achado aberto ou corrigido que tem um. */
   brief?: string;
   /** A área em que o painel o mostra (a do mapa, quando o achado foi registrado com outro nome, como "de-fora"). */
@@ -196,6 +198,19 @@ export function ondeEsta(f: Pick<FindingState, 'status' | 'live'>, testadoNoCodi
 const ID_DE_EVIDENCIA = /\b\d{4}-\d{2}-\d{2}\/\d{3,}\b/g;
 const PREFIXO_DO_REGISTRO = /^(?:Registrado na inspeção\.|Provado de fora \([^)]*\)\.|Suspeita forte \([^)]*\)\.|Suspeita forte, sem comprovação: [^)]*\)\.)\s*/;
 const CONSERTO = /\bconserto(?: proposto)?\s*:\s*/i;
+
+/**
+ * Por que a suspeita forte é suspeita: o que o código mostra (o motivo do julgamento, o mais novo quando o Claude
+ * julgou de novo) e, na que não pôde ser comprovada, o motivo (o Claude bloqueou, o modelo trocou).
+ */
+export function motivoDaSuspeita(f: Pick<FindingState, 'history'>): { mostra: string; semComprovacao?: string } {
+  const primeira = f.history[0]?.note ?? '';
+  const sem = /^Suspeita forte, sem comprovação: não foi possível comprovar \(([^)]*)\)\./.exec(primeira)?.[1];
+  const refeito = [...f.history].reverse().map((e) => /^Julgamento refeito na leitura da área \([^)]*\): ([\s\S]*)$/.exec(e.note)?.[1]).find(Boolean);
+  const corte = (t: string) => t.split(/\s+(?:Pistas: |Sem pista automática|Conserto(?: proposto)?\s*:)/i)[0]!.trim();
+  const mostra = corte(refeito ?? primeira.replace(PREFIXO_DO_REGISTRO, ''));
+  return { mostra: mostra.replace(/[.;,\s]+$/, ''), ...(sem ? { semComprovacao: sem } : {}) };
+}
 
 /** Caminho relativo a .ronda/dados/, com barras para a frente (é o href da página). */
 const rel = (dados: string, caminho: string) => relative(dados, caminho).split(/[\\/]/).join('/');
@@ -428,6 +443,7 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
   }
 
   const onde = ondeEsta(f, f.status !== 'aberto' || doCodigo.length > 0, usaLab);
+  const suspeita = nivelDe(f) === 'suspeita forte' ? motivoDaSuspeita(f) : undefined;
   const pastaDaArea = join(evidencias, f.area);
   // A reprodução: a evidência que provou (a leitura de fora, ou o controle e o ataque do completo).
   const nivel = nivelDe(f);
@@ -463,6 +479,7 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
     ...(onde ? { onde } : {}),
     exposto: EXPOSTO(f.status, f.live),
     nivel,
+    ...(suspeita ? { suspeita } : {}),
     ...(brief ? { brief: rel(dados, brief) } : {}),
     areaNoPainel: f.area,
     titulo: t.titulo ?? (registro.oQueE ? primeiraFrase(registro.oQueE) : f.target),

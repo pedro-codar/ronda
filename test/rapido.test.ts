@@ -556,5 +556,7 @@ test('o brief e o painel da suspeita forte: sem prova, com o motivo, e o painel 
   writeFileSync(join(raiz, '.ronda', 'dados', 'achados.json'), JSON.stringify({ findings: [f] }));
   const s = lerSituacao({ raiz, rondaDir: join(raiz, '.ronda'), dadosDir: join(raiz, '.ronda', 'dados') }, new Map());
   assert.match(resposta(s).detalhe, /1 delas é suspeita forte/);
-  assert.match(paginaDaSituacao(s), /suspeita forte/);
+  const html = paginaDaSituacao(s);
+  assert.match(html, /<details class="vuln suspeita">/);
+  assert.match(html, /O código mostra: A tabela não tem RLS\. A comprovação não pôde ser feita \(o Claude bloqueou a comprovação\)\./);
 });

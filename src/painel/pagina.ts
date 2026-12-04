@@ -271,9 +271,16 @@ function vulnerabilidade(a: AchadoNoPainel): string {
     a.status === 'aberto'
       ? `<div class="pequeno">Para corrigir em outra sessão: ${a.brief ? `<a href="${href(a.brief)}">o brief</a> (<code>.ronda/dados/${esc(a.brief)}</code>), pronto para colar.` : `<code>conserto brief ${esc(a.id)}</code> gera o brief.`}</div>`
       : '';
-  return `<details class="vuln">
+  const s = a.nivel === 'suspeita forte' && a.suspeita;
+  const porque = s
+    ? `<div class="porque"><div class="rotulo">Por que ainda é suspeita</div><div>O código mostra: ${texto(s.mostra)}. ${
+        s.semComprovacao ? `A comprovação não pôde ser feita (${texto(s.semComprovacao)}).` : 'Ainda não foi comprovada com uma requisição.'
+      } Só passa a vulnerabilidade comprovada quando a leitura sem login ou o modo completo a confirmar.</div></div>`
+    : '';
+  return `<details class="vuln${s ? ' suspeita' : ''}">
           <summary>${selo(g)}<span class="titulo">${texto(a.titulo)}</span>${estado ? `<span class="estado">${esc(estado)}</span>` : ''}<span class="fid">${esc(a.id)}</span></summary>
           <div class="corpo">
+            ${porque}
             <div><div class="rotulo">Descrição</div><div>${texto(a.descricao)}</div></div>
             <div><div class="rotulo">Risco</div><div>${texto(a.risco)}</div></div>
             <div><div class="rotulo">Como corrigir</div><div>${corrigir}</div></div>
@@ -451,6 +458,9 @@ const CSS = `
   details.vuln > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; }
   details.vuln > summary .titulo { font-weight: 600; flex: 1 1 300px; overflow-wrap: anywhere; }
   details.vuln > summary .estado { font-size: 12px; color: var(--apagado); }
+  details.vuln.suspeita { border: 1px dashed var(--apagado); background: transparent; }
+  details.vuln.suspeita > summary .estado { font-style: italic; }
+  .porque { border-left: 3px dashed var(--borda); padding-left: 10px; }
   .fid { font: 700 13px/1.4 ui-monospace, "Cascadia Code", Consolas, monospace; color: var(--texto); background: var(--cartao); border: 1px solid var(--selo-borda); border-radius: 6px; padding: 2px 8px; }
   .corpo { padding: 2px 12px 14px; display: grid; gap: 10px; font-size: 14px; overflow-wrap: anywhere; }
   .rotulo { font-weight: 700; }
