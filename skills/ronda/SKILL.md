@@ -31,7 +31,12 @@ Verification Program, ou o laboratório local com Docker). Com a pessoa, diga "c
 
 **Primeiro uso** (`/ronda` num projeto sem `.ronda/perfil.json`, "o meu projeto está seguro?", "/ronda rapido"):
 siga `${CLAUDE_PLUGIN_ROOT}/skills/ronda/RAPIDO.md` do começo ao fim. É como todo mundo começa: sem Docker, sem
-pergunta além do necessário, com valor no primeiro minuto; no fim, ele oferece o completo.
+pergunta além do necessário. O primeiro passo é o **mapa das áreas** (as telas e módulos que a pessoa reconhece),
+que ela aprova; depois a inspeção vai **área por área, sempre com o sim dela**, nunca tudo de uma vez. No fim de
+cada área, ele sugere a próxima pelo risco; quando a pessoa parar, oferece o completo.
+
+**"Inspeciona a área X" sem o completo configurado** (sem `.ronda/perfil.json`): é o passo 3 do `RAPIDO.md` para
+aquela área (com o mapa aprovado antes, se ainda não houver).
 
 **Pedido do completo** ("/ronda completo", "/ronda iniciar", "configura o completo", "monta o perfil"): siga
 `${CLAUDE_PLUGIN_ROOT}/skills/ronda/INICIAR.md` do começo ao fim, sem pular passo. Nada de prova completa antes de o
@@ -88,16 +93,25 @@ repositório do Ronda por conta dela.
 
 ## O que já funciona
 
+- Mapa por áreas (o primeiro passo, no `RAPIDO.md`): `areas propor` (lê o repositório e grava o rascunho das
+  áreas pelos módulos do app, mais o `projeto-inteiro`), `areas gravar` (confere o rascunho que você ajustou com
+  os nomes das telas e grava o mapa, na ordem sugerida pelo risco), `areas ver`, `areas aprovar --por <quem>`,
+  `areas comecar <área> --por <quem>` (o sim para AQUELA área), `areas pistas <área>`, `areas julgar <área>
+  --arquivo <json>` (cada pista vira vulnerabilidade confirmada pelo código, suspeita forte, ou é descartada com o
+  motivo) e `areas
+  fechar <área>` (a área fica olhada pelo código). Tudo em `.ronda/dados/areas/`.
 - Modo rápido (o roteiro está em `RAPIDO.md`; não precisa do `supabase/config.toml` nem de Docker): `ambiente`
   (Node, Docker, Supabase CLI, o Supabase local de pé, e qual modo roda), `rapido ler` (as SUSPEITAS do código, cada
   uma com a classe, o motivo e como provar; no fim, o texto da autorização, se ela ainda não existe para aquele
   endereço), `rapido aprovar --por <quem>` (a autorização da comprovação, uma vez só, gravada com a data e o
   host; vale para as rodadas seguintes), `rapido plano` ("vou fazer N leituras sem login em <host>"), `rapido
-  provar` (a leitura sem login; o que vazou vira achado `provado de fora`), `rapido reteste [F-NNN ...]` e
-  `rapido publico <objeto> --motivo --por` (público de propósito, no perfil).
-- Suspeita forte: `achado suspeita --alvo <objeto> --perigo <...> --nota <o que o código mostra> [--motivo]
-  [--area] [--atacante]` (vale sem o perfil): a vulnerabilidade que a comprovação não pôde confirmar porque o
-  Claude a bloqueou. A comprovação que vier depois a sobe de nível.
+  provar` (a leitura sem login; o que vazou vira achado `provado de fora`; `plano` e `provar` aceitam `--area
+  <área>`, só os objetos dela), `rapido reteste [F-NNN ...]` e `rapido publico <objeto> --motivo --por` (público
+  de propósito, no perfil).
+- Suspeita forte que não pôde ser comprovada: `achado suspeita --alvo <objeto> --perigo <...> --nota <o que o
+  código mostra> [--motivo] [--area] [--atacante]` (vale sem o perfil): a vulnerabilidade que a comprovação não
+  pôde confirmar porque o Claude a bloqueou. A comprovação que vier depois a sobe de nível. (A suspeita forte do
+  julgamento de uma área nasce no `areas julgar`.)
 
 Todo comando é `node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" <comando> --projeto <pasta do projeto>` (sem
 `--projeto`, vale a pasta atual). No completo, a pasta precisa ter `supabase/config.toml` e o Supabase local de pé; as portas
@@ -127,7 +141,8 @@ fora do git do projeto.
   Realtime: as contas ouvem juntas o WebSocket local, a provocação acontece no meio da janela, e sai uma
   evidência por conta (a da dona é o controle, a do atacante o ataque). O jeito está em
   `catalogo/realtime-sem-autorizacao.md`.
-- Achados: `achado novo --area --alvo --atacante --perigo --nota`, `achado muda F-NNN --nota [...]`,
+- Achados: `achado novo --area --alvo --atacante --perigo --nota [--titulo --descricao --risco --corrigir --causa
+  --objeto]` (o texto do painel: a camada de quem não é técnico e a causa técnica), `achado muda F-NNN --nota [...]`,
   `achado ver [F-NNN]`. Nunca edite o `achados.json` à mão.
 - Fechar: `fechar --area <área> [--dia AAAA-MM-DD]` confere a forma da rodada (`_rodada.json` na pasta das
   evidências do dia e o relatório em `.ronda/dados/relatorios/`), recusa vazou sem achado, grava o registro e faz
@@ -159,7 +174,16 @@ fora do git do projeto.
 - Reteste: `reteste [F-NNN ...]` refaz a prova dos achados (e as provas protegido de hoje) depois de um conserto
   feito fora e escreve o rascunho `_reteste.json` para você julgar; `fechar --area <área> --reteste` fecha. O
   achado aberto só fecha quando o código testado está na `base` do perfil.
-- Situação: `situacao [--abrir]` grava e abre `.ronda/dados/situacao.html`, a página para quem não é especialista (a caixa de pendências no topo, estou seguro?, placar por área, achados abertos com o conserto e o link do brief, fechados, evidências); o conserto de cada achado é o que vem depois de "Conserto:" na nota do `achado novo`.
+- Situação: `situacao [--abrir]` grava e abre `.ronda/dados/situacao.html`, o painel "Segurança do sistema" para
+  quem não é especialista: no topo, o selo do nível (1, Leitura do código; 2, Comprovação, com a autorização
+  gravada ou o completo), que abre a explicação dos níveis sem script, a caixa de pendências, os totais de
+  vulnerabilidades abertas por gravidade e "N de M áreas inspecionadas"; depois uma área por bloco (as mais graves
+  primeiro), com o status (Vulnerável, Com suspeitas, Sem vulnerabilidades, Em inspeção, Não inspecionada) e,
+  dentro, cada vulnerabilidade em duas camadas: Descrição, Risco e Como corrigir; e, fechados, os Detalhes técnicos
+  (objetos, causa, comprovação, o curl com as chaves como variáveis e a resposta mascarada, o brief). A suspeita
+  forte fica na seção "Suspeitas" da área, fora da contagem, com o que falta para comprovar; ponto sem julgamento
+  só aparece como "N pontos para analisar". No fim da área, a frase para pedir ao Claude Code. Lê só
+  `.ronda/dados/`.
 - Rodada automática: o roteiro está em `AUTOMATICO.md`. Usa `agenda gatilho` (só abre a rodada se algo mudou:
   o commit, as migrations, o config.toml, um conserto que entrou na base, uma resposta na caixa; diz as áreas
   para olhar; sem mudança sai 9 em segundos), `agenda fim --resumo` (guarda o que a rodada viu) e `agenda ver`

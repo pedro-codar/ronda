@@ -337,8 +337,8 @@ test('o painel conta o fechado que ainda está no ar como exposto', () => {
   assert.equal(s.achados.find((a) => a.id === 'F-002')!.onde, 'No ar: ainda não testado no laboratório.');
   assert.equal(s.areas.find((a) => a.nome === 'tarefas')!.abertos, 1);
   const r = resposta(s);
-  assert.match(r.titulo, /^Não\. Há 2 furos abertos/);
-  assert.match(r.detalhe, /1 já está fechado no código, mas ainda está no ar: falta publicar/);
+  assert.match(r.titulo, /^Não\. Há 2 vulnerabilidades abertas/);
+  assert.match(r.detalhe, /1 já está corrigida no código, mas ainda está no ar: falta publicar/);
   assert.equal(s.laboratorio?.usar, true);
 });
 

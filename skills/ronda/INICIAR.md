@@ -73,7 +73,12 @@ buckets; as colunas de `auth.users` e `auth.identities`; extensões; Edges (vari
 - **Papéis:** os valores que a coluna de papel aceita, **na ordem do mais poderoso ao menos**. `tipo`:
   `equipe` (trabalha na empresa) ou `externo` (usuário de fora: cliente da empresa, paciente, aluno). Leia as
   policies e funções que comparam o papel para entender cada um.
-- **Áreas:** 3 a 8 partes do sistema, com nome curto minúsculo com hífen (é o `--area` da inspeção). Junte cada
+- **Áreas:** se já existe o mapa das áreas aprovado pela pessoa (`ronda areas ver --json`, o primeiro passo do
+  Ronda, no `RAPIDO.md`), as áreas do perfil são **as do mapa**: o mesmo `nome`, a `descricao` e o que tem
+  dentro (tabelas, funções, Edges, buckets, `app`). Não renomeie nem junte por conta própria: a pessoa aprovou
+  aqueles nomes, e o painel junta o que o rápido e o completo acharam pela área. Só complete o que o perfil cobra e
+  o mapa não tem (uma view, uma tabela nova) e diga o que acrescentou. Sem mapa: 3 a 8 partes do sistema, com nome
+  curto minúsculo com hífen (é o `--area` da inspeção). Junte cada
   tabela com as que dependem dela (`por_cadeia`, chaves estrangeiras), as funções que as leem ou escrevem (o
   corpo cita a tabela), as Edges que as chamam, os buckets e as pastas do app. **Toda tabela e view** dos
   schemas do perfil entra em uma área; o `perfil conferir` cobra isso.
