@@ -59,6 +59,21 @@ Depois, pelo painel ou na conversa:
 - "o atendente pode ver todos os pedidos, é assim mesmo": o Claude ajusta o mapa do negócio. Nada depende disso:
   sem correção, o Ronda segue com o que o código mostra.
 
+## Atualização automática
+
+Opcional, e só quando a pessoa pede ao Claude ("liga a atualização automática do Ronda"). O painel mostra, ao lado
+das áreas, se está acompanhando o que está no ar ou parado numa foto.
+
+- **O que faz:** uma tarefa do sistema operacional, do próprio usuário e sem administrador (o Agendador de Tarefas
+  no Windows, o `launchd` no macOS, um timer do `systemd --user` ou o `crontab` no Linux), roda `ronda atualizar` a
+  cada hora: o `git fetch` da branch de produção e o painel de novo (as áreas que mudaram no ar, as correções que
+  chegaram ao ar, o sistema conferido). O painel aberto se recarrega sozinho.
+- **O que nunca faz:** inspecionar, chamar a IA, gastar o plano, escrever fora de `.ronda/dados/` ou falar com
+  outro lugar além do remoto do próprio repositório, só para leitura. Se o `git fetch` falhar (sem internet,
+  acesso que pede login), nada se apaga: o painel diz o erro numa frase.
+- **Como desligar:** peça ao Claude "desliga a atualização automática do Ronda" (ou `ronda agenda desligar`). Sai
+  tudo o que foi criado: a tarefa do sistema e os arquivos dela em `.ronda/dados/agenda/`.
+
 ## O que fica no projeto
 
 | Onde | O quê |
@@ -68,7 +83,7 @@ Depois, pelo painel ou na conversa:
 | `.ronda/aprendizado.json` | o que o Ronda aprendeu deste projeto |
 | `.ronda/propostas-para-o-ronda/` | as propostas anônimas, esperando o sim |
 | `.ronda/producao.json` | de onde sai o que está no ar (só quando a pessoa corrige) |
-| `.ronda/dados/` | fora do git: os achados, as evidências, a cobertura, a autorização, as pendências, os briefs de conserto e o painel (`situacao.html`) |
+| `.ronda/dados/` | fora do git: os achados, as evidências, a cobertura, a autorização, as pendências, os briefs de conserto, o painel (`situacao.html`) e a atualização automática (`agenda.json`, `agenda/`) |
 
 `.ronda/` vai para o git do projeto (o git desfaz qualquer engano). Um `.ronda/` da 0.x continua legível: os achados
 antigos aparecem no painel e as áreas antigas valem até existir o `partes.json`.
@@ -90,6 +105,8 @@ Quem chama é o Claude; a lista completa está em `node src/cli.ts ajuda`.
 | `aprendi` | o aprendizado do projeto |
 | `proposta nova\|lista\|texto\|enviada` | as propostas anônimas para o Ronda |
 | `situacao [--abrir]` | o painel |
+| `atualizar` | o painel acompanhando o ar, sem IA: o `git fetch` e o painel de novo |
+| `agenda ligar [--a-cada <min>]\|desligar\|ver` | a atualização automática (só quando a pessoa pede) |
 
 ## Desenvolver
 

@@ -7,7 +7,8 @@
 //     producao.json                         de onde sai o que está no ar (src/producao.ts)
 //     propostas-para-o-ronda/*.md           o que é geral: propostas anônimas, que só saem com o sim da pessoa
 //   <projeto>/.ronda/dados/                 fica nesta máquina (o .gitignore do .ronda o deixa fora do git)
-//     achados.json, inspecoes/, cobertura.json, rodada.json, autorizacao.json, situacao.html, producao/, travas/
+//     achados.json, inspecoes/, cobertura.json, rodada.json, autorizacao.json, situacao.html, producao/, travas/,
+//     agenda.json e agenda/ (a atualização automática, src/agenda.ts)
 //
 // Nada aqui sabe de stack: o Ronda serve a qualquer projeto, com ou sem banco, com ou sem Docker.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';

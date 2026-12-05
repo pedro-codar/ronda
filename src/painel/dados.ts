@@ -5,6 +5,7 @@
 // código do ar. Nada aqui grava; arquivo estragado vira aviso, nunca erro.
 import { join } from 'node:path';
 import { DANGERS, ehSuspeita, estaAberto, loadFindingStates, loadInspections, nivelDe, type Danger, type FindingState, type Nivel } from '../achados.ts';
+import { lerAgenda, type ErroDaAtualizacao } from '../agenda.ts';
 import { lerAutorizacao } from '../automelhoria.ts';
 import { lerCobertura, lerRodada, percentualConferido } from '../cobertura.ts';
 import { lerEvidencias, passoEmTexto, type Evidencia } from '../evidencia.ts';
@@ -25,6 +26,20 @@ export const ROTULO_DO_STATUS: Record<StatusDaArea, string> = {
   'em-inspecao': 'Em inspeção',
   nunca: 'Não inspecionada',
 };
+
+export type SinalDaArea = 'em-dia' | 'mudou' | 'nunca';
+
+/**
+ * O painel acompanha o ar sozinho? ligada (a agenda roda e a última leitura deu certo), erro (a agenda roda e a
+ * leitura falha) ou desligada (o painel é a foto da última leitura).
+ */
+export interface AtualizacaoNoPainel {
+  estado: 'ligada' | 'desligada' | 'erro';
+  aCada?: number;
+  /** A última leitura do ar que deu certo (ligada), ou a foto (desligada). */
+  em?: string;
+  erro?: ErroDaAtualizacao;
+}
 
 export interface AchadoNoPainel {
   id: string;
@@ -78,6 +93,11 @@ export interface AreaNoPainel {
   /** Última inspeção (ISO). */
   ultima?: string;
   desatualizada?: string[];
+  /**
+   * O símbolo da área: em-dia (conferida na versão que está no ar), mudou (o código dela mudou no ar depois da
+   * inspeção, pela área ou por uma parte) ou nunca (ainda não inspecionada).
+   */
+  sinal: SinalDaArea;
   vulnerabilidades: AchadoNoPainel[];
   suspeitas: AchadoNoPainel[];
   /** A área só aparece nos achados (não está na lista das partes). */
@@ -100,6 +120,7 @@ export interface Situacao {
   /** O sistema conferido na versão do ar: `mudaram` são as partes olhadas cujo código mudou no ar depois da olhada. */
   conferido: { pct: number; conferidas: number; total: number; puladas: number; mudaram: number };
   areas: AreaNoPainel[];
+  atualizacao: AtualizacaoNoPainel;
   rodadaAberta?: { areas: string[]; aberta_em: string };
   /** As áreas cuja tela saiu do sistema: fora do painel, com o histórico guardado. */
   arquivadas: Array<{ nome: string; titulo: string; em: string; motivo: string; achados: number }>;
@@ -131,6 +152,16 @@ const evidenciaNoPainel = (e: Evidencia): AchadoNoPainel['evidencias'][number] =
   tentativa: passoEmTexto(e.tentativa),
   conclusao: e.conclusao,
 });
+
+/** O estado da atualização automática, para o indicador ao lado das áreas. */
+export function atualizacaoNoPainel(agenda: ReturnType<typeof lerAgenda>, codigo: CodigoLido | undefined, geradoEm: string): AtualizacaoNoPainel {
+  if (agenda?.ligada) {
+    const erro = agenda.ultimo_erro && (!agenda.ultimo_sucesso || agenda.ultimo_erro.quando >= agenda.ultimo_sucesso) ? agenda.ultimo_erro : undefined;
+    if (erro) return { estado: 'erro', aCada: agenda.a_cada_min, erro, ...(agenda.ultimo_sucesso ? { em: agenda.ultimo_sucesso } : {}) };
+    return { estado: 'ligada', aCada: agenda.a_cada_min, em: agenda.ultimo_sucesso ?? agenda.ligada_em ?? geradoEm };
+  }
+  return { estado: 'desligada', em: codigo?.fetch_ok_em ?? codigo?.lido_em ?? geradoEm };
+}
 
 export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
   const arq = caminhos(p);
@@ -222,6 +253,7 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
     const olhadas = partesDaArea.filter((x) => cob.olhadas[x.id] && cob.olhadas[x.id]!.resultado !== 'pulada' && !partesVelhas.has(x.id)).length;
     const ultima = [...inspecoes.filter((i) => i.area === a.nome && !i.live).map((i) => i.date), ...(antigas.get(a.nome) ? [antigas.get(a.nome)!.fim] : [])].sort().at(-1);
     const emRodada = rodada?.areas.includes(a.nome) ?? false;
+    const mudou = Boolean(desatualizadas.get(a.nome)) || partesDaArea.some((x) => partesVelhas.has(x.id));
     const status: StatusDaArea = vulnerabilidades.length ? 'vulneravel' : emRodada ? 'em-inspecao' : suspeitas.length ? 'suspeitas' : ultima ? 'limpa' : 'nunca';
     return {
       nome: a.nome,
@@ -235,6 +267,7 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       olhadas,
       ...(ultima ? { ultima } : {}),
       ...(desatualizadas.get(a.nome) ? { desatualizada: desatualizadas.get(a.nome)! } : {}),
+      sinal: !ultima ? 'nunca' : mudou ? 'mudou' : 'em-dia',
       vulnerabilidades,
       suspeitas,
       ...(a.fora ? { foraDaLista: true } : {}),
@@ -247,10 +280,11 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
   // Vulnerabilidade aberta: provada e sem conserto. A corrigida que espera a publicação tem o número dela.
   const emAberto = vulns.filter((f) => f.status === 'aberto');
   const datas = [...inspecoes.map((i) => i.date), ...[...antigas.values()].map((x) => x.fim)].sort();
+  const geradoEm = (opcoes.agora ?? new Date()).toISOString();
 
   return {
     projeto: nomeDoProjeto(p.raiz, negocio),
-    geradoEm: (opcoes.agora ?? new Date()).toISOString(),
+    geradoEm,
     ...(datas.length ? { ultimaInspecao: datas.at(-1)! } : {}),
     ar: { frase: fraseDoAr(codigo), ...(codigo ? { codigo } : {}), ...(codigo?.data ? { publicadoEm: codigo.data } : {}) },
     ...(autorizacao ? { autorizacao: { data: autorizacao.data, por: autorizacao.por } } : {}),
@@ -263,6 +297,7 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
     },
     conferido: percentualConferido(partes, cob, partesVelhas),
     areas,
+    atualizacao: atualizacaoNoPainel(lerAgenda(p.dadosDir), codigo, geradoEm),
     ...(rodada ? { rodadaAberta: { areas: rodada.areas, aberta_em: rodada.aberta_em } } : {}),
     arquivadas: (partes?.areas ?? [])
       .filter((a) => a.arquivada)

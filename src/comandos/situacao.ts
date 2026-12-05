@@ -1,9 +1,9 @@
 // `ronda situacao [--abrir]`: grava e abre o painel (.ronda/dados/situacao.html).
 import { spawn } from 'node:child_process';
 import { writeFileAtomic } from '../lock.ts';
-import { lerSituacao } from '../painel/dados.ts';
+import { lerSituacao, type Situacao } from '../painel/dados.ts';
 import { paginaDaSituacao } from '../painel/pagina.ts';
-import { plural, projetoDe, type Saida } from './comum.ts';
+import { plural, projetoDe, type Projeto, type Saida } from './comum.ts';
 
 /** Abre um arquivo local no navegador padrão. Sem navegador (CI, terminal remoto), o caminho já foi impresso. */
 export function abrirNoNavegador(arquivo: string): void {
@@ -23,10 +23,16 @@ export interface OpcoesDaSituacao {
   abrirCom?: (arquivo: string) => void;
 }
 
-export function runSituacao(pasta: string | undefined, o: OpcoesDaSituacao, out: Saida): number {
-  const p = projetoDe(pasta, { criarDados: true });
+/** Lê tudo e grava o painel (.ronda/dados/situacao.html). */
+export function gravarPainel(p: Projeto, o: Pick<OpcoesDaSituacao, 'agora' | 'semGit' | 'versao'> = {}): Situacao {
   const s = lerSituacao(p, { ...(o.agora ? { agora: o.agora } : {}), ...(o.semGit ? { semGit: true } : {}) });
   writeFileAtomic(p.arquivos.situacao, paginaDaSituacao(s, o.versao));
+  return s;
+}
+
+export function runSituacao(pasta: string | undefined, o: OpcoesDaSituacao, out: Saida): number {
+  const p = projetoDe(pasta, { criarDados: true });
+  const s = gravarPainel(p, o);
   const n = s.numeros;
   out(
     `${n.vulnerabilidades ? plural(n.vulnerabilidades, 'vulnerabilidade comprovada', 'vulnerabilidades comprovadas') : 'Nenhuma vulnerabilidade comprovada aberta'}, ${plural(n.suspeitas, 'suspeita', 'suspeitas')}, ${plural(n.aguardandoPublicacao, 'corrigida aguardando', 'corrigidas aguardando')} publicação. ${s.conferido.pct}% do sistema conferido.`,
