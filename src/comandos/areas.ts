@@ -41,8 +41,9 @@ import { loadInspections } from '../achados.ts';
 import { reservas } from '../pista.ts';
 import { SEM_LOGIN } from '../perfil.ts';
 import { pastasDoRapido, lerJson, type Aprovacao } from '../rapido/de-fora.ts';
-import { lerProjeto, type Leitura, type Suspeita } from '../rapido/leitura.ts';
-import { abrirRaiz, linhasDaAutorizacao, type Raiz } from './rapido.ts';
+import type { Leitura, Suspeita } from '../rapido/leitura.ts';
+import { pastaDaLeitura } from '../producao.ts';
+import { abrirRaiz, lerEGravar, linhaDoCodigo, linhasDaAutorizacao, type Raiz } from './rapido.ts';
 import { UsageError } from './uso.ts';
 
 
@@ -55,9 +56,7 @@ function leituraDe(r: Raiz, ronda: string, nova = false, url?: string): Leitura 
     const l = lerJson<Leitura>(arquivo);
     if (l) return l;
   }
-  const l = lerProjeto(r.raiz, { ronda, ...(url ? { url } : {}) });
-  writeFileAtomic(arquivo, `${JSON.stringify(l, null, 2)}\n`);
-  return l;
+  return lerEGravar(r, ronda, url);
 }
 
 function exigirMapa(r: Raiz): MapaDeAreas {
@@ -86,10 +85,11 @@ function contagemEmTexto(c: readonly number[]): string {
 export function runAreasPropor(projeto: string | undefined, opcoes: { ronda: string; url?: string }, out: (t: string) => void): number {
   const r = abrirRaiz(projeto);
   const l = leituraDe(r, opcoes.ronda, true, opcoes.url);
-  const fatos = fatosDoRepositorio(r.raiz, l.schemas);
+  const fatos = fatosDoRepositorio(pastaDaLeitura(r), l.schemas);
   const rascunho = proporAreas(fatos);
   const pastas = pastasDasAreas(r.dadosDir);
   writeFileAtomic(pastas.rascunho, `${JSON.stringify(rascunho, null, 2)}\n`);
+  out(linhaDoCodigo(l));
   out(`Li o repositório: ${plural(fatos.tabelas.length, 'tabela ou view', 'tabelas e views')}, ${plural(fatos.funcoes.length, 'função', 'funções')}, ${plural(fatos.edges.length, 'Edge', 'Edges')}, ${plural(fatos.buckets.length, 'bucket', 'buckets')} e ${plural(fatos.modulos.length, 'módulo do app que chama o banco', 'módulos do app que chamam o banco')}; ${plural(l.suspeitas.length, 'pista', 'pistas')} no código.`);
   if ('host' in l.projeto) {
     out(`Projeto hospedado: ${l.projeto.host} (a URL de ${l.projeto.url_de}, a chave pública de ${l.projeto.chave_de}). Em cada área, a comprovação de fora é rapido plano --area <área> e rapido provar --area <área>.`);
@@ -154,7 +154,7 @@ export function runAreasGravar(projeto: string | undefined, opcoes: { ronda: str
     throw new UsageError(`${arquivo} não é um JSON válido: ${(err as Error).message}`);
   }
   const l = leituraDe(r, opcoes.ronda);
-  const { mapa, problemas, avisos } = conferirMapa(raw, fatosDoRepositorio(r.raiz, l.schemas));
+  const { mapa, problemas, avisos } = conferirMapa(raw, fatosDoRepositorio(pastaDaLeitura(r), l.schemas));
   if (!mapa) throw new UsageError(`o mapa não foi gravado:\n${problemas.map((p) => `  - ${p}`).join('\n')}`);
   mapa.gravado_em = (opcoes.agora ?? new Date()).toISOString();
   mapa.ordem = ordemPeloRisco(mapa, l.suspeitas);
@@ -231,9 +231,9 @@ export function runAreasComecar(projeto: string | undefined, opcoes: { ronda: st
   if (!opcoes.por?.trim()) throw new UsageError('falta --por: quem disse sim para inspecionar esta área. A inspeção vai área por área, sempre com o sim da pessoa.');
   const agora = (opcoes.agora ?? new Date()).toISOString();
   const antes = lerInspecaoDaArea(r.dadosDir, a.nome);
-  const i: InspecaoDaArea = { area: a.nome, inicio: agora, por: opcoes.por.trim(), julgamentos: antes?.julgamentos ?? [] };
-  gravarInspecaoDaArea(r.dadosDir, i);
   const l = leituraDe(r, opcoes.ronda);
+  const i: InspecaoDaArea = { area: a.nome, inicio: agora, por: opcoes.por.trim(), julgamentos: antes?.julgamentos ?? [], ...(l.codigo?.commit ? { commit: l.codigo.commit } : {}) };
+  gravarInspecaoDaArea(r.dadosDir, i);
   const pistas = pistasPorArea(m, l.suspeitas).get(a.nome) ?? [];
   const ja = julgadas(i);
   const faltam = pistas.filter((p) => !ja.has(p.id));
@@ -259,6 +259,9 @@ export function runAreasPistas(projeto: string | undefined, opcoes: { ronda: str
     return 0;
   }
   out(`Área ${a.titulo} [${a.nome}]: ${plural(pistas.length, 'pista', 'pistas')}, ${plural(pistas.length - pistas.filter((p) => !ja.has(p.id)).length, 'julgada', 'julgadas')}.${opcoes.todas ? '' : ' Esperando julgamento:'}`);
+  const pasta = pastaDaLeitura(r);
+  out(linhaDoCodigo(l, pasta === r.raiz ? undefined : pasta));
+  if (pasta !== r.raiz) out(`Abra os arquivos que as pistas citam nesta pasta (${pasta}), não na pasta de trabalho: é o código que está no ar.`);
   for (const p of escolhidas) for (const x of linhaDaPista(p)) out(x);
   if (!escolhidas.length) out('  nenhuma: todas julgadas. Próximo passo: areas fechar ' + a.nome + '.');
   else {
@@ -432,6 +435,7 @@ export function runAreasJulgar(projeto: string | undefined, opcoes: { ronda: str
   }
   // Um julgamento por grupo de pistas (o mesmo objeto j, sem repetir).
   i.julgamentos = [...new Set(julgamentos.values()), ...extras.values()];
+  if (l.codigo?.commit) i.commit = l.codigo.commit;
   gravarInspecaoDaArea(r.dadosDir, i);
   const faltam = pistas.filter((p) => !julgamentos.has(p.id));
   const novosDe = (n: string) => novos.filter((id) => loadFindingStates(arquivoDosAchados).find((f) => f.id === id)?.nivel === n);
@@ -459,6 +463,7 @@ export function runAreasFechar(projeto: string | undefined, opcoes: { ronda: str
   const faltam = pistas.filter((p) => !ja.has(p.id));
   if (faltam.length) throw new UsageError(`faltam ${plural(faltam.length, 'pista', 'pistas')} sem julgamento na área ${a.nome}: ${faltam.slice(0, 10).map((p) => p.id).join(', ')}${faltam.length > 10 ? ', ...' : ''} (areas pistas ${a.nome}).`);
   i.fim = (opcoes.agora ?? new Date()).toISOString();
+  if (l.codigo?.commit) i.commit = l.codigo.commit;
   gravarInspecaoDaArea(r.dadosDir, i);
   const fortes = new Set(i.julgamentos.filter((j) => j.veredito === 'forte').map((j) => j.achado));
   const confirmadas = new Set(i.julgamentos.filter((j) => j.veredito === 'confirmada').map((j) => j.achado));

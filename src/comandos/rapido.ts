@@ -34,6 +34,7 @@ import {
   type Rede,
   type Rodada,
 } from '../rapido/de-fora.ts';
+import { pastaDaLeitura, prepararCodigo, resumoDoCodigo, type CodigoLido } from '../producao.ts';
 import { lerChave } from '../rapido/fonte.ts';
 import { lerProjeto, type Leitura, type Suspeita } from '../rapido/leitura.ts';
 import { UsageError } from './uso.ts';
@@ -83,10 +84,21 @@ export function runAmbiente(projeto: string | undefined, opcoes: { json?: boolea
 // ---------------------------------------------------------------------------------------------------------
 // rapido ler
 
-export function lerEGravar(r: Raiz, ronda: string, url?: string, agora?: Date): Leitura {
-  const l = lerProjeto(r.raiz, { ronda, ...(url ? { url } : {}), ...(agora ? { agora } : {}) });
+/**
+ * Lê o código e grava a leitura. O código é o da produção (`<remoto>/<branch de produção>`, depois do fetch), nunca a
+ * pasta de trabalho: a mudança não enviada não entra. Sem git ou sem remoto, é a pasta (src/producao.ts).
+ */
+export function lerEGravar(r: Raiz, ronda: string, url?: string, agora?: Date, codigo: CodigoLido = prepararCodigo(r, agora ? { agora } : {})): Leitura {
+  const l = lerProjeto(codigo.pasta, { ronda, ...(url ? { url } : {}), ...(agora ? { agora } : {}), pastaDoEnv: r.raiz, codigo: resumoDoCodigo(codigo) });
   writeFileAtomic(pastasDoRapido(r.rondaDir).leitura, `${JSON.stringify(l, null, 2)}\n`);
   return l;
+}
+
+/** A linha que diz de onde veio o código lido. */
+export function linhaDoCodigo(l: Pick<Leitura, 'codigo'>, pasta?: string): string {
+  const c = l.codigo;
+  if (!c || c.origem === 'pasta') return 'Código lido: o da pasta do projeto (sem o repositório remoto, não dá para saber o que está no ar).';
+  return `Código lido: o que está no ar, a branch ${c.branch}, versão ${c.curto}${c.data ? ` (${c.data.slice(0, 10)})` : ''}${pasta ? `, em ${pasta}` : ''}. Mudança que só está na pasta de trabalho não entra.`;
 }
 
 function linhaDaSuspeita(s: Suspeita): string[] {
@@ -100,6 +112,7 @@ export function runRapidoLer(projeto: string | undefined, opcoes: { ronda: strin
     out(JSON.stringify(l, null, 2));
     return 0;
   }
+  out(linhaDoCodigo(l));
   if ('erro' in l.projeto) out(`Projeto hospedado: não achei. ${l.projeto.erro}`);
   else out(`Projeto hospedado: ${l.projeto.url} (a URL vem de ${l.projeto.url_de}; a chave pública, de ${l.projeto.chave_de}; a chave não é gravada).`);
   if (l.candidatos.length > 1) out(`Outros endereços no repositório: ${l.candidatos.slice(1).map((c) => `${c.url} (${c.de})`).join('; ')}. Para usar outro: rapido ler --url <endereço>.`);
@@ -404,7 +417,7 @@ export async function runRapidoProvar(projeto: string | undefined, opcoes: Opcoe
     out('Nada para ler: o plano ficou vazio.');
     return 0;
   }
-  const chave = lerChave(r.raiz, l.projeto.chave_de);
+  const chave = lerChave([pastaDaLeitura(r), r.raiz], l.projeto.chave_de);
   // O reteste refaz a leitura que já foi feita, mesmo que o código de hoje não aponte mais a função ou o bucket.
   const doPlano = (tipo: string) => plano.leituras.filter((x) => x.tipo === tipo).map((x) => (tipo === 'bucket' ? x.objeto.slice('bucket:'.length) : x.objeto));
   const permitidas = { rpcs: new Set([...l.rpcs_de_leitura, ...(opcoes.so ? doPlano('função') : [])]), buckets: new Set([...l.alvos.buckets, ...(opcoes.so ? doPlano('bucket') : [])]) };

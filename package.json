@@ -1,6 +1,6 @@
 {
   "name": "ronda",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Inspeção de segurança de projetos Supabase no Claude Code: prova cada furo no ambiente local, propõe o conserto no código do projeto e prova de novo que fechou.",
   "type": "module",

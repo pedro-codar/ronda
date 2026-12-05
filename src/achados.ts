@@ -99,6 +99,12 @@ export interface FindingState {
   nivel?: Nivel;
   /** O texto do painel, em duas camadas (quem registrou escreve; sem ele, o painel usa a nota). */
   texto?: TextoDoAchado;
+  /**
+   * A correção feita no código, fora do conserto provado (o modo rápido): o commit dela. Não muda o estado; o
+   * painel diz "corrigida no código, aguardando publicação" até o commit chegar à branch de produção, e
+   * "corrigida" depois (src/producao.ts). Grava-se com `achado correcao`.
+   */
+  correcao?: { commit: string; date: string };
   history: FindingEvent[];
 }
 
@@ -190,6 +196,12 @@ export function parseFindingStates(source: string, file: string): FindingState[]
         throw new FindingError(`${where}: "live" é o que a rodada contra o laboratório do ar disse (verdict, commit, date, evidence): só o fechar --lab o grava.`);
       }
     }
+    if (f.correcao !== undefined) {
+      const c = f.correcao as Partial<{ commit: string; date: string }>;
+      if (!c || typeof c !== 'object' || typeof c.commit !== 'string' || !/^[0-9a-f]{7,64}$/.test(c.commit) || typeof c.date !== 'string' || !DATE.test(c.date)) {
+        throw new FindingError(`${where}: "correcao" é { commit, date }: só o achado correcao a grava.`);
+      }
+    }
     if (f.nivel !== undefined && !NIVEIS.includes(f.nivel as Nivel)) throw new FindingError(`${where}: "nivel" precisa ser ${NIVEIS.join(' ou ')}.`);
     if (f.texto !== undefined) {
       const t = f.texto as Record<string, unknown>;
@@ -208,6 +220,28 @@ export function parseFindingStates(source: string, file: string): FindingState[]
 export function loadFindingStates(file: string): FindingState[] {
   const text = readFileSettled(file);
   return text === undefined ? [] : parseFindingStates(text, file);
+}
+
+/**
+ * Registra o commit da correção de um achado aberto (o modo rápido: a migration da correção, commitada). O estado
+ * não muda: quem diz se ela já está no ar é o painel, pela branch de produção.
+ */
+export function registrarCorrecao(id: string, commit: string, files: StateFiles, data = today()): FindingState {
+  if (!/^[0-9a-f]{7,64}$/.test(commit)) throw new FindingError('o commit da correção precisa ser o hash do git.');
+  return withLock(
+    STATE_LOCK,
+    () => {
+      const findings = loadFindingStates(files.findings);
+      const f = findings.find((x) => x.id === id);
+      if (!f) throw new FindingError(`${id} não está no achados.json.`);
+      if (f.status === 'aceito') throw new FindingError(`${id} está aceito de propósito: não há correção a registrar.`);
+      f.correcao = { commit, date: data };
+      f.history.push({ date: data, status: f.status, note: `Correção no código, no commit ${commit.slice(0, 7)}: vale quando chegar à branch de produção.` });
+      checkedSave(findings, files.findings);
+      return f;
+    },
+    { dir: files.locks, what: `registrar a correção de ${id}` },
+  );
 }
 
 /** Grava o achados.json depois de conferir a forma. Quem chama segura a trava do estado. */

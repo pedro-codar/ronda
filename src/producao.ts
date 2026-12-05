@@ -1,0 +1,704 @@
+// A produção: de onde sai o que está no ar, e o código que o Ronda lê. O Ronda inspeciona o que está publicado,
+// não a pasta de trabalho da pessoa (com as mudanças ainda não enviadas e a branch em que ela está): o painel é o
+// reflexo do que está no ar.
+//
+//   1. A branch de produção é descoberta sozinha, olhando o repositório: os workflows do GitHub Actions (e de
+//      outros CIs) que publicam no push de uma branch ou rodam `supabase db push`/`supabase functions deploy`, a
+//      config de deploy (Render, Vercel, Netlify, Cloudflare...), as marcas de ferramentas como o Lovable. Sem
+//      pista, é a branch padrão do remoto (`origin/HEAD`). Fica em `.ronda/producao.json`, com a evidência. Nunca
+//      se pergunta à pessoa: quem não é técnico não sabe responder.
+//   2. Antes de ler o código, `git fetch` daquela branch (a única conversa com fora: o remoto do próprio
+//      repositório, só leitura, pelo git e pelas credenciais que a pessoa já usa) e a árvore de
+//      `<remoto>/<branch>` sai para `.ronda/dados/producao/codigo/` (fora do git do projeto, pelo .gitignore do
+//      .ronda). É dali que a leitura do código lê. O commit e a data ficam em `.ronda/dados/producao/estado.json`.
+//   3. Sem git ou sem remoto, a leitura cai na própria pasta, e o painel diz isso.
+//
+// A correção só vale no ar: o commit da correção precisa estar na branch de produção (`correcaoPublicada`).
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { join, relative, resolve, sep } from 'node:path';
+import { writeFileAtomic } from './lock.ts';
+
+export type Git = (args: string[], opcoes?: { env?: Record<string, string>; timeout?: number }) => string;
+
+/** O git do projeto, sem nunca pedir nada no terminal (sem senha, sem usuário: falha em vez de perguntar). */
+export function gitDe(raiz: string): Git {
+  return (args, o) =>
+    execFileSync('git', ['-C', raiz, ...args], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: o?.timeout ?? 30_000,
+      maxBuffer: 64 * 1024 * 1024,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_ASKPASS: '', SSH_ASKPASS: '', ...(o?.env ?? {}) },
+    }).trim();
+}
+
+function tenta(git: Git, args: string[], o?: Parameters<Git>[1]): string | undefined {
+  try {
+    return git(args, o);
+  } catch {
+    return undefined;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// 1. A descoberta da branch de produção
+
+export interface Producao {
+  versao: 1;
+  /** O remoto (origin, ou o único que houver). */
+  remoto: string;
+  /** A branch do remoto de onde sai o que está no ar. */
+  branch: string;
+  /**
+   * forte: um workflow ou a config de deploy nomeia a branch; media: a plataforma publica a branch principal do
+   * repositório (o padrão dela); fraca: sem pista de deploy, a branch principal do repositório.
+   */
+  forca: 'forte' | 'media' | 'fraca';
+  /** Quem publica, numa oração ("o GitHub Actions publica (workflow deploy.yml)"); sem isto na fraca. */
+  quem_publica?: string;
+  /** A evidência, em palavras: 'o workflow .github/workflows/deploy.yml roda "supabase db push" no push da main'. */
+  evidencia: string;
+  /** As outras pistas de deploy achadas (para quem é técnico conferir). */
+  outras?: string[];
+  descoberta_em: string;
+}
+
+/** Uma pista de deploy achada no repositório. */
+export interface Sinal {
+  /** A branch que ela nomeia; sem isto, a plataforma publica a branch principal. */
+  branch?: string;
+  /** Quanto pesa: o deploy do Supabase (o que o Ronda inspeciona) pesa mais que o do site. */
+  peso: number;
+  quem: string;
+  evidencia: string;
+}
+
+export const ARQUIVO_DA_PRODUCAO = 'producao.json';
+
+/** Os comandos de deploy num CI: [o que procurar, quem publica, o que faz, o peso]. */
+const DEPLOYS: Array<[RegExp, string, string, number]> = [
+  [/supabase\s+db\s+push\b/, 'no Supabase', 'supabase db push', 30],
+  [/supabase\s+functions\s+deploy\b/, 'no Supabase', 'supabase functions deploy', 30],
+  [/supabase\s+migration\s+up\b[^\n]*--linked|supabase\s+db\s+reset\b[^\n]*--linked/, 'no Supabase', 'as migrations no Supabase', 28],
+  [/\bvercel\b[^\n]*--prod\b|amondnet\/vercel-action|vercel\/action/i, 'na Vercel', 'o deploy na Vercel', 20],
+  [/\bnetlify\s+deploy\b[^\n]*--prod|nwtgck\/actions-netlify|netlify\/actions/i, 'na Netlify', 'o deploy na Netlify', 20],
+  [/\bwrangler\s+(?:pages\s+)?deploy\b|cloudflare\/wrangler-action|cloudflare\/pages-action/i, 'na Cloudflare', 'o deploy na Cloudflare', 20],
+  [/\bflyctl\s+deploy\b|\bfly\s+deploy\b|superfly\/flyctl-actions/i, 'na Fly.io', 'o deploy na Fly.io', 20],
+  [/\bfirebase\s+deploy\b|FirebaseExtended\/action-hosting-deploy/i, 'no Firebase', 'o deploy no Firebase', 20],
+  [/\brailway\s+up\b/i, 'na Railway', 'o deploy na Railway', 20],
+  [/render\.com\/deploy|RENDER_DEPLOY_HOOK|render-deploy/i, 'na Render', 'o deploy na Render', 20],
+  [/actions\/deploy-pages|peaceiris\/actions-gh-pages|JamesIves\/github-pages-deploy-action/i, 'no GitHub Pages', 'o deploy no GitHub Pages', 20],
+  [/heroku-deploy|git\s+push\s+heroku\b/i, 'no Heroku', 'o deploy no Heroku', 20],
+  [/aws\s+s3\s+sync|aws-actions\/configure-aws-credentials|amplify\s+publish/i, 'na AWS', 'o deploy na AWS', 15],
+];
+
+const PRINCIPAIS = /^(main|master|production|prod)$/;
+const semAspas = (s: string) => s.trim().replace(/^["']|["']$/g, '').trim();
+const semComentario = (s: string) => s.replace(/\s+#.*$/, '');
+const ehNomeDeBranch = (b: string) => /^[A-Za-z0-9._/-]+$/.test(b) && !b.startsWith('-') && !b.includes('..');
+
+/** Os itens de uma lista em linha do YAML: "[main, 'prod']" ou "main". */
+function listaEmLinha(t: string): string[] {
+  const s = semComentario(t).trim();
+  const corpo = s.startsWith('[') ? s.slice(1, s.lastIndexOf(']') > 0 ? s.lastIndexOf(']') : undefined) : s;
+  return corpo.split(',').map(semAspas).filter(Boolean);
+}
+
+const indentacao = (l: string) => l.search(/\S/);
+const vazia = (l: string) => !l.trim() || l.trim().startsWith('#');
+
+/** As linhas filhas de `linhas[i]` (mais indentadas que ela). */
+function filhas(linhas: readonly string[], i: number): string[] {
+  const base = indentacao(linhas[i]!);
+  const out: string[] = [];
+  for (let j = i + 1; j < linhas.length; j++) {
+    const l = linhas[j]!;
+    if (vazia(l)) continue;
+    if (indentacao(l) <= base && !(indentacao(l) === base && /^\s*-/.test(l))) break;
+    out.push(l);
+  }
+  return out;
+}
+
+/** O valor de uma chave de lista (`branches: [a, b]`, ou os `- a` abaixo dela). */
+function valoresDaLista(linhas: readonly string[], i: number, chave: string): string[] {
+  const resto = linhas[i]!.replace(new RegExp(`^\\s*-?\\s*${chave}\\s*:\\s*`), '');
+  if (semComentario(resto).trim()) return listaEmLinha(resto);
+  const base = indentacao(linhas[i]!);
+  const out: string[] = [];
+  for (let j = i + 1; j < linhas.length; j++) {
+    const l = linhas[j]!;
+    if (vazia(l)) continue;
+    const m = /^(\s*)-\s*(.+)$/.exec(l);
+    if (!m || m[1]!.length < base) break;
+    out.push(semAspas(semComentario(m[2]!)));
+  }
+  return out.filter(Boolean);
+}
+
+/**
+ * As branches cujo push dispara o workflow: a lista de `on.push.branches`, "todas" (push sem filtro), ou [] (o
+ * workflow não roda no push de branch: só tag, manual, PR).
+ */
+export function branchesDoPush(texto: string): string[] | 'todas' {
+  const linhas = texto.split(/\r?\n/);
+  const i = linhas.findIndex((l) => /^["']?(on|true)["']?\s*:/.test(l));
+  if (i < 0) return [];
+  const resto = semComentario(linhas[i]!.replace(/^[^:]+:\s*/, '')).trim();
+  if (resto) {
+    if (resto.startsWith('{')) {
+      const m = /push\s*:\s*\{[^}]*branches\s*:\s*\[([^\]]*)\]/.exec(resto);
+      if (m) return listaEmLinha(m[1]!);
+      return /\bpush\b/.test(resto) ? 'todas' : [];
+    }
+    return /\bpush\b/.test(resto) ? 'todas' : [];
+  }
+  const bloco = [linhas[i]!, ...filhas(linhas, i)];
+  const p = bloco.findIndex((l, k) => k > 0 && /^\s+["']?push["']?\s*:/.test(l));
+  if (p < 0) return [];
+  const emLinha = semComentario(bloco[p]!.replace(/^\s*["']?push["']?\s*:\s*/, '')).trim();
+  if (emLinha && emLinha !== '{}' && emLinha !== 'null' && emLinha !== '~') {
+    const m = /branches\s*:\s*\[([^\]]*)\]/.exec(emLinha);
+    return m ? listaEmLinha(m[1]!) : 'todas';
+  }
+  const doPush = [bloco[p]!, ...filhas(bloco, p)];
+  const b = doPush.findIndex((l, k) => k > 0 && /^\s+branches\s*:/.test(l));
+  if (b < 0) return doPush.some((l, k) => k > 0 && /^\s+tags\s*:/.test(l)) ? [] : 'todas';
+  return valoresDaLista(doPush, b, 'branches');
+}
+
+/** As branches que uma condição do workflow exige (`if: github.ref == 'refs/heads/main'`). */
+function branchesDaCondicao(texto: string): string[] {
+  const out = new Set<string>();
+  for (const m of texto.matchAll(/github\.ref\s*==\s*['"]refs\/heads\/([^'"]+)['"]/g)) out.add(m[1]!);
+  for (const m of texto.matchAll(/github\.ref_name\s*==\s*['"]([^'"]+)['"]/g)) out.add(m[1]!);
+  return [...out];
+}
+
+/** A branch preferida de uma lista: a principal (main, master, production), ou a única; padrões com * não contam. */
+function escolherBranch(lista: readonly string[]): string | undefined {
+  const nomes = lista.filter((b) => ehNomeDeBranch(b) && !b.includes('*'));
+  return nomes.find((b) => PRINCIPAIS.test(b)) ?? (nomes.length === 1 ? nomes[0] : nomes[0]);
+}
+
+/** As pistas de deploy de um workflow do GitHub Actions (arquivo relativo à raiz do repositório). */
+export function sinaisDoWorkflow(arquivo: string, texto: string): Sinal[] {
+  const achados = DEPLOYS.filter(([re]) => re.test(texto));
+  if (!achados.length) return [];
+  const push = branchesDoPush(texto);
+  const condicao = branchesDaCondicao(texto);
+  const nome = arquivo.split('/').pop()!;
+  if (push !== 'todas' && !push.length && !condicao.length) return [];
+  const branch = escolherBranch(condicao.length ? condicao : push === 'todas' ? [] : push);
+  if (push !== 'todas' && push.length && !branch) return []; // só padrões (release/*): não dá para dizer qual
+  const [, onde, oQue, peso] = achados.reduce((a, b) => (b[3] > a[3] ? b : a));
+  const noPush = branch ? `no push da branch ${branch}` : 'no push';
+  return [
+    {
+      ...(branch ? { branch } : {}),
+      peso: peso + (branch ? 5 : 0),
+      quem: `o GitHub Actions publica ${onde} (workflow ${nome})`,
+      evidencia: `o workflow ${arquivo} roda ${oQue.startsWith('supabase') ? `"${oQue}"` : oQue} ${noPush}`,
+    },
+  ];
+}
+
+/** As pistas de um CI que não é o GitHub Actions (GitLab, Bitbucket). */
+export function sinaisDeOutroCi(arquivo: string, texto: string): Sinal[] {
+  const achados = DEPLOYS.filter(([re]) => re.test(texto));
+  if (!achados.length) return [];
+  const [, onde, oQue, peso] = achados.reduce((a, b) => (b[3] > a[3] ? b : a));
+  const lista: string[] = [];
+  if (/gitlab/i.test(arquivo)) {
+    for (const m of texto.matchAll(/\$CI_COMMIT_(?:BRANCH|REF_NAME)\s*==\s*["']([^"']+)["']/g)) lista.push(m[1]!);
+    for (const m of texto.matchAll(/^\s*only\s*:\s*\r?\n((?:\s*-\s*.+\r?\n?)+)/gm)) for (const x of m[1]!.matchAll(/-\s*(.+)/g)) lista.push(semAspas(semComentario(x[1]!)));
+  } else {
+    const m = /^\s*branches\s*:\s*\r?\n\s+["']?([A-Za-z0-9._/-]+)["']?\s*:/m.exec(texto);
+    if (m) lista.push(m[1]!);
+  }
+  const branch = escolherBranch(lista);
+  const ci = /gitlab/i.test(arquivo) ? 'o GitLab CI' : 'o Bitbucket Pipelines';
+  return [{ ...(branch ? { branch } : {}), peso: peso - 2 + (branch ? 5 : 0), quem: `${ci} publica ${onde}`, evidencia: `o ${arquivo} roda ${oQue} ${branch ? `na branch ${branch}` : 'na branch principal'}` }];
+}
+
+/** As plataformas que publicam sozinhas a branch principal (a de produção se configura no painel delas). */
+const PLATAFORMAS: Array<{ arquivos: string[]; quem: string }> = [
+  { arquivos: ['vercel.json', '.vercel/project.json'], quem: 'a Vercel' },
+  { arquivos: ['netlify.toml', '.netlify/state.json'], quem: 'a Netlify' },
+  { arquivos: ['wrangler.toml', 'wrangler.json', 'wrangler.jsonc'], quem: 'a Cloudflare' },
+  { arquivos: ['amplify.yml'], quem: 'a AWS Amplify' },
+  { arquivos: ['railway.json', 'railway.toml'], quem: 'a Railway' },
+  { arquivos: ['firebase.json'], quem: 'o Firebase' },
+  { arquivos: ['fly.toml'], quem: 'a Fly.io' },
+];
+
+/** O texto de um arquivo, ou undefined (não existe, é pasta, é grande demais). */
+function texto(arq: string): string | undefined {
+  try {
+    if (!statSync(arq).isFile() || statSync(arq).size > 512 * 1024) return undefined;
+    return readFileSync(arq, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
+/** Todas as pistas de deploy do repositório (`topo` é a raiz do repositório; `projeto`, a pasta do Supabase). */
+export function sinaisDoRepositorio(topo: string, projeto: string = topo): Sinal[] {
+  const out: Sinal[] = [];
+  const wf = join(topo, '.github', 'workflows');
+  if (existsSync(wf)) {
+    for (const nome of readdirSync(wf).filter((n) => /\.ya?ml$/i.test(n)).sort()) {
+      const t = texto(join(wf, nome));
+      if (t) out.push(...sinaisDoWorkflow(`.github/workflows/${nome}`, t));
+    }
+  }
+  for (const ci of ['.gitlab-ci.yml', 'bitbucket-pipelines.yml']) {
+    const t = texto(join(topo, ci));
+    if (t) out.push(...sinaisDeOutroCi(ci, t));
+  }
+  const pastas = [...new Set([resolve(topo), resolve(projeto)])];
+  const rel = (p: string, f: string) => relative(topo, join(p, f)).replaceAll('\\', '/');
+  for (const p of pastas) {
+    const render = texto(join(p, 'render.yaml')) ?? texto(join(p, 'render.yml'));
+    if (render) {
+      const m = /^\s*branch\s*:\s*["']?([A-Za-z0-9._/-]+)["']?/m.exec(render);
+      out.push({ ...(m ? { branch: m[1]! } : {}), peso: m ? 25 : 18, quem: 'a Render publica', evidencia: m ? `o ${rel(p, 'render.yaml')} publica a branch ${m[1]}` : `o ${rel(p, 'render.yaml')} publica na Render a branch principal` });
+    }
+    for (const pl of PLATAFORMAS) {
+      const arq = pl.arquivos.find((f) => existsSync(join(p, f)));
+      if (arq) out.push({ peso: 18, quem: `${pl.quem} publica`, evidencia: `o ${rel(p, arq)} mostra que ${pl.quem} publica o sistema; ela publica a branch principal do repositório, a não ser que o painel dela diga outra` });
+    }
+    const pacote = texto(join(p, 'package.json'));
+    const leiaMe = texto(join(p, 'README.md'));
+    if ((pacote && /"lovable-tagger"/.test(pacote)) || existsSync(join(p, '.lovable')) || (leiaMe && /lovable\.dev\/projects\//.test(leiaMe))) {
+      out.push({ peso: 17, quem: 'o Lovable publica', evidencia: `o projeto é do Lovable (${pacote && /"lovable-tagger"/.test(pacote) ? 'o lovable-tagger no package.json' : existsSync(join(p, '.lovable')) ? 'a pasta .lovable' : 'o link do Lovable no README'}), que publica a branch principal do repositório` });
+    }
+  }
+  return out;
+}
+
+/** O remoto do projeto: origin, ou o único (ou o primeiro). */
+export function remotoDe(git: Git): string | undefined {
+  const lista = (tenta(git, ['remote']) ?? '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+  return lista.includes('origin') ? 'origin' : lista[0];
+}
+
+/** A branch padrão do remoto: `<remoto>/HEAD` local; com rede, o `ls-remote`; senão main ou master, se existirem. */
+export function branchPadrao(git: Git, remoto: string, opcoes: { rede?: boolean } = {}): string | undefined {
+  const h = tenta(git, ['symbolic-ref', '--quiet', '--short', `refs/remotes/${remoto}/HEAD`]);
+  if (h?.startsWith(`${remoto}/`)) return h.slice(remoto.length + 1);
+  if (opcoes.rede) {
+    const ls = tenta(git, ['ls-remote', '--symref', remoto, 'HEAD'], { timeout: 30_000 });
+    const m = /^ref:\s+refs\/heads\/(\S+)\s+HEAD/m.exec(ls ?? '');
+    if (m) return m[1];
+  }
+  for (const b of ['main', 'master']) if (tenta(git, ['rev-parse', '--verify', '--quiet', `refs/remotes/${remoto}/${b}^{commit}`])) return b;
+  return undefined;
+}
+
+export type Descoberta = { producao: Producao } | { semProducao: string };
+
+/** Descobre a branch de produção olhando o repositório. Nunca pergunta: o que não achar, decide e diz. */
+export function descobrirProducao(raiz: string, opcoes: { git?: Git; rede?: boolean; agora?: Date } = {}): Descoberta {
+  const git = opcoes.git ?? gitDe(raiz);
+  if (tenta(git, ['rev-parse', '--is-inside-work-tree']) !== 'true') return { semProducao: 'a pasta não é um repositório git' };
+  const remoto = remotoDe(git);
+  if (!remoto) return { semProducao: 'o repositório não tem remoto, então o git não diz o que foi publicado' };
+  const topo = tenta(git, ['rev-parse', '--show-toplevel']) ?? raiz;
+  const sinais = sinaisDoRepositorio(topo, raiz).sort((a, b) => b.peso - a.peso);
+  const agora = (opcoes.agora ?? new Date()).toISOString();
+  const melhor = sinais[0];
+  const outras = sinais.slice(1).map((s) => s.evidencia);
+  const padrao = () => branchPadrao(git, remoto, { rede: opcoes.rede ?? true });
+  if (melhor?.branch) {
+    return { producao: { versao: 1, remoto, branch: melhor.branch, forca: 'forte', quem_publica: melhor.quem, evidencia: melhor.evidencia, ...(outras.length ? { outras } : {}), descoberta_em: agora } };
+  }
+  const branch = padrao();
+  if (!branch) return { semProducao: `não achei a branch principal do remoto ${remoto}` };
+  if (melhor) {
+    return { producao: { versao: 1, remoto, branch, forca: 'media', quem_publica: melhor.quem, evidencia: `${melhor.evidencia} (a branch principal do remoto é ${branch})`, ...(outras.length ? { outras } : {}), descoberta_em: agora } };
+  }
+  return { producao: { versao: 1, remoto, branch, forca: 'fraca', evidencia: `não achei como o sistema é publicado (nenhum workflow nem config de deploy); considerei a branch principal do remoto ${remoto}, ${branch}`, descoberta_em: agora } };
+}
+
+export function lerProducao(rondaDir: string): Producao | undefined {
+  const t = texto(join(rondaDir, ARQUIVO_DA_PRODUCAO));
+  if (!t) return undefined;
+  try {
+    const p = JSON.parse(t) as Producao;
+    if (typeof p.branch !== 'string' || typeof p.remoto !== 'string' || !ehNomeDeBranch(p.branch) || !/^[A-Za-z0-9._-]+$/.test(p.remoto)) return undefined;
+    return p;
+  } catch {
+    return undefined;
+  }
+}
+
+export function gravarProducao(rondaDir: string, p: Producao): void {
+  mkdirSync(rondaDir, { recursive: true });
+  writeFileAtomic(
+    join(rondaDir, ARQUIVO_DA_PRODUCAO),
+    `${JSON.stringify({ $comentario: 'De onde sai o que está no ar: o Ronda descobriu sozinho e lê o código daqui. Pode corrigir à mão (remoto e branch) ou apagar para ele descobrir de novo.', ...p }, null, 2)}\n`,
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// 2. O código da produção
+
+/** O que o Ronda leu da última vez: de onde, que versão e quando. */
+export interface CodigoLido {
+  versao: 1;
+  /** producao: a árvore de <remoto>/<branch>; pasta: a própria pasta (sem git, sem remoto). */
+  origem: 'producao' | 'pasta';
+  /** Onde ler o código (a árvore extraída, ou a pasta do projeto). */
+  pasta: string;
+  lido_em: string;
+  /** Na pasta: por quê. */
+  motivo?: string;
+  remoto?: string;
+  branch?: string;
+  /** O commit inteiro e o curto de <remoto>/<branch>, e a data dele (ISO). */
+  commit?: string;
+  curto?: string;
+  data?: string;
+  forca?: Producao['forca'];
+  quem_publica?: string;
+  evidencia?: string;
+  /** O fetch desta leitura: ok, falhou (a versão é a do último fetch) ou pulado (feito há pouco). */
+  fetch?: 'ok' | 'falhou' | 'pulado';
+  /** Quando o último fetch deu certo. */
+  fetch_ok_em?: string;
+  /** A versão lida antes desta, quando a produção andou. */
+  anterior?: { commit: string; curto: string; data?: string };
+  /** As migrations da branch de produção que o projeto no ar ainda não tem (só com o Supabase CLI já ligado). */
+  migrations_fora_do_ar?: { conferido_em: string; faltam: string[] };
+}
+
+export function pastasDaProducao(dadosDir: string) {
+  const dir = join(dadosDir, 'producao');
+  return { dir, estado: join(dir, 'estado.json'), codigo: join(dir, 'codigo'), indice: join(dir, 'indice-git') };
+}
+
+export function lerCodigoLido(dadosDir: string): CodigoLido | undefined {
+  const t = texto(pastasDaProducao(dadosDir).estado);
+  if (!t) return undefined;
+  try {
+    const c = JSON.parse(t) as CodigoLido;
+    return c.origem === 'producao' || c.origem === 'pasta' ? c : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Onde o Ronda lê o código agora: a árvore da produção, se já foi extraída; senão, a própria pasta. */
+export function pastaDaLeitura(r: { raiz: string; dadosDir: string }): string {
+  const c = lerCodigoLido(r.dadosDir);
+  return c?.origem === 'producao' && existsSync(c.pasta) ? c.pasta : r.raiz;
+}
+
+/** Os minutos entre um fetch e outro: comandos seguidos não buscam de novo. */
+export const MINUTOS_ENTRE_FETCH = 5;
+
+export interface OpcoesDoCodigo {
+  git?: Git;
+  /** Buscar no remoto: 'sempre', 'auto' (se o último foi há mais de 5 minutos, o padrão) ou 'nunca'. */
+  fetch?: 'sempre' | 'auto' | 'nunca';
+  agora?: Date;
+  /** Refazer a descoberta da branch de produção. */
+  descobrirDeNovo?: boolean;
+}
+
+/** Tira a árvore de um commit (a pasta do projeto, num monorepo) para `destino`, sem tocar no índice nem na pasta. */
+export function extrairArvore(git: Git, arvore: string, destino: string, indice: string): void {
+  if (existsSync(destino)) rmSync(destino, { recursive: true, force: true });
+  mkdirSync(destino, { recursive: true });
+  const env = { GIT_INDEX_FILE: indice, GIT_LFS_SKIP_SMUDGE: '1' };
+  try {
+    git(['read-tree', arvore], { env, timeout: 120_000 });
+    git([`--work-tree=${destino}`, 'checkout-index', '--all', '--force'], { env, timeout: 300_000 });
+  } finally {
+    rmSync(indice, { force: true });
+  }
+}
+
+/** A pasta é a árvore da produção deste projeto (só esta o Ronda apaga e escreve)? */
+function ehArvoreDaProducao(dadosDir: string, pasta: string): boolean {
+  const esperada = resolve(pastasDaProducao(dadosDir).codigo);
+  return resolve(pasta) === esperada && esperada.includes(`${sep}.ronda${sep}dados${sep}producao${sep}`);
+}
+
+/**
+ * Prepara o código que a inspeção lê: descobre a branch de produção (na primeira vez), faz o fetch dela, tira a
+ * árvore de `<remoto>/<branch>` para `.ronda/dados/producao/codigo/` (só quando o commit mudou) e grava o que leu.
+ * Sem git ou sem remoto, a leitura é da pasta, e o estado diz por quê.
+ */
+export function prepararCodigo(r: { raiz: string; rondaDir: string; dadosDir: string }, opcoes: OpcoesDoCodigo = {}): CodigoLido {
+  const git = opcoes.git ?? gitDe(r.raiz);
+  const agora = opcoes.agora ?? new Date();
+  const p = pastasDaProducao(r.dadosDir);
+  const antes = lerCodigoLido(r.dadosDir);
+  const naPasta = (motivo: string): CodigoLido => {
+    const c: CodigoLido = { versao: 1, origem: 'pasta', pasta: r.raiz, lido_em: agora.toISOString(), motivo };
+    mkdirSync(p.dir, { recursive: true });
+    writeFileAtomic(p.estado, `${JSON.stringify(c, null, 2)}\n`);
+    return c;
+  };
+  if (tenta(git, ['rev-parse', '--is-inside-work-tree']) !== 'true') return naPasta('a pasta não é um repositório git');
+
+  const modo = opcoes.fetch ?? 'auto';
+  let producao = opcoes.descobrirDeNovo ? undefined : lerProducao(r.rondaDir);
+  if (!producao) {
+    const d = descobrirProducao(r.raiz, { git, rede: modo !== 'nunca', agora });
+    if ('semProducao' in d) return naPasta(d.semProducao);
+    producao = d.producao;
+    gravarProducao(r.rondaDir, producao);
+  }
+  const { remoto } = producao;
+  let branch = producao.branch;
+
+  // O fetch: só a branch de produção, sem tags, sem pedir senha.
+  let fetch: CodigoLido['fetch'] = 'pulado';
+  let fetchOkEm = antes?.fetch_ok_em;
+  const recente = fetchOkEm && agora.getTime() - Date.parse(fetchOkEm) < MINUTOS_ENTRE_FETCH * 60_000 && antes?.branch === branch;
+  const buscar = (b: string) => tenta(git, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', remoto, `+refs/heads/${b}:refs/remotes/${remoto}/${b}`], { timeout: 90_000 }) !== undefined;
+  if (modo === 'sempre' || (modo === 'auto' && !recente)) {
+    fetch = buscar(branch) ? 'ok' : 'falhou';
+    if (fetch === 'ok') fetchOkEm = agora.toISOString();
+  }
+  const ref = (b: string) => `refs/remotes/${remoto}/${b}`;
+  let commit = tenta(git, ['rev-parse', '--verify', '--quiet', `${ref(branch)}^{commit}`]);
+  let aviso = '';
+  if (!commit && producao.forca !== 'fraca') {
+    // A branch que o deploy nomeia não existe no remoto: cai na principal, e diz.
+    const padrao = branchPadrao(git, remoto, { rede: modo !== 'nunca' });
+    if (padrao && padrao !== branch) {
+      if (modo !== 'nunca' && buscar(padrao)) fetchOkEm = agora.toISOString();
+      const c = tenta(git, ['rev-parse', '--verify', '--quiet', `${ref(padrao)}^{commit}`]);
+      if (c) {
+        aviso = ` (a branch ${branch}, que ${producao.quem_publica ?? 'o deploy'} usa, não existe no remoto; li a principal, ${padrao})`;
+        branch = padrao;
+        commit = c;
+      }
+    }
+  }
+  if (!commit) return naPasta(`não achei a branch ${branch} no remoto ${remoto}${fetch === 'falhou' ? ' (e o git fetch não respondeu)' : ''}`);
+
+  const prefixo = (tenta(git, ['rev-parse', '--show-prefix']) ?? '').replace(/\\/g, '/').replace(/\/$/, '');
+  const arvore = prefixo ? `${commit}:${prefixo}` : `${commit}^{tree}`;
+  if (tenta(git, ['cat-file', '-t', arvore]) !== 'tree') return naPasta(`a branch ${branch} do remoto ainda não tem a pasta ${prefixo} do projeto`);
+  const info = (tenta(git, ['log', '-1', '--format=%h%x09%cI', commit]) ?? '').split('\t');
+  const curto = info[0] || commit.slice(0, 7);
+  const data = info[1] ?? '';
+
+  if (!ehArvoreDaProducao(r.dadosDir, p.codigo)) throw new Error(`a pasta do código da produção (${p.codigo}) não está em .ronda/dados/producao: recusado.`);
+  const jaTem = antes?.origem === 'producao' && antes.commit === commit && existsSync(p.codigo);
+  if (!jaTem) {
+    mkdirSync(p.dir, { recursive: true });
+    // O git escreve a árvore pelo topo do repositório (num monorepo, o prefixo já veio na árvore).
+    const topo = tenta(git, ['rev-parse', '--show-toplevel']);
+    const gitDoTopo = topo && !opcoes.git ? gitDe(topo) : git;
+    extrairArvore(gitDoTopo, arvore, p.codigo, p.indice);
+  }
+  const anterior = antes?.origem === 'producao' && antes.commit && antes.commit !== commit ? { commit: antes.commit, curto: antes.curto ?? antes.commit.slice(0, 7), ...(antes.data ? { data: antes.data } : {}) } : antes?.anterior && antes.commit === commit ? antes.anterior : undefined;
+  const c: CodigoLido = {
+    versao: 1,
+    origem: 'producao',
+    pasta: p.codigo,
+    lido_em: agora.toISOString(),
+    remoto,
+    branch,
+    commit,
+    curto,
+    data,
+    forca: producao.forca,
+    ...(producao.quem_publica ? { quem_publica: producao.quem_publica } : {}),
+    evidencia: `${producao.evidencia}${aviso}`,
+    fetch,
+    ...(fetchOkEm ? { fetch_ok_em: fetchOkEm } : {}),
+    ...(anterior ? { anterior } : {}),
+    ...(antes?.migrations_fora_do_ar && antes.commit === commit ? { migrations_fora_do_ar: antes.migrations_fora_do_ar } : {}),
+  };
+  writeFileAtomic(p.estado, `${JSON.stringify(c, null, 2)}\n`);
+  return c;
+}
+
+/** Grava de volta o estado (depois de conferir as migrations, por exemplo). */
+export function gravarCodigoLido(dadosDir: string, c: CodigoLido): void {
+  const p = pastasDaProducao(dadosDir);
+  mkdirSync(p.dir, { recursive: true });
+  writeFileAtomic(p.estado, `${JSON.stringify(c, null, 2)}\n`);
+}
+
+/** O resumo do que foi lido, para ir junto da leitura e da inspeção da área. */
+export type ResumoDoCodigo = Pick<CodigoLido, 'origem' | 'branch' | 'commit' | 'curto' | 'data'>;
+export const resumoDoCodigo = (c: CodigoLido): ResumoDoCodigo => ({
+  origem: c.origem,
+  ...(c.branch ? { branch: c.branch } : {}),
+  ...(c.commit ? { commit: c.commit } : {}),
+  ...(c.curto ? { curto: c.curto } : {}),
+  ...(c.data ? { data: c.data } : {}),
+});
+
+const dataBr = (iso: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+};
+
+/**
+ * A frase do painel, em palavras simples: "Reflete o que está no ar: a branch main, que a Vercel publica, versão
+ * abc1234, de 03/12/2026." Na suposição fraca, diz que é a branch principal do repositório.
+ */
+export function fraseDoAr(c: CodigoLido | undefined): string {
+  if (!c) return 'O Ronda ainda não leu o código do que está no ar: o próximo /ronda lê.';
+  if (c.origem === 'pasta') return `Reflete o código desta pasta, não necessariamente o que está no ar: ${c.motivo ?? 'não achei o repositório remoto'}.`;
+  const versao = `versão ${c.curto}${c.data ? `, de ${dataBr(c.data)}` : ''}`;
+  const base =
+    c.forca === 'fraca'
+      ? `Reflete a branch principal do repositório, ${c.branch} (${versao}): não achei como o sistema é publicado, então considerei que o que está no ar é a branch principal.`
+      : `Reflete o que está no ar: a branch ${c.branch}, que ${c.quem_publica ?? 'é publicada'}, ${versao}.`;
+  const fetch = c.fetch === 'falhou' ? ` Não consegui atualizar com o repositório agora; é a versão da última atualização${c.fetch_ok_em ? `, de ${dataBr(c.fetch_ok_em)}` : ''}.` : '';
+  return `${base}${fetch}`;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// 3. A produção andou: as áreas que ficaram desatualizadas
+
+export interface AreaParaConferir {
+  nome: string;
+  tabelas: readonly string[];
+  funcoes: readonly string[];
+  edges: readonly string[];
+  buckets: readonly string[];
+  app: readonly string[];
+}
+
+/** Os arquivos que mudaram entre dois commits, relativos à pasta do projeto (num monorepo, só os dela). */
+export function mudouEntre(git: Git, de: string, para: string): string[] | undefined {
+  const prefixo = (tenta(git, ['rev-parse', '--show-prefix']) ?? '').replace(/\\/g, '/');
+  const out = tenta(git, ['diff', '--name-only', '--no-renames', de, para, '--', ...(prefixo ? [`:(top)${prefixo}`] : ['.'])]);
+  if (out === undefined) return undefined;
+  return out
+    .split(/\r?\n/)
+    .map((l) => l.trim().replace(/\\/g, '/'))
+    .filter(Boolean)
+    .map((l) => (prefixo && l.startsWith(prefixo) ? l.slice(prefixo.length) : l));
+}
+
+const escapar = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * O que, entre os arquivos que mudaram, toca a área: o app dela, as Edges dela (e o _shared, se ela tem Edge), e as
+ * migrations ou schemas que citam uma tabela, função ou bucket dela. `lerSql` lê o texto da migration na versão nova.
+ */
+export function tocaAArea(a: AreaParaConferir, arquivos: readonly string[], lerSql: (arq: string) => string | undefined, projetoInteiro = false): string[] {
+  const nomes = [...a.tabelas, ...a.funcoes, ...a.buckets].map((n) => n.replace(/^[a-z_]+\./, '').replace(/^bucket:/, '')).filter(Boolean);
+  const re = nomes.length ? new RegExp(`(^|[^A-Za-z0-9_])(${nomes.map(escapar).join('|')})(?![A-Za-z0-9_])`, 'i') : undefined;
+  return arquivos.filter((f) => {
+    if (a.app.some((p) => { const x = p.replace(/\/+$/, ''); return f === x || f.startsWith(`${x}/`); })) return true;
+    const edge = /^supabase\/functions\/([^/]+)\//.exec(f)?.[1];
+    if (edge) return a.edges.includes(edge) || (edge === '_shared' && a.edges.length > 0);
+    if (f === 'supabase/config.toml') return projetoInteiro;
+    if (/^supabase\/(migrations|schemas)\/.+\.sql$/.test(f) && re) {
+      const sql = lerSql(f);
+      return sql !== undefined && re.test(sql);
+    }
+    return false;
+  });
+}
+
+/**
+ * As áreas olhadas numa versão que não é a de agora e cujo código mudou depois: área → os arquivos que mudaram.
+ * Só lê o git local (o fetch já foi feito). Sem a produção lida, nenhuma.
+ */
+export function areasDesatualizadas(
+  raiz: string,
+  areas: readonly AreaParaConferir[],
+  olhadas: ReadonlyMap<string, { commit?: string }>,
+  atual: CodigoLido | undefined,
+  opcoes: { git?: Git; projetoInteiro?: string } = {},
+): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  if (atual?.origem !== 'producao' || !atual.commit) return out;
+  const git = opcoes.git ?? gitDe(raiz);
+  const porCommit = new Map<string, string[] | undefined>();
+  for (const a of areas) {
+    const de = olhadas.get(a.nome)?.commit;
+    if (!de || de === atual.commit) continue;
+    if (!porCommit.has(de)) porCommit.set(de, mudouEntre(git, de, atual.commit));
+    const mudou = porCommit.get(de);
+    if (!mudou?.length) continue;
+    const tocados = tocaAArea(a, mudou, (f) => texto(join(atual.pasta, ...f.split('/'))), a.nome === (opcoes.projetoInteiro ?? 'projeto-inteiro'));
+    if (tocados.length) out.set(a.nome, tocados);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// 4. A correção só vale no ar
+
+/**
+ * O commit da correção já está no que foi publicado (`ref`, o commit da produção lido)? Sim se o commit entrou na
+ * branch (merge-base --is-ancestor) ou, depois de um squash ou rebase, se cada arquivo que ele criou ou mudou está
+ * na produção com o mesmo conteúdo. undefined quando não dá para saber (sem git, commit que não existe aqui).
+ */
+export function correcaoPublicada(git: Git, commit: string, ref: string): boolean | undefined {
+  const existe = (x: string) => tenta(git, ['rev-parse', '--verify', '--quiet', `${x}^{commit}`]);
+  if (!existe(commit) || !existe(ref)) return undefined;
+  try {
+    git(['merge-base', '--is-ancestor', commit, ref]);
+    return true;
+  } catch {
+    // não é ancestral: pode ter entrado por squash ou rebase
+  }
+  const arquivos = (tenta(git, ['diff-tree', '--no-commit-id', '--name-only', '-r', '--diff-filter=AM', commit]) ?? '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+  if (!arquivos.length) return false;
+  return arquivos.every((f) => {
+    const na = tenta(git, ['rev-parse', '--verify', '--quiet', `${commit}:${f}`]);
+    return na !== undefined && na === tenta(git, ['rev-parse', '--verify', '--quiet', `${ref}:${f}`]);
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// 5. As migrations da produção que o projeto no ar ainda não tem (opcional: só com o Supabase CLI já ligado)
+
+/** As versões que o `supabase migration list` mostra na coluna do projeto no ar (Remote). */
+export function versoesNoAr(saida: string): Set<string> {
+  const out = new Set<string>();
+  for (const linha of saida.split(/\r?\n/)) {
+    const partes = linha.split('|').map((x) => x.trim());
+    if (partes.length < 2) continue;
+    if (/^\d{6,}$/.test(partes[1]!)) out.add(partes[1]!);
+  }
+  return out;
+}
+
+/**
+ * As migrations da branch de produção que ainda não foram aplicadas no projeto no ar. Só roda se o Supabase CLI já
+ * está ligado ao projeto (`supabase/.temp/project-ref` na pasta) e o `supabase migration list --linked` responde
+ * sem pedir nada; senão, undefined (nada a dizer).
+ */
+export function migrationsForaDoAr(raiz: string, arvore: string, rodar: (args: string[]) => string = rodarSupabase(raiz)): string[] | undefined {
+  if (!existsSync(join(raiz, 'supabase', '.temp', 'project-ref'))) return undefined;
+  let saida: string;
+  try {
+    saida = rodar(['migration', 'list', '--linked']);
+  } catch {
+    return undefined;
+  }
+  const noAr = versoesNoAr(saida);
+  if (!noAr.size) return undefined;
+  const dir = join(arvore, 'supabase', 'migrations');
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((n) => n.endsWith('.sql'))
+    .sort()
+    .filter((n) => {
+      const v = /^(\d{6,})_/.exec(n)?.[1];
+      return v !== undefined && !noAr.has(v);
+    });
+}
+
+function rodarSupabase(raiz: string) {
+  return (args: string[]) =>
+    execFileSync('supabase', [...args, '--workdir', raiz], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 45_000, env: { ...process.env, CI: '1' } });
+}

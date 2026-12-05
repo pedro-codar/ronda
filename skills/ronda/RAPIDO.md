@@ -44,7 +44,11 @@ guardado, nada no ar além da leitura sem login, e o que fazer quando o Claude b
 ```sh
 node --version
 ronda ambiente
+ronda producao
 ```
+
+O `producao` diz o que está no ar ("Reflete o que está no ar: a branch main, que ..."): o Ronda lê o código de lá,
+não da pasta de trabalho. Não pergunte nada sobre isso à pessoa; ele decide e diz (o `SKILL.md`, "O que está no ar").
 
 Node abaixo do 24: diga à pessoa que o Ronda precisa do Node 24 ou mais novo (https://nodejs.org) e pare. O
 `ambiente` diz se esta máquina tem Docker e o Supabase CLI; guarde a resposta para o fim. Mesmo com o completo de
@@ -111,7 +115,8 @@ ronda areas pistas <área>
 
 ## 4. O julgamento das pistas da área
 
-Para cada pista, abra o arquivo e a linha que ela cita e a página da classe em `${CLAUDE_PLUGIN_ROOT}/catalogo/`
+Para cada pista, abra o arquivo e a linha que ela cita **na pasta do código da produção que o `areas pistas` mostra**
+(`.ronda/dados/producao/codigo/`, nunca a pasta de trabalho) e a página da classe em `${CLAUDE_PLUGIN_ROOT}/catalogo/`
 (o "como provar" diz o que confirmar no código). Decida:
 
 - **CONFIRMADA**: o código sozinho prova a vulnerabilidade, sem depender de como o sistema está no ar nem de
@@ -221,9 +226,16 @@ comprovação, com a autorização gravada ou o completo configurado). Sem naveg
 
 A correção é código do projeto: uma migration nova em `supabase/migrations/` com o que o achado propõe (o RLS, a
 policy, o `revoke` do anon, a view com `security_invoker`, o bucket privado). Não mude uma migration que já existe.
-Só escreva a correção se a pessoa pedir; mostre a migration antes. A pessoa publica (`supabase db push`, ou o SQL no
-painel do projeto); o Ronda nunca publica nem escreve na produção. Depois de publicado, para o que foi provado de
-fora:
+Só escreva a correção se a pessoa pedir; mostre a migration antes. Com a correção commitada, registre o commit:
+
+```sh
+ronda achado correcao F-NNN --commit <commit>
+```
+
+A correção só vale no ar: o painel mostra "corrigida no código, aguardando publicação" até aquele commit chegar à
+branch de produção (por merge ou squash), e "corrigida" depois, sozinho. A pessoa publica (o merge na branch de
+produção, `supabase db push`, ou o SQL no painel do projeto); o Ronda nunca publica nem escreve na produção. Depois de
+publicado, para o que foi provado de fora:
 
 ```sh
 ronda rapido reteste F-NNN

@@ -29,8 +29,9 @@ aberto para quem usa o sistema até ser publicado; e um furo novo do desenvolvim
      `"laboratorio": { "usar": true, "deslocamento": 1000 }` (as portas do laboratório são as do `config.toml`
      mais o deslocamento; troque se cair em porta ocupada), marque `"laboratorio": "pessoa"` em `origem` e rode
      `ronda perfil conferir`.
-   Se o ar está num remoto (a branch `origin/producao`, uma tag publicada pelo CI), o Ronda só enxerga o que o
-   git local já tem: **peça à pessoa o `git fetch`**; você não faz fetch nem fala com o remoto.
+   Com `"desconhecido"` (e sem `--commit`), o `lab subir` sobe a branch de produção que o Ronda descobriu sozinho
+   (`ronda producao`), depois do `git fetch` dela: não pergunte o commit à pessoa. Com uma branch ou tag no perfil,
+   vale o perfil, como o git local a vê (o `ronda producao` já busca a branch de produção).
 2. **O Supabase de desenvolvimento continua de pé.** O laboratório não o substitui; os dois rodam juntos.
 3. **As regras.** Leia o `JUIZ.md` antes de julgar qualquer resultado.
 

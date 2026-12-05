@@ -37,6 +37,7 @@ import {
   type Executor,
 } from '../laboratorio.ts';
 import { writeFileAtomic } from '../lock.ts';
+import { prepararCodigo, type CodigoLido } from '../producao.ts';
 import { carregarPerfil, type Perfil } from '../perfil-projeto.ts';
 import { abrirProjeto, ConfigError, type Projeto } from '../projeto.ts';
 import { OUTSIDE_CATALOG, ROUND_FILE } from '../rodada.ts';
@@ -51,6 +52,19 @@ export interface LabDeps {
   /** Cria e confere o cenário no laboratório (nos testes, troca-se). */
   cenario?: (raiz: string) => Promise<{ ok: boolean; nota: string }>;
   agora?: () => Date;
+  /** O código da produção (nos testes, troca-se; sem isto, src/producao.ts com fetch). */
+  producao?: (dev: Projeto) => CodigoLido;
+}
+
+/**
+ * Quando o perfil não sabe o que está no ar (no_ar "desconhecido"), o laboratório sobe a branch de produção que o
+ * Ronda descobriu sozinho (src/producao.ts), depois do fetch. Com o perfil dizendo, vale o perfil.
+ */
+function doAr(dev: Projeto, noAr: Perfil['no_ar'], deps: LabDeps): { commit?: string; origem?: string } {
+  if (noAr.fonte !== 'desconhecido') return {};
+  const c = (deps.producao ?? ((p: Projeto) => prepararCodigo(p)))(dev);
+  if (c.origem !== 'producao' || !c.commit) return {};
+  return { commit: c.commit, origem: `a branch de produção ${c.remoto}/${c.branch} (${c.evidencia})` };
 }
 
 /** Quanto o `supabase start` do laboratório pode demorar (a primeira vez baixa imagens). */
@@ -96,7 +110,7 @@ export async function runLabSubir(raiz: string | undefined, opts: { commit?: str
   const agora = deps.agora ?? (() => new Date());
   const dev = abrirProjeto(raiz);
   const perfil = perfilComLab(dev);
-  const ar = commitDoAr(dev.raiz, perfil.no_ar, opts.commit ? { commit: opts.commit } : {});
+  const ar = commitDoAr(dev.raiz, perfil.no_ar, opts.commit ? { commit: opts.commit } : doAr(dev, perfil.no_ar, deps));
   const projectId = projectIdDoLab(dev, perfil.laboratorio);
 
   const antes = lerEstadoDoLab(dev);

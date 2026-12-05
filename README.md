@@ -38,7 +38,10 @@ Pronto. Não precisa de `npm install`, de Docker nem de conta de teste para o pr
 Abra o Claude Code na pasta do seu projeto e peça **`/ronda`** (o nome completo é `/ronda:ronda`; ou "o meu projeto
 está seguro?"). O Claude:
 
-1. confere o Node e o que a máquina tem (`ambiente`);
+1. confere o Node e o que a máquina tem (`ambiente`) e o que está no ar (`producao`): descobre sozinho de onde sai
+   o que está publicado (os workflows que publicam, a config de deploy da Vercel, Netlify, Cloudflare, Render, o
+   Lovable; sem pista, a branch padrão do remoto), faz o `git fetch` dessa branch e lê o código dela, não o da sua
+   pasta. Nada é perguntado: o painel diz, em palavras simples, o que foi considerado;
 2. lê o repositório e propõe o **mapa das áreas** do seu sistema (`areas propor`, `areas gravar`): uma área por
    tela ou módulo que você reconhece (Vendas, Clientes, Administração), cada uma com as tabelas, funções, Edges,
    arquivos e telas dela, e a área "Projeto inteiro" (login, chaves e armazenamento). As áreas vêm na ordem do
@@ -142,12 +145,23 @@ Claude julga e o `fechar --reteste` fecha o achado, se o conserto já está na b
 
 ## O que está no ar
 
+O painel é o reflexo do que está publicado. Todo `/ronda` começa por `producao`: a branch de produção fica em
+`.ronda/producao.json`, com a evidência ("o workflow .github/workflows/deploy.yml roda `supabase db push` no push da
+main"), e o código de `<remoto>/<branch>` é extraído para `.ronda/dados/producao/codigo/` (fora do git do projeto).
+É dali que a leitura lê: uma mudança que só está na sua pasta, sem commit ou sem push, não entra. O cabeçalho do
+painel diz "Reflete o que está no ar: a branch main, que a Vercel publica, versão abc1234, de 03/12/2026"; sem pista
+de deploy, que é a branch principal do repositório; sem git ou sem remoto, que é o código da pasta. Se a produção
+andou desde a última inspeção, o `/ronda` avisa e o painel marca como **desatualizadas** as áreas cujo código mudou.
+A correção só vale no ar: fica "corrigida no código, aguardando publicação" até o commit dela chegar à branch de
+produção (por merge ou squash), e aí vira "corrigida". Com o Supabase CLI já ligado ao projeto, o `producao` diz
+também as migrations da branch que o projeto no ar ainda não aplicou.
+
 O desenvolvimento anda à frente do que está publicado: o furo fechado numa branch continua aberto para quem usa
 o sistema até a publicação, e o furo novo do desenvolvimento ainda não expõe ninguém. Peça "/ronda confere o que
 está no ar". O Claude segue `skills/ronda/LABORATORIO.md`:
 
 1. `lab subir` descobre o commit do ar pelo perfil (`no_ar`: a ponta de uma branch, a tag mais nova de um padrão
-   ou um comando local; ou `--commit`), tira o código dele do git local para uma pasta temporária e sobe um 2º
+   ou um comando local; ou `--commit`; com `no_ar` "desconhecido", a branch de produção do `producao`), tira o código dele do git local para uma pasta temporária e sobe um 2º
    Supabase local nela, com `project_id` próprio (`<project_id>-lab`) e as portas do `config.toml` mais o
    deslocamento do perfil (padrão 1000). As migrations são as daquele commit; os dados, só o cenário de teste.
    Nenhuma URL, chave ou dado da produção entra;

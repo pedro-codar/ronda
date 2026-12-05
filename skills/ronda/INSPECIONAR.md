@@ -25,6 +25,10 @@ código do commit publicado num 2º Supabase local). Antes, siga o `LABORATORIO.
 
 ## 0. Antes de tudo
 
+0. **O que está no ar.** `ronda producao` (o `SKILL.md`, "O que está no ar"). O completo prova no Supabase local de
+   desenvolvimento, que roda o código da pasta: é onde o conserto é provado antes de ir ao ar. Por isso o painel
+   diz "corrigida no código, aguardando publicação" até o commit do conserto chegar à branch de produção. Para
+   provar o que está publicado, o laboratório do ar (`LABORATORIO.md`) sobe a branch de produção.
 1. **O perfil e o cenário.** Sem `.ronda/perfil.json`, siga primeiro o `INICIAR.md`. Com ele, rode
    `ronda cenario conferir`. Se não sair verde, `ronda cenario criar` e confira de novo; se ainda não sair,
    pare e diga à pessoa o que falta. Sem cenário verde não há controle positivo, e sem controle não há veredito.
