@@ -11,7 +11,10 @@ de nova senha, de confirmação ou de convite leva para onde a tela pediu; se a 
 larga demais, aceita o endereço de outra pessoa, e o link que a vítima clica entrega a sessão dela lá. **O
 link gravado:** a tela manda a URL da foto ou do site para gravar; quem explora grava `javascript:...` ou
 um endereço dele, e a tela de outra pessoa exibe ou abre. **A busca no servidor (SSRF):** o servidor busca
-a URL recebida (gerar miniatura, testar webhook), e quem explora aponta para dentro da rede do servidor.
+a URL recebida (gerar miniatura, testar webhook, gerar PDF de uma página), e quem explora aponta para dentro
+da rede do servidor: o endereço de metadados da nuvem (`169.254.169.254`, que entrega as credenciais da
+máquina), o banco ou o painel interno (`localhost`, `10.x`, `192.168.x`), ou um endereço de fora que
+redireciona para dentro. O HTML do usuário dentro do PDF faz o mesmo ([xss-armazenado](xss-armazenado.md)).
 
 ### A regra de negócio que ela costuma quebrar
 
@@ -99,6 +102,11 @@ if (destino.protocol !== 'https:' || !PERMITIDOS.has(destino.hostname)) {
 const resposta = await fetch(destino, { redirect: 'manual' });  // não segue redirecionamento para dentro
 ```
 
+A lista do que é permitido é o que fecha. Quando não dá para ter lista (o cliente cadastra o próprio webhook),
+resolva o nome antes de buscar e recuse todo endereço interno (privado, `localhost`, `169.254.0.0/16`, `::1`,
+`fc00::/7`), conecte no IP já conferido (para o nome não mudar entre a conferência e a busca) e não siga
+redirecionamento, ou confira cada salto pela mesma regra.
+
 No Firebase, os domínios autorizados ficam só os do app. Numa API própria, o `next` do redirecionamento só
 aceita caminho relativo (começa com `/` e não com `//`), e a busca usa a mesma lista.
 
@@ -112,6 +120,7 @@ aceita caminho relativo (começa com `/` e não com `//`), e a busca usa a mesma
 ## Como provar que fechou
 
 - **A tentativa recusada:** o mesmo pedido de nova senha com o retorno de fora gera um link que manda para o
-  endereço padrão do app, não para fora; a gravação com `javascript:` responde 400 e a linha fica igual.
+  endereço padrão do app, não para fora; a gravação com `javascript:` responde 400 e a linha fica igual; a
+  busca de `http://169.254.169.254/` ou `http://localhost/` responde 400 sem buscar.
 - **O controle ainda passa:** o mesmo par com o retorno legítimo manda para o app; a troca de foto pela
   tela grava e exibe; e a função continua buscando o endereço permitido.

@@ -8,6 +8,7 @@ import { addFinding, loadFindingStates, registrarCorrecao } from '../src/achados
 import { gravarInspecao, registrarOlhadas } from '../src/cobertura.ts';
 import { runPartes } from '../src/comandos/mapa.ts';
 import { runProducao } from '../src/comandos/producao.ts';
+import { runSituacao } from '../src/comandos/situacao.ts';
 import { lerSituacao } from '../src/painel/dados.ts';
 import { paginaDaSituacao } from '../src/painel/pagina.ts';
 import {
@@ -345,6 +346,9 @@ test('o painel: "aguardando publicação" até o conserto ir ao ar; depois, sai 
   let s = lerSituacao(p);
   assert.deepEqual(s.numeros, { vulnerabilidades: 0, suspeitas: 0, aguardandoPublicacao: 1, porGravidade: { critico: 0, alto: 0, medio: 0, baixo: 0 }, semGravidade: 0 });
   assert.match(paginaDaSituacao(s), /corrigida no código, aguardando publicação/);
+  const resumo: string[] = [];
+  runSituacao(trabalho, {}, (linha) => resumo.push(linha));
+  assert.match(resumo[0] ?? '', /^Nenhuma vulnerabilidade comprovada aberta, 0 suspeitas\. 1 correção ainda não está no ar\. \d+% do sistema conferido\.$/);
   publicar(outra, 'supabase/migrations/20260501000000_corrige.sql', 'drop policy contas_dona on public.contas;\n');
   prepararCodigo(p, { fetch: 'sempre' });
   s = lerSituacao(p);

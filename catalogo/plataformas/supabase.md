@@ -549,6 +549,54 @@ select e.extname, n.nspname from pg_extension e join pg_namespace n on n.oid = e
  where n.nspname = 'public';
 ```
 
+### SQL dinâmico numa função, ou o filtro do PostgREST montado com texto no servidor
+
+**Classe:** [injecao](../injecao.md); se a função é `SECURITY DEFINER`, soma com [definer-sem-guarda](../definer-sem-guarda.md).
+
+O `execute` de uma função em plpgsql roda o texto que ela montou: o parâmetro colado com `||`, ou passado ao
+`format` com `%s` em vez de `%L` (valor) e `%I` (nome), vira comando, e o nome de coluna da ordenação é o
+mais esquecido. Na Edge Function com a chave de serviço, o `.or()` e o `.filter()` montados com o texto do
+usuário recebem condições novas pela vírgula e pelo parêntese; no navegador, com o RLS valendo, o mesmo filtro
+não é achado.
+
+```sql
+-- funções que montam SQL em texto: leia o corpo de cada uma
+select p.proname, p.prosecdef as definer
+  from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+ where n.nspname = 'public' and p.prosrc ~* 'execute\s' and p.prosrc ~* '\|\||format\('
+ order by 2 desc, 1;
+```
+
+```sh
+grep -rnE "\.(or|filter)\(\s*\`" supabase/functions --include=*.ts
+```
+
+### Arquivo enviado aberto direto do Storage
+
+**Classe:** [xss-armazenado](../xss-armazenado.md).
+
+O bucket sem `allowed_mime_types` aceita SVG e HTML, e o endereço público (ou assinado) do arquivo abre no
+navegador de quem clica. O Storage responde de outro domínio (o do projeto), o que diminui o alcance, mas o
+domínio próprio ou o proxy que serve os arquivos pelo domínio do app o devolve inteiro.
+
+```sql
+select id, public, allowed_mime_types from storage.buckets order by 1;
+```
+
+### Sessão em cookie com o `@supabase/ssr`
+
+**Classe:** [csrf-cors-com-cookie](../csrf-cors-com-cookie.md).
+
+O `supabase-js` no navegador manda o token no `Authorization`, e não cai na classe. Com o `@supabase/ssr`, a
+sessão também vai em cookie (`sb-<ref>-auth-token`, `SameSite=Lax` por padrão), e o route handler, o middleware
+ou a Edge Function que lê o cliente desse cookie e muda algo precisa conferir a origem. O `GET` que muda algo
+passa pelo `Lax`.
+
+```sh
+grep -rnE "createServerClient|@supabase/ssr" --include=*.ts --include=*.tsx . 2>/dev/null | grep -v node_modules
+grep -rnE "Access-Control-Allow-(Origin|Credentials)" supabase/functions --include=*.ts
+```
+
 ## Os avisos do próprio Supabase
 
 O Supabase tem um conjunto de verificações de segurança, o Security Advisor, que aparece no Studio

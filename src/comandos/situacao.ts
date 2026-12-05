@@ -2,7 +2,7 @@
 // painel ao vivo (src/painel/servidor.ts).
 import { writeFileAtomic } from '../lock.ts';
 import { lerSituacao, type Situacao } from '../painel/dados.ts';
-import { paginaDaSituacao } from '../painel/pagina.ts';
+import { fraseDasCorrecoes, paginaDaSituacao } from '../painel/pagina.ts';
 import { plural, projetoDe, type Projeto, type Saida } from './comum.ts';
 
 export interface OpcoesDaSituacao {
@@ -25,7 +25,7 @@ export function runSituacao(pasta: string | undefined, o: OpcoesDaSituacao, out:
   const s = gravarPainel(p, o);
   const n = s.numeros;
   out(
-    `${n.vulnerabilidades ? plural(n.vulnerabilidades, 'vulnerabilidade comprovada', 'vulnerabilidades comprovadas') : 'Nenhuma vulnerabilidade comprovada aberta'}, ${plural(n.suspeitas, 'suspeita', 'suspeitas')}, ${plural(n.aguardandoPublicacao, 'corrigida aguardando', 'corrigidas aguardando')} publicação. ${s.conferido.pct}% do sistema conferido.`,
+    `${n.vulnerabilidades ? plural(n.vulnerabilidades, 'vulnerabilidade comprovada', 'vulnerabilidades comprovadas') : 'Nenhuma vulnerabilidade comprovada aberta'}, ${plural(n.suspeitas, 'suspeita', 'suspeitas')}.${n.aguardandoPublicacao ? ` ${fraseDasCorrecoes(n.aguardandoPublicacao)}.` : ''} ${s.conferido.pct}% do sistema conferido.`,
   );
   for (const a of s.avisos) out(`Aviso: ${a}`);
   out(`Foto do painel: ${p.arquivos.situacao}${o.abrir ? '' : ' (ao vivo: painel)'}`);

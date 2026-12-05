@@ -282,7 +282,7 @@ test('uma rodada inteira no exemplo-api, só pela linha de comando', async () =>
   // 8. O painel.
   r = ronda(proj, 'situacao');
   assert.equal(r.codigo, 0, r.saida);
-  assert.match(r.saida, /1 vulnerabilidade comprovada, 1 suspeita, 0 corrigidas aguardando publicação\. 100% do sistema conferido\./);
+  assert.match(r.saida, /1 vulnerabilidade comprovada, 1 suspeita\. 100% do sistema conferido\./);
   const html = readFileSync(join(ronda_, 'dados', 'situacao.html'), 'utf8');
   assert.match(html, /Ingressos/);
   assert.match(html, /Um cliente vê o pedido de outro cliente/);
