@@ -343,12 +343,12 @@ test('o painel: "aguardando publicação" até o conserto ir ao ar; depois, sai 
   assert.equal(loadFindingStates(files.findings)[0]!.status, 'corrigido');
   prepararCodigo(p, { fetch: 'sempre' });
   let s = lerSituacao(p);
-  assert.deepEqual(s.numeros, { vulnerabilidades: 0, suspeitas: 0, aguardandoPublicacao: 1 });
+  assert.deepEqual(s.numeros, { vulnerabilidades: 0, suspeitas: 0, aguardandoPublicacao: 1, porGravidade: { critico: 0, alto: 0, medio: 0, baixo: 0 }, semGravidade: 0 });
   assert.match(paginaDaSituacao(s), /corrigida no código, aguardando publicação/);
   publicar(outra, 'supabase/migrations/20260501000000_corrige.sql', 'drop policy contas_dona on public.contas;\n');
   prepararCodigo(p, { fetch: 'sempre' });
   s = lerSituacao(p);
-  assert.deepEqual(s.numeros, { vulnerabilidades: 0, suspeitas: 0, aguardandoPublicacao: 0 });
+  assert.deepEqual(s.numeros, { vulnerabilidades: 0, suspeitas: 0, aguardandoPublicacao: 0, porGravidade: { critico: 0, alto: 0, medio: 0, baixo: 0 }, semGravidade: 0 });
   assert.match(paginaDaSituacao(s), /corrigida no ar, falta refazer a comprovação/);
 });
 

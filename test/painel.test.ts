@@ -1,11 +1,11 @@
-// O painel: os três cartões, o aviso das correções fora do ar, o status de cada área, as regras dela e o .ronda/ da
+// O painel: os três cartões, o placar por gravidade, o aviso das correções fora do ar, o status de cada área, as regras dela e o .ronda/ da
 // 0.x, sem JavaScript.
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { addFinding, registrarCorrecao } from '../src/achados.ts';
+import { addFinding, DANGERS, O_QUE_DEFINE_A_GRAVIDADE, registrarCorrecao } from '../src/achados.ts';
 import { registrarOlhadas } from '../src/cobertura.ts';
 import { runSituacao } from '../src/comandos/situacao.ts';
 import { lerSituacao } from '../src/painel/dados.ts';
@@ -79,7 +79,7 @@ test('os três cartões, o aviso das correções fora do ar, o status de cada á
 
   const s = lerSituacao(abrirPasta(p.raiz), { agora, semGit: true });
   assert.equal(s.projeto, 'Escola On-line');
-  assert.deepEqual(s.numeros, { vulnerabilidades: 1, suspeitas: 1, aguardandoPublicacao: 1 });
+  assert.deepEqual(s.numeros, { vulnerabilidades: 1, suspeitas: 1, aguardandoPublicacao: 1, porGravidade: { critico: 0, alto: 1, medio: 0, baixo: 0 }, semGravidade: 0 });
   assert.deepEqual(Object.fromEntries(s.areas.map((a) => [a.nome, a.status])), { notas: 'vulneravel', turmas: 'suspeitas', pagamentos: 'vulneravel', mural: 'limpa' });
   assert.deepEqual(s.conferido, { total: 4, conferidas: 2, puladas: 0, mudaram: 0, pct: 50 });
   // R-1 estava de pé no mapa, mas o achado aberto e comprovado diz que quebrou.
@@ -303,4 +303,61 @@ test('o HTML escapa o que vem dos dados e não leva token nem corpo de resposta'
   assert.doesNotMatch(html, new RegExp(token));
   assert.doesNotMatch(html, /CORPO-DA-RESPOSTA/);
   assert.doesNotMatch(html, /<script/i);
+});
+
+test('o placar por gravidade: as comprovadas em aberto, a soma igual ao cartão, a suspeita fora e o balão de cada gravidade', () => {
+  const p = projeto();
+  writeFileSync(
+    join(p.ronda, 'partes.json'),
+    JSON.stringify({ versao: 1, areas: [{ nome: 'notas', titulo: 'Notas' }, { nome: 'pagamentos', titulo: 'Pagamentos' }], partes: [{ id: 'rota notas', tipo: 'rota', nome: 'GET /notas/:id', area: 'notas' }, { id: 'rota pagamento', tipo: 'rota', nome: 'POST /pagamentos', area: 'pagamentos' }] }),
+  );
+  const comprovada = (danger: string, titulo: string, parte: string, area = 'notas') =>
+    addFinding({ target: parte, area, attacker: 'aluno', danger, nivel: 'comprovada', evidencias: [evidenciaDeTeste(p.files, { parte })], texto: { titulo } }, p.files);
+  comprovada('critico', 'Qualquer pessoa baixa a mensalidade sem pagar', 'rota pagamento', 'pagamentos');
+  comprovada('critico', 'Qualquer pessoa vê o cadastro de todos os alunos', 'rota cadastro');
+  comprovada('alto', 'Um aluno vê a nota de outro aluno', 'rota notas');
+  comprovada('baixo', 'A tela de erro mostra o caminho interno', 'tela de erro');
+  // A confirmada pela leitura do código entra; a suspeita e a corrigida, não.
+  addFinding({ target: 'codigo do navegador', area: 'notas', attacker: 'sem-login', danger: 'alto', nivel: 'confirmada pelo código', prova: 'a chave secreta no código do navegador', texto: { titulo: 'A chave secreta vai ao navegador' } }, p.files);
+  addFinding({ target: 'rota nota propria', area: 'notas', attacker: 'aluno', danger: 'medio', nivel: 'suspeita forte', motivo: 'falta o sim para comprovar', texto: { titulo: 'Um aluno pode mudar a própria nota' } }, p.files);
+  addFinding({ target: 'rota apagar notas', area: 'notas', attacker: 'sem-login', danger: 'critico', nivel: 'suspeita forte', motivo: 'falta o sim para comprovar', texto: { titulo: 'Qualquer pessoa pode apagar notas' } }, p.files);
+  const corrigida = comprovada('medio', 'Um aluno repete a prova sem limite', 'rota prova');
+  registrarCorrecao(corrigida.id, 'abc1234', p.files, '2026-12-04');
+
+  const s = lerSituacao(abrirPasta(p.raiz), { agora, semGit: true });
+  assert.deepEqual(s.numeros.porGravidade, { critico: 2, alto: 2, medio: 0, baixo: 1 });
+  assert.equal(s.numeros.semGravidade, 0);
+  assert.equal(s.numeros.suspeitas, 2);
+  const soma = Object.values(s.numeros.porGravidade).reduce((a, b) => a + b, 0);
+  assert.equal(soma, s.numeros.vulnerabilidades);
+
+  const html = paginaDaSituacao(s);
+  assert.match(html, /<b>5<\/b><span>vulnerabilidades comprovadas<\/span>/);
+  // Os quatro cartões, na ordem, com a contagem; o zero aparece, discreto; o 1 no singular.
+  const cartoes = [...html.matchAll(/<div class="grav g-(\w+)( zero)?"><b>(\d+)<\/b><span class="grav-nome">([^<]+)<\/span>/g)].map((m) => [m[1], m[3], m[4], Boolean(m[2])]);
+  assert.deepEqual(cartoes, [
+    ['critico', '2', 'Críticas', false],
+    ['alto', '2', 'Altas', false],
+    ['medio', '0', 'Médias', true],
+    ['baixo', '1', 'Baixa', false],
+  ]);
+  // Cada cartão tem o ⓘ focável, com o mesmo texto no aria-label e no balão, e nenhum texto explicativo fora dele.
+  for (const g of DANGERS) {
+    const frase = texto(O_QUE_DEFINE_A_GRAVIDADE[g]);
+    assert.ok(html.includes(`<span class="info" tabindex="0" role="img" aria-label="${frase}">ⓘ</span><span class="balao" aria-hidden="true">${frase}</span>`), g);
+  }
+  assert.match(html, /\.dica:hover \.balao, \.dica:focus-within \.balao \{ display:block; \}/);
+  assert.match(html, /@media \(max-width:560px\) \{ \.gravidades \{ grid-template-columns:repeat\(2,minmax\(0,1fr\)\); \} \}/);
+  assert.doesNotMatch(html, /<script|onmouseover|onfocus/i);
+  assert.doesNotMatch(html, /\bfuros?\b/i);
+
+  // Achado antigo sem gravidade: fica fora dos quatro, mas a página diz, e a soma ainda bate.
+  const antigo = lerSituacao(abrirPasta(p.raiz), { agora, semGit: true });
+  antigo.numeros.semGravidade = 1;
+  assert.match(paginaDaSituacao(antigo), /1 vulnerabilidade comprovada está sem gravidade anotada\./);
+});
+
+test('a frase de cada gravidade é a mesma na skill e no painel', () => {
+  const skill = readFileSync(join(import.meta.dirname, '..', 'skills', 'ronda', 'SKILL.md'), 'utf8');
+  for (const g of DANGERS) assert.ok(skill.includes(`\`${g}\`: ${O_QUE_DEFINE_A_GRAVIDADE[g]}`), g);
 });

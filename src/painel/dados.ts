@@ -91,8 +91,12 @@ export interface Situacao {
   ultimaInspecao?: string;
   ar: { frase: string; codigo?: CodigoLido; publicadoEm?: string };
   autorizacao?: { data: string; por: string };
-  /** aguardandoPublicacao: as vulnerabilidades corrigidas no código que ainda não estão no ar (o aviso do topo). */
-  numeros: { vulnerabilidades: number; suspeitas: number; aguardandoPublicacao: number };
+  /**
+   * aguardandoPublicacao: as vulnerabilidades corrigidas no código que ainda não estão no ar (o aviso do topo).
+   * porGravidade: as mesmas vulnerabilidades comprovadas em aberto do primeiro cartão, por gravidade (o placar);
+   * semGravidade: as que não têm gravidade anotada (achado antigo), para a soma bater com o cartão.
+   */
+  numeros: { vulnerabilidades: number; suspeitas: number; aguardandoPublicacao: number; porGravidade: Record<Danger, number>; semGravidade: number };
   /** O sistema conferido na versão do ar: `mudaram` são as partes olhadas cujo código mudou no ar depois da olhada. */
   conferido: { pct: number; conferidas: number; total: number; puladas: number; mudaram: number };
   areas: AreaNoPainel[];
@@ -240,6 +244,8 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
   areas.sort((x, y) => peso(x) - peso(y));
 
   const vulns = abertos.filter((f) => f.nivel !== 'suspeita forte');
+  // Vulnerabilidade aberta: provada e sem conserto. A corrigida que espera a publicação tem o número dela.
+  const emAberto = vulns.filter((f) => f.status === 'aberto');
   const datas = [...inspecoes.map((i) => i.date), ...[...antigas.values()].map((x) => x.fim)].sort();
 
   return {
@@ -249,10 +255,11 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
     ar: { frase: fraseDoAr(codigo), ...(codigo ? { codigo } : {}), ...(codigo?.data ? { publicadoEm: codigo.data } : {}) },
     ...(autorizacao ? { autorizacao: { data: autorizacao.data, por: autorizacao.por } } : {}),
     numeros: {
-      // Vulnerabilidade aberta: provada e sem conserto. A corrigida que espera a publicação tem o número dela.
-      vulnerabilidades: vulns.filter((f) => f.status === 'aberto').length,
+      vulnerabilidades: emAberto.length,
       suspeitas: abertos.filter((f) => f.nivel === 'suspeita forte').length,
       aguardandoPublicacao: vulns.filter((f) => f.publicacao === 'aguardando').length,
+      porGravidade: Object.fromEntries(DANGERS.map((g) => [g, emAberto.filter((f) => f.perigo === g).length])) as Record<Danger, number>,
+      semGravidade: emAberto.filter((f) => !f.perigo).length,
     },
     conferido: percentualConferido(partes, cob, partesVelhas),
     areas,
