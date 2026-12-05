@@ -128,9 +128,9 @@ export function problemasDaPagina(texto: string): string[] {
     out.push(`"Como provar" precisa da linha "- **Prova:**" com uma de: ${PROVAS_DA_PAGINA.map((x) => `\`${x}\``).join(', ')}.`);
   }
   if (!/^- \*\*Vazou quando:\*\*/m.test(provar)) out.push('"Como provar" precisa da linha "- **Vazou quando:**".');
-  if (!/\breq --area /.test(provar)) out.push('"Como provar" precisa da sequência de `req --area ...` (o controle e o ataque).');
+  if (!/\breq --area /.test(provar)) out.push('"Como provar" precisa da sequência de `req --area ...` (o controle e a tentativa, na notação dos exemplos).');
   const fechou = p.secoes.get('Como provar que fechou') ?? '';
-  if (!/^- \*\*O ataque recusado:\*\*/m.test(fechou)) out.push('"Como provar que fechou" precisa da linha "- **O ataque recusado:**".');
+  if (!/^- \*\*A tentativa recusada:\*\*/m.test(fechou)) out.push('"Como provar que fechou" precisa da linha "- **A tentativa recusada:**".');
   if (!/^- \*\*O controle ainda passa:\*\*/m.test(fechou)) out.push('"Como provar que fechou" precisa da linha "- **O controle ainda passa:**".');
   return out;
 }

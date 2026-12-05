@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { conferirNegocio, estadoDaRegra, type Regra } from '../src/negocio.ts';
-import { candidatosDoArquivo, candidatosSemParte, conferirPartes } from '../src/partes.ts';
+import { partesDoEscopo, percentualConferido } from '../src/cobertura.ts';
+import { candidatosDoArquivo, candidatosSemParte, conferirPartes, partesAtivas, telasQueSumiram } from '../src/partes.ts';
 
 const negocio = (regras: unknown[], extra: Record<string, unknown> = {}) => ({
   versao: 1,
@@ -89,4 +90,80 @@ test('o candidato que nenhuma parte cita é cobrado; o que está em "fora" ou nu
     fora: [{ nome: 'tabela_de_teste', motivo: 'só nos testes' }],
   });
   assert.deepEqual(sem.map((c) => c.nome), ['clientes']);
+});
+
+test('as telas do inventário: rotas de arquivo e tabelas de rotas do front, nunca a API', () => {
+  const telas = (arquivo: string, t = '') => candidatosDoArquivo(arquivo, t).filter((c) => c.tipo === 'tela').map((c) => c.nome);
+  assert.deepEqual(telas('web/app/(loja)/pedidos/[id]/page.tsx'), ['/pedidos/:id']);
+  assert.deepEqual(telas('web/app/docs/[[...slug]]/page.tsx'), ['/docs/:slug']);
+  assert.deepEqual(telas('web/app/page.tsx'), ['/']);
+  assert.deepEqual(telas('site/pages/boletim/index.vue'), ['/boletim']);
+  assert.deepEqual(telas('site/pages/api/notas.ts', 'export default function h() {}'), []);
+  assert.deepEqual(telas('site/pages/_app.tsx'), []);
+  assert.deepEqual(telas('src/routes/cursos/+page.svelte'), ['/cursos']);
+  assert.deepEqual(telas('src/App.tsx', '<Route path="/relatorio" element={<Relatorio />} /><Route path="*" element={<NaoAchei />} />'), ['/relatorio']);
+  assert.deepEqual(telas('src/router.ts', "const rotas = [{ path: '/cursos', component: Cursos }, { path: '/api', name: 'x' }]"), ['/cursos']);
+});
+
+const areasVivas = (extra: Record<string, unknown> = {}) => ({
+  versao: 1,
+  areas: [
+    { nome: 'pedidos', titulo: 'Pedidos', telas: ['/pedidos', '/pedidos/[id]'], atores: ['cliente'] },
+    { nome: 'mural', titulo: 'App da escola › Mural', app: 'App da escola', telas: ['/mural'], atores: ['sem-login'] },
+    { nome: 'forum', titulo: 'Fórum', telas: ['/forum'], atores: ['cliente'], arquivada: { em: '2026-12-01', motivo: 'a tela saiu do sistema' } },
+    { nome: 'projeto-inteiro', titulo: 'Projeto inteiro', atores: ['sem-login', 'cliente'] },
+  ],
+  partes: [
+    { id: 'tabela pedidos', tipo: 'tabela', nome: 'pedidos', area: 'pedidos' },
+    { id: 'tabela avisos', tipo: 'tabela', nome: 'avisos', area: 'mural' },
+    { id: 'tabela topicos', tipo: 'tabela', nome: 'topicos', area: 'forum' },
+    { id: 'cadastro', tipo: 'rota', nome: 'POST /api/cadastro', area: 'projeto-inteiro' },
+  ],
+  ...extra,
+});
+
+test('as áreas: os atores do mapa do negócio, a área arquivada sem parte, e o mapa da 0.x continua legível', () => {
+  assert.deepEqual(conferirPartes(areasVivas(), { atores: ['cliente'] }).problemas, []);
+  const semAtor = areasVivas();
+  (semAtor.areas[0] as Record<string, unknown>).atores = [];
+  (semAtor.areas[1] as Record<string, unknown>).atores = ['diretor'];
+  const p = conferirPartes(semAtor, { atores: ['cliente'] }).problemas.join('\n');
+  assert.match(p, /a área "pedidos" não diz quais atores a usam/);
+  assert.match(p, /cita o ator "diretor", que não está no mapa do negócio/);
+  // Sem o mapa do negócio (a 0.x, ou antes de montá-lo), a área sem ator ainda é legível.
+  assert.deepEqual(conferirPartes({ versao: 1, areas: [{ nome: 'pedidos', titulo: 'Pedidos' }], partes: [{ id: 'p', tipo: 'tabela', nome: 'pedidos', area: 'pedidos' }] }).problemas, []);
+  // A área arquivada pode ficar sem parte; a que vale, não.
+  const arquivada = areasVivas({ partes: areasVivas().partes.filter((x) => x.area !== 'forum') });
+  assert.deepEqual(conferirPartes(arquivada, { atores: ['cliente'] }).problemas, []);
+  assert.match(conferirPartes({ ...arquivada, areas: [...arquivada.areas, { nome: 'vazia', titulo: 'Vazia', atores: ['cliente'] }] }).problemas.join('\n'), /a área "vazia" não tem nenhuma parte/);
+  assert.match(conferirPartes(areasVivas({ areas: [{ nome: 'x', titulo: 'X', arquivada: { em: '2026-12-01' } }] })).problemas.join('\n'), /"arquivada" é \{ em, motivo \}/);
+});
+
+test('o mapa vivo: a tela nova é cobrada, a que sumiu arquiva a área, e a parte de área arquivada volta a ser cobrada', () => {
+  const { partes } = conferirPartes(areasVivas());
+  assert.ok(partes);
+  const cands = [
+    { tipo: 'tela', nome: '/pedidos', arquivo: 'web/app/pedidos/page.tsx' },
+    { tipo: 'tela', nome: '/pedidos/[id]', arquivo: 'web/app/pedidos/[id]/page.tsx' },
+    { tipo: 'tela', nome: '/cupons', arquivo: 'web/app/cupons/page.tsx' },
+    { tipo: 'tabela', nome: 'pedidos', arquivo: 'db.sql' },
+    { tipo: 'tabela', nome: 'topicos', arquivo: 'db.sql' },
+  ];
+  // A tela nova (/cupons) e a tabela que só a área arquivada citava (topicos) são cobradas. A rota do servidor com o
+  // mesmo caminho de uma tela não cobre a tela.
+  assert.deepEqual(candidatosSemParte(cands, partes).map((c) => c.nome), ['/cupons', 'topicos']);
+  assert.deepEqual(candidatosSemParte(cands, { ...partes, partes: [...partes.partes, { id: 'rota cupons', tipo: 'rota', nome: '/cupons', area: 'pedidos' }] }).map((c) => c.nome), ['/cupons', 'topicos']);
+  // O mural perdeu a única tela: é para arquivar. Pedidos perdeu uma das duas: é para tirar da lista.
+  const sumiram = telasQueSumiram(partes, cands.filter((c) => c.nome !== '/pedidos/[id]'), () => false);
+  assert.deepEqual(sumiram, [
+    { area: 'pedidos', titulo: 'Pedidos', sumiram: ['/pedidos/[id]'], todas: false },
+    { area: 'mural', titulo: 'App da escola › Mural', sumiram: ['/mural'], todas: true },
+  ]);
+  // A tela citada pelo arquivo que ainda existe não sumiu.
+  const porArquivo = { areas: [{ nome: 'mural', titulo: 'Mural', telas: ['web/telas/mural.html'] }] };
+  assert.deepEqual(telasQueSumiram(porArquivo, [], (rel) => rel === 'web/telas/mural.html'), []);
+  // A cobertura e o escopo deixam a área arquivada de fora.
+  assert.deepEqual(partesAtivas(partes).map((x) => x.id), ['tabela pedidos', 'tabela avisos', 'cadastro']);
+  assert.equal(percentualConferido(partes, { versao: 1, olhadas: { 'tabela topicos': { data: '2026-12-01', resultado: 'sem-vulnerabilidade' } } }).total, 3);
+  assert.deepEqual(partesDoEscopo(partes, ['pedidos', 'forum']).map((x) => x.id), ['tabela pedidos']);
 });

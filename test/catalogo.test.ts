@@ -97,9 +97,9 @@ for (const arquivo of classes) {
     assert.match(corpo, /\*\*Sem quebrar quem está no ar\.\*\*/, 'falta o "**Sem quebrar quem está no ar.**"');
   });
 
-  test(`${arquivo}: como provar que fechou tem o ataque e o controle`, () => {
+  test(`${arquivo}: como provar que fechou tem a tentativa e o controle`, () => {
     const corpo = ler(arquivo).secoes.get('Como provar que fechou') ?? '';
-    assert.match(corpo, /^- \*\*O ataque recusado:\*\*/m);
+    assert.match(corpo, /^- \*\*A tentativa recusada:\*\*/m);
     assert.match(corpo, /^- \*\*O controle ainda passa:\*\*/m);
   });
 }

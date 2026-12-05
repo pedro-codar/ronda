@@ -1,7 +1,8 @@
 // De ponta a ponta, pela linha de comando, num sistema que não é Supabase: o exemplo-api ("Ingressos", Node puro,
 // sem banco de verdade). O teste faz o que o Claude da pessoa faz numa rodada: lê o que está no ar, monta o mapa do
-// negócio e a lista das partes, abre a rodada, comprova uma vulnerabilidade com duas contas que ele mesmo criou,
-// registra, fecha a rodada, aprende, propõe uma melhoria anônima e gera o painel.
+// negócio e a lista das partes (as áreas com os atores que as usam), abre a rodada, comprova uma vulnerabilidade com
+// duas contas que ele mesmo criou, grava a evidência (o controle e a tentativa), registra, escreve o brief do
+// conserto, fecha a rodada, aprende, propõe uma melhoria anônima e gera o painel.
 //
 // Ele não lê o gabarito (test/gabarito/): a vulnerabilidade comprovada aqui é a que qualquer leitura do código acha,
 // e o teste prova o caminho do Ronda, não a inspeção.
@@ -101,11 +102,11 @@ test('uma rodada inteira no exemplo-api, só pela linha de comando', async () =>
   const partes = (rotas: string[]) => ({
     versao: 1,
     areas: [
-      { nome: 'contas', titulo: 'Contas e login' },
-      { nome: 'eventos', titulo: 'Eventos' },
-      { nome: 'pedidos', titulo: 'Pedidos e ingressos' },
-      { nome: 'relatorio', titulo: 'Relatório de vendas' },
-      { nome: 'projeto-inteiro', titulo: 'Projeto inteiro' },
+      { nome: 'pedidos', titulo: 'Pedidos e ingressos', atores: ['cliente'] },
+      { nome: 'relatorio', titulo: 'Relatório de vendas', atores: ['equipe'] },
+      { nome: 'eventos', titulo: 'Eventos', atores: ['sem-login', 'organizador'] },
+      { nome: 'contas', titulo: 'Contas e login', atores: ['sem-login', 'cliente'] },
+      { nome: 'projeto-inteiro', titulo: 'Projeto inteiro', atores: ['sem-login', 'cliente', 'organizador', 'equipe'] },
     ],
     partes: [
       { id: 'tabela usuarios', tipo: 'tabela', nome: 'usuarios', area: 'contas' },
@@ -144,6 +145,15 @@ test('uma rodada inteira no exemplo-api, só pela linha de comando', async () =>
   );
   r = ronda(proj, 'negocio', 'conferir');
   assert.equal(r.codigo, 0, r.saida);
+  // Com o mapa do negócio, cada área diz quais atores a usam, e só atores do mapa.
+  const semAtor = partes(ROTAS);
+  semAtor.areas[1] = { nome: 'relatorio', titulo: 'Relatório de vendas', atores: ['gerente'] };
+  writeFileSync(join(ronda_, 'partes.json'), JSON.stringify(semAtor));
+  r = ronda(proj, 'partes', 'conferir');
+  assert.equal(r.codigo, 6, r.saida);
+  assert.match(r.saida, /cita o ator "gerente", que não está no mapa do negócio/);
+  writeFileSync(join(ronda_, 'partes.json'), JSON.stringify(partes(ROTAS)));
+  assert.equal(ronda(proj, 'partes', 'conferir').codigo, 0);
 
   // 4. A rodada abre no projeto inteiro.
   r = ronda(proj, 'rodada', 'abrir');
@@ -162,6 +172,46 @@ test('uma rodada inteira no exemplo-api, só pela linha de comando', async () =>
   assert.equal(leitura.status, 200, 'a conta B leu o pedido da conta A');
   assert.equal(leitura.json.cliente, a.json.usuario.id);
 
+  const controle = await pedir(url, 'GET', `/api/pedidos/${compra.json.id}`, undefined, a.json.token);
+  assert.equal(controle.status, 200, 'a conta A lê o próprio pedido');
+
+  // A evidência: o controle e a tentativa, pela mesma via. O token vai junto, e o Ronda não o grava.
+  const passo = (conta: string, token: string, resp: { status: number; json: unknown }, observado: string) => ({
+    ator: 'cliente',
+    conta,
+    pedido: { via: 'http', metodo: 'GET', endereco: `/api/pedidos/${compra.json.id}`, corpo: { token } },
+    resposta: { status: resp.status, cabecalhos: { 'content-type': 'application/json', 'set-cookie': `sessao=${token}` }, corpo: resp.json },
+    observado,
+  });
+  const arqEvidencia = join(base, 'evidencia.json');
+  writeFileSync(
+    arqEvidencia,
+    JSON.stringify({
+      parte: 'rota GET /api/pedidos/:id',
+      area: 'pedidos',
+      prova: 'leitura',
+      veredito: 'vazou',
+      controle: passo('ronda-a@exemplo.test', a.json.token, controle, 'A conta A vê o próprio pedido.'),
+      tentativa: passo('ronda-b@exemplo.test', b.json.token, leitura, `A conta B, com o token ${b.json.token}, recebeu o pedido inteiro da conta A.`),
+      conclusao: 'Um cliente lê o pedido de outro cliente pelo número.',
+    }),
+  );
+  r = ronda(proj, 'evidencia', 'grava', '--arquivo', arqEvidencia);
+  assert.equal(r.codigo, 0, r.saida);
+  assert.match(r.saida, /Gravada: E-001 \(leitura, vazou\)/);
+  const gravada = readFileSync(join(ronda_, 'dados', 'evidencias', 'E-001.json'), 'utf8');
+  assert.doesNotMatch(gravada, new RegExp(`${a.json.token}|${b.json.token}`));
+  assert.doesNotMatch(gravada, /set-cookie/);
+  assert.match(gravada, /ronda-b@exemplo\.test/);
+  // A evidência sem o controle não entra.
+  writeFileSync(arqEvidencia, JSON.stringify({ parte: 'rota GET /api/pedidos/:id', prova: 'leitura', veredito: 'vazou', tentativa: passo('ronda-b@exemplo.test', b.json.token, leitura, 'x'), conclusao: 'x' }));
+  r = ronda(proj, 'evidencia', 'grava', '--arquivo', arqEvidencia);
+  assert.equal(r.codigo, 3, r.saida);
+  assert.match(r.saida, /falta "controle"/);
+
+  // Sem a evidência, uma vulnerabilidade não entra como comprovada.
+  r = ronda(proj, 'achado', 'novo', '--parte', 'rota GET /api/pedidos/:id', '--ator', 'cliente', '--perigo', 'alto', '--nivel', 'comprovada', '--titulo', 'Um cliente vê o pedido de outro cliente', '--prova', 'a conta B leu');
+  assert.equal(r.codigo, 3, r.saida);
   r = ronda(
     proj,
     'achado', 'novo',
@@ -169,17 +219,29 @@ test('uma rodada inteira no exemplo-api, só pela linha de comando', async () =>
     '--ator', 'cliente',
     '--perigo', 'alto',
     '--nivel', 'comprovada',
+    '--evidencia', 'E-001',
     '--regra', 'R-1',
+    '--classe', 'rls-ausente-ou-frouxo',
     '--titulo', 'Um cliente vê o pedido de outro cliente',
     '--risco', 'Qualquer cliente lê nome no ingresso, documento e valor de qualquer compra.',
-    '--prova', `Duas contas criadas pelo Ronda (ronda-a@exemplo.test e ronda-b@exemplo.test). A comprou; B pediu o pedido de A pelo número e recebeu ${leitura.status} com o pedido inteiro. Token da B: ${b.json.token}`,
+    '--corrigir', 'A rota do detalhe precisa conferir que o pedido é de quem pede, como a listagem já faz.',
   );
   assert.equal(r.codigo, 0, r.saida);
   assert.match(r.saida, /F-001/);
   // O token da conta de teste não fica no registro.
   assert.doesNotMatch(readFileSync(join(ronda_, 'dados', 'achados.json'), 'utf8'), new RegExp(b.json.token));
-  // Sem prova, uma vulnerabilidade não entra; sem motivo, uma suspeita também não.
-  assert.equal(ronda(proj, 'achado', 'novo', '--parte', 'rota GET /api/relatorio', '--ator', 'cliente', '--perigo', 'alto', '--nivel', 'comprovada', '--titulo', 'Um cliente vê as vendas').codigo, 3);
+
+  // O brief: o conserto numa sessão que não conhece o Ronda.
+  r = ronda(proj, 'achado', 'brief', 'F-001');
+  assert.equal(r.codigo, 0, r.saida);
+  const brief = readFileSync(join(ronda_, 'dados', 'briefs', 'F-001.md'), 'utf8');
+  assert.match(brief, /## A prova[\s\S]*E-001 \(leitura\)[\s\S]*- controle: [\s\S]*- tentativa: /);
+  assert.match(brief, /Cliente: comprar ingressos/);
+  assert.match(brief, /## Como provar que fechou/);
+  assert.doesNotMatch(brief, new RegExp(b.json.token));
+
+  // Sem motivo, uma suspeita também não entra.
+  assert.equal(ronda(proj, 'achado', 'novo', '--parte', 'rota GET /api/relatorio', '--ator', 'cliente', '--perigo', 'alto', '--nivel', 'suspeita', '--titulo', 'Um cliente vê as vendas').codigo, 3);
   r = ronda(proj, 'achado', 'novo', '--parte', 'rota GET /api/relatorio', '--ator', 'cliente', '--perigo', 'alto', '--nivel', 'suspeita', '--titulo', 'Um cliente vê o relatório de vendas', '--motivo', 'o código só confere o login; a comprovação fica para a próxima rodada');
   assert.equal(r.codigo, 0, r.saida);
 
@@ -225,6 +287,7 @@ test('uma rodada inteira no exemplo-api, só pela linha de comando', async () =>
   assert.match(html, /Ingressos/);
   assert.match(html, /Um cliente vê o pedido de outro cliente/);
   assert.match(html, /Ronda, corrija a vulnerabilidade F-001/);
+  assert.doesNotMatch(html, new RegExp(a.json.token));
   assert.match(html, /script-src 'none'/);
   assert.doesNotMatch(html, /<script/i);
   assert.doesNotMatch(html, new RegExp(b.json.token));

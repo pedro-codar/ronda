@@ -109,7 +109,7 @@ autor do corpo e grava `req.usuario.id`.
 
 ## Como provar que fechou
 
-- **O ataque recusado:** o mesmo `POST` da recepção com `"criado_por":"{{usuario_a}}"` grava o registro com
+- **A tentativa recusada:** o mesmo `POST` da recepção com `"criado_por":"{{usuario_a}}"` grava o registro com
   o id da própria recepção, lido pelo dono da empresa A; a função com o usuário de outra pessoa responde
   erro e nada é gravado.
 - **O controle ainda passa:** a recepção grava a anotação pela tela e o autor lido é ela; o dono lê as

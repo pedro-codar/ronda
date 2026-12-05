@@ -104,7 +104,7 @@ exigem papel de equipe e o app do cliente tem rotas próprias, filtradas pelo id
 
 ## Como provar que fechou
 
-- **O ataque recusado:** o `paciente-a`, pela mesma requisição, recebe 200 com `[]` (ou só a própria linha),
+- **A tentativa recusada:** o `paciente-a`, pela mesma requisição, recebe 200 com `[]` (ou só a própria linha),
   sem o canário de outro paciente; a lista da equipe volta vazia; a escrita não muda o que o dono lê.
 - **O controle ainda passa:** o dono da A, pela mesma requisição, recebe o canário; a `recepcao-a` também;
   e o `paciente-a` continua lendo a própria ficha, e cada tela do portal continua funcionando.

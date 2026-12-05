@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import type { Inspection } from './achados.ts';
 import { mascarar } from './guard.ts';
 import { writeFileAtomic } from './lock.ts';
-import type { Partes } from './partes.ts';
+import { partesAtivas, type AreaDoSistema, type Partes } from './partes.ts';
 import { lerJsonSe } from './projeto.ts';
 
 export const RESULTADOS = ['sem-vulnerabilidade', 'vulneravel', 'suspeita', 'pulada'] as const;
@@ -58,8 +58,8 @@ export function lerRodada(arquivo: string): RodadaAberta | undefined {
 }
 
 /** As partes do escopo (as das áreas dadas). */
-export function partesDoEscopo(partes: Pick<Partes, 'partes'>, areas: readonly string[]) {
-  return partes.partes.filter((p) => areas.includes(p.area));
+export function partesDoEscopo(partes: Pick<Partes, 'partes'> & { areas?: readonly AreaDoSistema[] }, areas: readonly string[]) {
+  return partesAtivas(partes).filter((p) => areas.includes(p.area));
 }
 
 export interface ItemOlhado {
@@ -114,19 +114,20 @@ export function registrarOlhadas(itens: readonly ItemOlhado[], partes: Pick<Part
 }
 
 /** As partes do escopo que ainda não foram olhadas nem puladas desde que a rodada abriu. */
-export function faltamNaRodada(rodada: RodadaAberta, partes: Pick<Partes, 'partes'>, cobertura: Cobertura) {
+export function faltamNaRodada(rodada: RodadaAberta, partes: Pick<Partes, 'partes'> & { areas?: readonly AreaDoSistema[] }, cobertura: Cobertura) {
   return partesDoEscopo(partes, rodada.areas).filter((p) => {
     const o = cobertura.olhadas[p.id];
     return !o || o.data < rodada.aberta_em;
   });
 }
 
-/** A conta do painel: quantas partes têm olhada (pulada não conta como conferida). */
-export function percentualConferido(partes: Pick<Partes, 'partes'> | undefined, cobertura: Cobertura): { total: number; conferidas: number; puladas: number; pct: number } {
-  const total = partes?.partes.length ?? 0;
+/** A conta do painel: quantas partes têm olhada (pulada não conta como conferida). As das áreas arquivadas saem da conta. */
+export function percentualConferido(partes: (Pick<Partes, 'partes'> & { areas?: readonly AreaDoSistema[] }) | undefined, cobertura: Cobertura): { total: number; conferidas: number; puladas: number; pct: number } {
+  const valem = partes ? partesAtivas(partes) : [];
+  const total = valem.length;
   let conferidas = 0;
   let puladas = 0;
-  for (const p of partes?.partes ?? []) {
+  for (const p of valem) {
     const o = cobertura.olhadas[p.id];
     if (!o) continue;
     if (o.resultado === 'pulada') puladas++;

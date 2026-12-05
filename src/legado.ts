@@ -13,12 +13,15 @@ function json<T>(arquivo: string): T | undefined {
   }
 }
 
-/** As áreas do mapa antigo (nome e título). */
+/** As áreas do mapa antigo (nome, título e as telas que ele anotou). O nome continua sendo o id da área no 1.0. */
 export function areasAntigas(dadosDir: string): AreaDoSistema[] {
-  const m = json<{ areas?: Array<{ nome?: unknown; titulo?: unknown; descricao?: unknown }> }>(join(dadosDir, 'areas', 'mapa.json'));
+  const m = json<{ areas?: Array<{ nome?: unknown; titulo?: unknown; descricao?: unknown; telas?: unknown }> }>(join(dadosDir, 'areas', 'mapa.json'));
   return (m?.areas ?? [])
     .filter((a) => typeof a.nome === 'string' && typeof a.titulo === 'string')
-    .map((a) => ({ nome: a.nome as string, titulo: a.titulo as string, ...(typeof a.descricao === 'string' ? { descricao: a.descricao } : {}) }));
+    .map((a) => {
+      const telas = Array.isArray(a.telas) ? a.telas.filter((x): x is string => typeof x === 'string' && x.trim().length > 0) : [];
+      return { nome: a.nome as string, titulo: a.titulo as string, ...(typeof a.descricao === 'string' ? { descricao: a.descricao } : {}), ...(telas.length ? { telas } : {}) };
+    });
 }
 
 /** As áreas que a 0.x olhou até o fim: área → quando terminou e a versão. */

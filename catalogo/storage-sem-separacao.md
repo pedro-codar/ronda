@@ -120,7 +120,7 @@ que assina o link confere, antes, que a empresa do arquivo é a de quem pede.
 
 ## Como provar que fechou
 
-- **O ataque recusado:** o mesmo download, a listagem, o link assinado, a troca e a remoção pela empresa B
+- **A tentativa recusada:** o mesmo download, a listagem, o link assinado, a troca e a remoção pela empresa B
   recebem a recusa, o endereço público sem login dá erro, e a A lê o canário igual ao "antes".
 - **O controle ainda passa:** a empresa A baixa, lista, sobe e troca na própria pasta pelos mesmos caminhos
   (`req --area <área> --como empresa-a GET

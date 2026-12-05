@@ -1,6 +1,9 @@
-// `ronda achado novo|muda|correcao|ver`: o registro dos achados. Nunca edite o achados.json à mão.
-import { existsSync } from 'node:fs';
+// `ronda achado novo|muda|correcao|brief|ver`: o registro dos achados. Nunca edite o achados.json à mão.
+import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { montarBrief, PASTA_DOS_BRIEFS } from '../brief.ts';
+import { lerEvidencia, type Evidencia } from '../evidencia.ts';
+import { writeFileAtomic } from '../lock.ts';
 import { addFinding, changeFinding, DANGER_LABELS, nivelDe, registrarCorrecao, type Danger, type FindingState, type Nivel, type TextoDoAchado } from '../achados.ts';
 import { achadosDe, arquivosDoEstado, negocioDe, partesDe, projetoDe, UsageError, type Projeto, type Saida } from './comum.ts';
 
@@ -23,6 +26,8 @@ export interface OpcoesDoAchado {
   corrigir?: string;
   causa?: string;
   objeto?: string[];
+  /** As evidências gravadas (E-NNN). */
+  evidencia?: string[];
   /** A pasta do catálogo do Ronda (para conferir a classe). */
   catalogo: string;
 }
@@ -73,7 +78,7 @@ export function runAchado(pasta: string | undefined, sub: string | undefined, id
   switch (sub) {
     case 'novo': {
       if (!o.parte || !o.ator || !o.perigo || !o.titulo || !o.nivel) {
-        throw new UsageError('use: achado novo --parte <parte> --ator <ator> --perigo <critico|alto|medio|baixo> --nivel <comprovada|confirmada|suspeita> --titulo "<em linguagem de negócio>" (--prova "..." | --motivo "...") [--regra R-N] [--classe <classe>] [--area] [--descricao --risco --corrigir --causa --objeto].');
+        throw new UsageError('use: achado novo --parte <parte> --ator <ator> --perigo <critico|alto|medio|baixo> --nivel <comprovada|confirmada|suspeita> --titulo "<em linguagem de negócio>" (--evidencia E-NNN | --prova "<o trecho do código>" | --motivo "...") [--regra R-N] [--classe <classe>] [--area] [--descricao --risco --corrigir --causa --objeto].');
       }
       conferirClasse(o.classe, o.catalogo);
       const { target, area } = parteEArea(p, o.parte, o.area);
@@ -86,6 +91,7 @@ export function runAchado(pasta: string | undefined, sub: string | undefined, id
           nivel: nivel(o.nivel)!,
           ...(o.prova ? { prova: o.prova } : {}),
           ...(o.motivo ? { motivo: o.motivo } : {}),
+          ...(o.evidencia?.length ? { evidencias: o.evidencia } : {}),
           ...(o.regra ? { regra: o.regra } : {}),
           ...(o.classe ? { classe: o.classe } : {}),
           texto: texto(o)!,
@@ -109,6 +115,7 @@ export function runAchado(pasta: string | undefined, sub: string | undefined, id
           ...(o.estado ? { status: o.estado } : {}),
           ...(o.nivel ? { nivel: nivel(o.nivel)! } : {}),
           ...(o.prova ? { prova: o.prova } : {}),
+          ...(o.evidencia?.length ? { evidencias: o.evidencia } : {}),
           ...(o.motivo ? { motivo: o.motivo } : {}),
           ...(o.perigo ? { danger: o.perigo } : {}),
           ...(o.parte ? { target: parteEArea(p, o.parte, o.area ?? 'x').target } : {}),
@@ -128,7 +135,20 @@ export function runAchado(pasta: string | undefined, sub: string | undefined, id
       const id = ids[0];
       if (!id || !o.commit) throw new UsageError('use: achado correcao F-NNN --commit <hash do commit do conserto>.');
       const f = registrarCorrecao(id, o.commit, files);
-      out(`${f.id} corrigido no código (commit ${o.commit.slice(0, 7)}): o painel diz "aguardando publicação" até o commit chegar ao que está no ar. Depois, refaça a comprovação e feche com "achado muda ${f.id} --estado fechado --prova ...".`);
+      out(`${f.id} corrigido no código (commit ${o.commit.slice(0, 7)}): o painel diz "aguardando publicação" até o commit chegar ao que está no ar. Depois, refaça a comprovação, grave com "evidencia grava" e feche com "achado muda ${f.id} --estado fechado --evidencia E-NNN".`);
+      return 0;
+    }
+    case 'brief': {
+      const id = ids[0];
+      const f = achadosDe(p).find((x) => x.id === id);
+      if (!id || !f) throw new UsageError(id ? `${id} não está no achados.json.` : 'use: achado brief F-NNN.');
+      const evidencias = (f.evidencias ?? []).map((e) => lerEvidencia(p.dadosDir, e)).filter((e): e is Evidencia => !!e);
+      const texto = montarBrief({ achado: f, evidencias, ...(negocioDe(p) ? { negocio: negocioDe(p)! } : {}), catalogo: o.catalogo });
+      const dir = join(p.dadosDir, PASTA_DOS_BRIEFS);
+      mkdirSync(dir, { recursive: true });
+      writeFileAtomic(join(dir, `${f.id}.md`), texto);
+      out(texto);
+      out(`(gravado em ${join(dir, `${f.id}.md`)}: cole numa sessão do Claude Code que vai consertar)`);
       return 0;
     }
     case 'ver': {
@@ -139,6 +159,7 @@ export function runAchado(pasta: string | undefined, sub: string | undefined, id
         out(linha(f));
         if (ids.length) {
           if (f.prova) out(`  Prova: ${f.prova}`);
+          if (f.evidencias?.length) out(`  Evidências: ${f.evidencias.join(', ')}${f.fechamento ? `; fechou com ${f.fechamento}` : ''}`);
           if (f.motivo) out(`  Motivo: ${f.motivo}`);
           for (const h of f.history) out(`  ${h.date} ${h.status}: ${h.note}`);
         }
@@ -146,6 +167,6 @@ export function runAchado(pasta: string | undefined, sub: string | undefined, id
       return 0;
     }
     default:
-      throw new UsageError('use: achado novo | achado muda F-NNN | achado correcao F-NNN --commit <hash> | achado ver [F-NNN ...].');
+      throw new UsageError('use: achado novo | achado muda F-NNN | achado correcao F-NNN --commit <hash> | achado brief F-NNN | achado ver [F-NNN ...].');
   }
 }

@@ -109,7 +109,7 @@ e pela policy da tabela de vínculos. No Firebase, a Cloud Function compara as c
 
 ## Como provar que fechou
 
-- **O ataque recusado:** a mesma chamada do `gerente-a` sobre o dono recebe 403, e o dono continua entrando
+- **A tentativa recusada:** a mesma chamada do `gerente-a` sobre o dono recebe 403, e o dono continua entrando
   com `{{senha_a}}` (e com o papel e o status de antes).
 - **O controle ainda passa:** o dono troca a senha do gerente pela mesma rota (e desfaz); o gerente ainda
   gere quem está abaixo dele (a `recepcao-a`); e cada um troca a própria senha.

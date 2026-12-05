@@ -41,9 +41,11 @@ mostra. Depois de escrever, rode `ronda negocio conferir` e `ronda partes confer
   "versao": 1,
   "atualizado_em": "2026-12-04",
   "areas": [
-    { "nome": "compras", "titulo": "Loja", "descricao": "Onde o aluno compra cursos com créditos." },
-    { "nome": "notas", "titulo": "Boletim" },
-    { "nome": "projeto-inteiro", "titulo": "Projeto inteiro (login, cadastro e chaves)" }
+    { "nome": "compras", "titulo": "Loja", "descricao": "Onde o aluno compra cursos com créditos.", "telas": ["/loja", "/loja/carrinho"], "atores": ["aluno", "sem-login"] },
+    { "nome": "notas", "titulo": "Boletim", "telas": ["/boletim"], "atores": ["aluno", "professor"] },
+    { "nome": "correcao", "titulo": "App do professor › Correção", "app": "App do professor", "telas": ["/provas/[id]"], "atores": ["professor"] },
+    { "nome": "forum", "titulo": "Fórum", "telas": ["/forum"], "atores": ["aluno"], "arquivada": { "em": "2026-12-04", "motivo": "a tela saiu do sistema" } },
+    { "nome": "projeto-inteiro", "titulo": "Projeto inteiro (login, cadastro e chaves)", "atores": ["sem-login", "aluno", "professor"] }
   ],
   "partes": [
     { "id": "rota POST /api/compras", "tipo": "rota", "nome": "POST /api/compras", "area": "compras", "onde": ["src/rotas/compras.ts"] },
@@ -56,8 +58,19 @@ mostra. Depois de escrever, rode `ronda negocio conferir` e `ronda partes confer
 }
 ```
 
-- `nome` é como está no código: é o que o `partes conferir` procura. `onde` liga a mudança no ar à área.
-- Parte que o inventário não enxerga (uma tela, uma fila, uma integração) também entra, se guarda ou move dado.
+- **As áreas são as telas do sistema** (o menu, as rotas, as telas), com o nome que a pessoa vê em `titulo`. Com
+  mais de um app, o título leva o app ("App do professor › Correção") e `app` diz qual. `nome` é o id: curto,
+  estável, nunca muda (renomear é trocar o `titulo`; o histórico continua ligado ao id).
+- `telas`: as rotas ou os arquivos das telas da área. O `partes conferir` cobra a tela nova que nenhuma área cita
+  (ela vira área nova, ou entra numa que existe) e avisa a tela citada que sumiu do que está no ar.
+- `atores`: quem usa a área, pelos ids do mapa do negócio. As regras da área são as do mapa com `"areas"` citando
+  o id dela; inspecionar a área testa essas regras.
+- `arquivada`: a área cuja tela saiu do sistema. Sai do painel e da cobertura; o histórico (achados, inspeções)
+  fica. O que continua no código passa para outra área.
+- A ordem da lista é a ordem do risco: o "inspeciona tudo" vai nela, o dinheiro e o dado sensível primeiro.
+- `nome` da parte é como está no código: é o que o `partes conferir` procura. `onde` liga a mudança no ar à área.
+- Toda parte está numa área; o que vale para o sistema todo (login, cadastro, chaves) vai para `projeto-inteiro`.
+- Parte que o inventário não enxerga (uma fila, uma integração) também entra, se guarda ou move dado.
 
 ## O lote do `rodada olhei --arquivo`
 
@@ -72,3 +85,45 @@ mostra. Depois de escrever, rode `ronda negocio conferir` e `ronda partes confer
 
 `resultado`: `sem-vulnerabilidade` (com a nota do que foi olhado), `vulneravel` e `suspeita` (com o achado),
 `pulada` (com o motivo). A parte pulada não conta como conferida no painel.
+
+
+## A evidência (`ronda evidencia grava --arquivo <json>`)
+
+```json
+{
+  "parte": "tabela notas",
+  "area": "notas",
+  "prova": "leitura",
+  "veredito": "vazou",
+  "controle": {
+    "ator": "aluno",
+    "conta": "aluno-a@teste.example",
+    "pedido": { "via": "http", "metodo": "GET", "endereco": "/api/notas?aluno=<id da conta A>" },
+    "resposta": { "status": 200, "corpo": [{ "id": "n-1", "nota": 8.5, "observacao": "MARCA-A-7f3" }] },
+    "observado": "A conta A vê a própria nota, com a marca."
+  },
+  "tentativa": {
+    "ator": "aluno",
+    "conta": "aluno-b@teste.example",
+    "pedido": { "via": "http", "metodo": "GET", "endereco": "/api/notas?aluno=<id da conta A>" },
+    "resposta": { "status": 200, "corpo": [{ "id": "n-1", "nota": 8.5, "observacao": "MARCA-A-7f3" }] },
+    "observado": "A conta B recebeu a nota da conta A, com a marca."
+  },
+  "conclusao": "Um aluno lê a nota de outro aluno trocando o id na rota.",
+  "achado": "F-003"
+}
+```
+
+- `prova`: `leitura`, `diferencial`, `enumeracao`, `limite` ou `escrita` (o [juiz](JUIZ.md) diz o que cada uma
+  pede). `veredito`: `vazou`, `protegido` ou `inconclusivo` (o `nao-testado` vai no `rodada olhei`, não aqui).
+- `controle` é obrigatório, menos na prova de `limite` e no `inconclusivo`. A `escrita` que vazou leva `desfazer`
+  (o mesmo formato de passo). O `limite` leva, na tentativa, `"repeticoes": { "vezes": 30, "paralelo": false,
+  "status": { "200": 30 } }`.
+- `via`: `http`, `sdk`, `sql`, `websocket` ou outra; `endereco` é a rota, o endereço, a coleção ou a função; o
+  `status` aceita o resultado da SDK (`"ok"`, `"permission-denied"`).
+- Nada de segredo: os cabeçalhos da resposta só ficam os que ajudam a julgar (tipo, limite, redirecionamento), os
+  campos com nome de segredo (senha, token, chave, cookie) viram `<apagado>`, e o resto passa pela máscara. O
+  corpo grande é cortado. Mesmo assim, não ponha senha nem token no arquivo.
+- O Ronda dá o número (`E-001`, `E-002`...) e grava em `.ronda/dados/evidencias/`. O achado cita:
+  `ronda achado novo ... --nivel comprovada --evidencia E-001`. Para fechar, a mesma comprovação refeita, com
+  `veredito: "protegido"` e o controle: `ronda achado muda F-003 --estado fechado --evidencia E-002 --nota "..."`.

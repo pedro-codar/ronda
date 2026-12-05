@@ -1,0 +1,85 @@
+// O brief de conserto: o achado vira um texto que qualquer sessão do Claude Code executa sozinha, sem conhecer o
+// Ronda nem a inspeção. O conserto quase nunca acontece na conversa que inspecionou: vai para um card, para a
+// sessão de um colega, para a PR de outra pessoa. O brief leva o que essa sessão precisa e não tem: a
+// vulnerabilidade numa frase, onde está, a prova (o controle e a tentativa gravados), quem precisa continuar
+// conseguindo, o conserto da classe no catálogo e como provar que fechou.
+//
+// Só monta o texto a partir do que já está gravado: nada de rede. Tudo passa por `mascarar` antes de sair.
+// Fica em <projeto>/.ronda/dados/briefs/F-NNN.md.
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { DANGER_LABELS, nivelDe, type Danger, type FindingState } from './achados.ts';
+import { lerPagina } from './catalogo.ts';
+import { passoEmTexto, type Evidencia } from './evidencia.ts';
+import { mascarar } from './guard.ts';
+import type { Negocio } from './negocio.ts';
+
+export const PASTA_DOS_BRIEFS = 'briefs';
+
+export interface EntradaDoBrief {
+  achado: FindingState;
+  evidencias: Evidencia[];
+  negocio?: Negocio;
+  /** A pasta do catálogo do Ronda (catalogo/). */
+  catalogo: string;
+}
+
+/** As duas seções da classe que o conserto usa: como consertar e como provar que fechou. */
+function secoesDaClasse(catalogo: string, classe: string | undefined): { titulo: string; consertar?: string; fechou?: string } | undefined {
+  if (!classe) return undefined;
+  const arq = join(catalogo, `${classe}.md`);
+  if (!existsSync(arq)) return undefined;
+  const p = lerPagina(readFileSync(arq, 'utf8'));
+  return { titulo: p.titulo, ...(p.secoes.get('Como consertar') ? { consertar: p.secoes.get('Como consertar')!.trim() } : {}), ...(p.secoes.get('Como provar que fechou') ? { fechou: p.secoes.get('Como provar que fechou')!.trim() } : {}) };
+}
+
+export function montarBrief(e: EntradaDoBrief): string {
+  const f = e.achado;
+  const t = f.texto ?? {};
+  const ator = e.negocio?.atores.find((a) => a.id === f.attacker);
+  const regra = f.regra ? e.negocio?.regras.find((r) => r.id === f.regra) : undefined;
+  // Todos que têm o que fazer no sistema, inclusive o mesmo tipo de ator de quem conseguiu o que não devia: o dono do
+  // dado costuma ser um deles (um cliente lê o pedido de outro cliente).
+  const legitimos = (e.negocio?.atores ?? []).filter((a) => a.pode.length);
+  const classe = secoesDaClasse(e.catalogo, f.classe);
+  const vazou = e.evidencias.filter((x) => x.veredito === 'vazou');
+  const linhas = [
+    `# Conserto: ${t.titulo ?? f.target} (${f.id})`,
+    '',
+    'Este texto foi gerado pelo Ronda, a inspeção de segurança deste projeto. Ele traz tudo o que você precisa para consertar sem ter acompanhado a inspeção.',
+    '',
+    '## A vulnerabilidade',
+    '',
+    `- **O que acontece:** ${t.descricao ?? t.titulo ?? f.target}`,
+    ...(t.risco ? [`- **O risco:** ${t.risco}`] : []),
+    `- **Onde:** a parte \`${f.target}\`, na área ${f.area}.${t.objetos?.length ? ` Objetos: ${t.objetos.map((o) => `\`${o}\``).join(', ')}.` : ''}`,
+    `- **Quem consegue o que não devia:** ${ator ? `${ator.nome} (${f.attacker})` : f.attacker}.`,
+    ...(regra ? [`- **A regra do negócio que quebra:** ${regra.texto}`] : []),
+    `- **Gravidade:** ${f.danger ? DANGER_LABELS[f.danger as Danger] : 'sem gravidade'}; ${nivelDe(f)}.`,
+    ...(t.causa ? [`- **A causa técnica:** ${t.causa}`] : []),
+    '',
+    '## A prova',
+    '',
+    ...(vazou.length
+      ? vazou.flatMap((x) => [`${x.id} (${x.prova}):`, ...(x.controle ? [`- controle: ${passoEmTexto(x.controle)}`] : []), `- tentativa: ${passoEmTexto(x.tentativa)}`, `- ${x.conclusao}`, ''])
+      : [f.prova ? `${f.prova}` : 'Ainda sem comprovação gravada: confirme antes de consertar.', '']),
+    '## Quem precisa continuar conseguindo',
+    '',
+    ...(legitimos.length ? legitimos.map((a) => `- ${a.nome}: ${a.pode.join('; ')}.`) : ['- Quem tem direito ao que foi fechado (o controle da prova acima).']),
+    '',
+    'Antes de mudar, ache quem chama o que vai ser fechado (as telas, as rotas e as funções do servidor, os gatilhos, o agendador e os webhooks): cada um continua funcionando para quem tem direito.',
+    '',
+    '## O conserto',
+    '',
+    ...(t.corrigir ? [t.corrigir, ''] : []),
+    ...(classe?.consertar ? [`Da classe "${classe.titulo}" do catálogo do Ronda:`, '', classe.consertar, ''] : []),
+    'Regras: a mudança mínima, versionada (uma migration nova, nunca editar uma que já rodou), compatível com o app que está no ar, do jeito que o projeto já trabalha (branch, testes, PR). Não aplique em produção sem a pessoa.',
+    '',
+    '## Como provar que fechou',
+    '',
+    ...(classe?.fechou ? [classe.fechou, ''] : []),
+    `Refaça a mesma prova${vazou[0] ? ` (${vazou[0].id})` : ''}: a mesma tentativa, agora recusada, e o controle ainda conseguindo. Grave o resultado no Ronda (\`evidencia grava\`, veredito "protegido") e feche: \`achado muda ${f.id} --estado fechado --evidencia E-NNN --nota "..."\`. Com o commit do conserto, antes: \`achado correcao ${f.id} --commit <hash>\`.`,
+    '',
+  ];
+  return mascarar(linhas.join('\n'));
+}

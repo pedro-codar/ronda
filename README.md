@@ -9,12 +9,15 @@ Numa rodada, o Claude:
 1. lê **o que está no ar** (a branch que vai para produção, descoberta sozinha), não a pasta de trabalho;
 2. monta o **mapa do negócio**: quem usa o sistema, o que cada um pode e não pode, o que vale dinheiro e as regras
    que nunca podem quebrar ("Um aluno nunca vê a nota de outro aluno");
-3. lista **as partes do sistema** (tabelas, coleções, rotas, funções, filas, buckets, telas) em áreas que a pessoa
-   reconhece. O Ronda confere a lista contra o que o código mostra e cobra o que ficou de fora;
+3. divide o sistema em **áreas pelas telas** (o menu, as rotas, as telas, com os nomes que a pessoa vê), cada uma
+   com quem a usa, e põe nelas **as partes do sistema** (tabelas, coleções, rotas, funções, filas, buckets). O Ronda
+   confere a lista contra o que o código mostra e cobra o que ficou de fora; a tela nova vira área nova, e a área
+   cuja tela saiu do sistema é arquivada, com o histórico;
 4. percorre o **catálogo de vulnerabilidades** contra cada parte e cada regra, e registra o que achou. A rodada só
    fecha quando cada parte foi olhada, ou pulada com o motivo: nada de "olhei uma amostra";
 5. **comprova** o que achou, com um sim só da pessoa: poucas requisições no sistema dela, com contas que o próprio
-   Claude criar, sem apagar nem estragar nada e sem tocar em dado de cliente real;
+   Claude criar, sem apagar nem estragar nada e sem tocar em dado de cliente real. Cada comprovação fica gravada
+   como evidência (o que quem tem direito vê e o que a outra conta conseguiu, sem segredo): "comprovada" só com ela;
 6. propõe o **conserto** no código (nunca aplica em produção sem a pessoa) e, depois de publicado, comprova de novo
    que fechou;
 7. **aprende**: o que é deste projeto fica em `.ronda/`; o que é geral vira uma proposta anônima para melhorar o
@@ -60,7 +63,7 @@ Depois, pelo painel ou na conversa:
 | `.ronda/aprendizado.json` | o que o Ronda aprendeu deste projeto |
 | `.ronda/propostas-para-o-ronda/` | as propostas anônimas, esperando o sim |
 | `.ronda/producao.json` | de onde sai o que está no ar (só quando a pessoa corrige) |
-| `.ronda/dados/` | fora do git: os achados, a cobertura, a autorização e o painel (`situacao.html`) |
+| `.ronda/dados/` | fora do git: os achados, as evidências, a cobertura, a autorização, as pendências, os briefs de conserto e o painel (`situacao.html`) |
 
 `.ronda/` vai para o git do projeto (o git desfaz qualquer engano). Um `.ronda/` da 0.x continua legível: os achados
 antigos aparecem no painel e as áreas antigas valem até existir o `partes.json`.
@@ -75,7 +78,9 @@ Quem chama é o Claude; a lista completa está em `node src/cli.ts ajuda`.
 | `negocio conferir\|ver` | confere e mostra o mapa do negócio |
 | `partes conferir\|ver` | confere a lista das partes contra o que o código mostra |
 | `rodada abrir\|olhei\|falta\|fechar\|ver` | a rodada e a cobertura; o `fechar` recusa enquanto faltar parte |
-| `achado novo\|muda\|correcao\|ver` | os achados: comprovada, confirmada pelo código ou suspeita forte (sempre com o motivo) |
+| `evidencia grava\|ver` | a prova gravada de cada comprovação: o controle e a tentativa, sem segredo |
+| `achado novo\|muda\|correcao\|brief\|ver` | os achados: comprovada (com a evidência), confirmada pelo código ou suspeita forte (sempre com o motivo); o brief leva o conserto para outra sessão |
+| `pendencia nova\|lista\|responder\|resolver` | a decisão de negócio que espera a pessoa, sem parar a rodada |
 | `autorizar [ver\|retirar]` | o sim único para as comprovações |
 | `aprendi` | o aprendizado do projeto |
 | `proposta nova\|lista\|texto\|enviada` | as propostas anônimas para o Ronda |

@@ -3,15 +3,19 @@
 // O painel reflete o que está no ar: a versão vem de src/producao.ts, e um conserto só conta como publicado quando
 // o commit dele chega à branch de produção. Nada aqui grava; arquivo estragado vira aviso, nunca erro.
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { DANGERS, ehSuspeita, estaAberto, loadFindingStates, loadInspections, nivelDe, type Danger, type FindingState, type Nivel } from '../achados.ts';
 import { lerAprendizado, lerAutorizacao, lerPropostas, type Aprendizado, type Proposta } from '../automelhoria.ts';
 import { lerCobertura, lerRodada, percentualConferido } from '../cobertura.ts';
+import { lerEvidencias, passoEmTexto, type Evidencia } from '../evidencia.ts';
 import { areasAntigas, olhadasAntigas } from '../legado.ts';
 import { estadoDaRegra, lerNegocio, type EstadoDaRegra, type Negocio } from '../negocio.ts';
-import { lerPartesSe, PROJETO_INTEIRO, type AreaDoSistema } from '../partes.ts';
+import { lerPartesSe, partesAtivas, PROJETO_INTEIRO, type AreaDoSistema } from '../partes.ts';
+import { lerPendencias, naCaixa } from '../pendencias.ts';
 import { areasDesatualizadas, correcaoPublicada, fraseDoAr, gitDe, lerCodigoLido, type CodigoLido } from '../producao.ts';
 import { caminhos, nomeDoProjeto, type Pasta } from '../projeto.ts';
 import { areasParaConferir, versoesInspecionadas } from '../comandos/producao.ts';
+import { fichasDoCatalogo } from './catalogo.ts';
 
 export type StatusDaArea = 'vulneravel' | 'suspeitas' | 'limpa' | 'em-inspecao' | 'nunca';
 export const ROTULO_DO_STATUS: Record<StatusDaArea, string> = {
@@ -42,6 +46,13 @@ export interface AchadoNoPainel {
   motivo?: string;
   regra?: string;
   classe?: string;
+  /** O nome da classe no catálogo e o conserto dela numa frase. */
+  classeTitulo?: string;
+  classeConserto?: string;
+  /** A prova gravada: o controle (quem tem direito) e a tentativa (o outro ator), sem segredo. */
+  evidencias: Array<{ id: string; prova: string; veredito: string; controle?: string; tentativa: string; conclusao: string }>;
+  /** Como foi provado que fechou (a evidência "protegido"). */
+  fechamento?: string;
   /** O conserto no código: aguardando (ainda não está no ar) ou publicada. */
   publicacao?: 'aguardando' | 'publicada';
   /** A última linha do histórico. */
@@ -54,6 +65,12 @@ export interface AreaNoPainel {
   nome: string;
   titulo: string;
   descricao?: string;
+  /** O app, quando o sistema tem mais de um. */
+  app?: string;
+  /** Quem usa a área (os nomes dos atores do mapa do negócio). */
+  atores: string[];
+  /** As regras do negócio que valem nesta área. */
+  regras: Array<{ id: string; texto: string; estado: EstadoDaRegra }>;
   status: StatusDaArea;
   /** Partes da área e quantas já foram olhadas. */
   partes: number;
@@ -95,6 +112,10 @@ export interface Situacao {
   aprendizado: Aprendizado[];
   propostas: Proposta[];
   rodadaAberta?: { areas: string[]; aberta_em: string };
+  /** As áreas cuja tela saiu do sistema: fora do painel, com o histórico guardado. */
+  arquivadas: Array<{ nome: string; titulo: string; em: string; motivo: string; achados: number }>;
+  /** As perguntas de negócio esperando a pessoa (ronda pendencia lista). */
+  pendencias: number;
   avisos: string[];
 }
 
@@ -107,7 +128,20 @@ export interface OpcoesDoPainel {
   agora?: Date;
   /** Nos testes: sem git. */
   semGit?: boolean;
+  /** A pasta do catálogo do Ronda (por padrão, a do plugin). */
+  catalogo?: string;
 }
+
+const CATALOGO_DO_PLUGIN = join(import.meta.dirname, '..', '..', 'catalogo');
+
+const evidenciaNoPainel = (e: Evidencia): AchadoNoPainel['evidencias'][number] => ({
+  id: e.id,
+  prova: e.prova,
+  veredito: e.veredito,
+  ...(e.controle ? { controle: passoEmTexto(e.controle) } : {}),
+  tentativa: passoEmTexto(e.tentativa),
+  conclusao: e.conclusao,
+});
 
 export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
   const arq = caminhos(p);
@@ -130,6 +164,13 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
   const rodada = lerRodada(arq.rodada);
   const codigo = lerCodigoLido(p.dadosDir);
   const autorizacao = lerAutorizacao(p.dadosDir);
+  const evidencias = new Map((tenta('As evidências', () => lerEvidencias(p.dadosDir)) ?? []).map((e) => [e.id, e]));
+  const fichas = tenta('O catálogo', () => fichasDoCatalogo(opcoes.catalogo ?? CATALOGO_DO_PLUGIN, p.rondaDir)) ?? new Map();
+  const pendencias = naCaixa(tenta('A caixa de pendências', () => lerPendencias(p.dadosDir)) ?? []).filter((x) => x.estado === 'aberta').length;
+  // O achado de uma área arquivada cuja parte continua no ar (e foi para outra área) aparece na área nova.
+  const arquivadasNomes = new Set((partes?.areas ?? []).filter((a) => a.arquivada).map((a) => a.nome));
+  const areaDaParte = new Map((partes ? partesAtivas(partes) : []).flatMap((x) => [[x.id, x.area] as const, [x.nome, x.area] as const]));
+  const areaDe = (f: FindingState): string => (arquivadasNomes.has(f.area) ? (areaDaParte.get(f.target) ?? f.area) : f.area);
 
   // A publicação do conserto: o commit dele chegou à branch de produção?
   const git = !opcoes.semGit && codigo?.origem === 'producao' && codigo.commit ? gitDe(p.raiz) : undefined;
@@ -151,7 +192,7 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       ...(f.texto?.causa ? { causa: f.texto.causa } : {}),
       objetos: f.texto?.objetos ?? [f.target],
       parte: f.target,
-      area: f.area,
+      area: areaDe(f),
       ator: f.attacker,
       ...(atorNome.has(f.attacker) ? { atorNome: atorNome.get(f.attacker)! } : {}),
       ...(f.danger ? { perigo: f.danger } : {}),
@@ -161,18 +202,23 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       ...(f.motivo ?? f.reason ? { motivo: (f.motivo ?? f.reason)! } : {}),
       ...(f.regra ? { regra: f.regra } : {}),
       ...(f.classe ? { classe: f.classe } : {}),
+      ...(f.classe && fichas.get(f.classe) ? { classeTitulo: fichas.get(f.classe)!.titulo, ...(fichas.get(f.classe)!.conserto ? { classeConserto: fichas.get(f.classe)!.conserto } : {}) } : {}),
+      evidencias: (f.evidencias ?? []).flatMap((id) => (evidencias.get(id) ? [evidenciaNoPainel(evidencias.get(id)!)] : [])),
+      ...(f.fechamento ? { fechamento: f.fechamento } : {}),
       ...(publicacao(f) ? { publicacao: publicacao(f)! } : {}),
       ultimo: { data: ult.date, nota: ult.note },
       pedido: ehSuspeita(f) ? PEDIDO_SUSP(base) : PEDIDO_VULN(base),
     };
   };
-  // Aberto é o que ainda vale no ar: o corrigido cujo conserto já foi publicado espera só o reteste.
-  const abertos = achados.filter((f) => estaAberto(f)).map(noPainel);
+  // Aberto é o que ainda vale no ar: o corrigido cujo conserto já foi publicado espera só o reteste. O de uma área
+  // arquivada cuja parte saiu do ar fica no histórico dela.
+  const abertos = achados.filter((f) => estaAberto(f) && !arquivadasNomes.has(areaDe(f))).map(noPainel);
 
+  const porId = new Map(achados.map((f) => [f.id, { aberto: estaAberto(f), comprovada: !ehSuspeita(f) }]));
   // As áreas: as da lista das partes; sem ela, as do mapa da 0.x; mais as que só aparecem nos achados.
-  const base: AreaDoSistema[] = partes?.areas ?? areasAntigas(p.dadosDir);
-  const nomes = new Set(base.map((a) => a.nome));
-  const extras = [...new Set(achados.map((f) => f.area))].filter((a) => !nomes.has(a));
+  const base: AreaDoSistema[] = (partes?.areas ?? areasAntigas(p.dadosDir)).filter((a) => !a.arquivada);
+  const nomes = new Set([...base.map((a) => a.nome), ...arquivadasNomes]);
+  const extras = [...new Set(achados.map(areaDe))].filter((a) => !nomes.has(a));
   const desatualizadas =
     partes && codigo?.origem === 'producao' && !opcoes.semGit ? areasDesatualizadas(p.raiz, areasParaConferir(partes), versoesInspecionadas(arq.inspecoes), codigo) : new Map<string, string[]>();
   const todas: Array<AreaDoSistema & { fora: boolean }> = [...base.map((a) => ({ ...a, fora: false })), ...extras.map((nome) => ({ nome, titulo: nome === PROJETO_INTEIRO ? 'Projeto inteiro' : nome, fora: true }))];
@@ -181,6 +227,7 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
     const vulnerabilidades = minhas.filter((f) => f.nivel !== 'suspeita forte').sort((x, y) => ordemDoPerigo(x.perigo) - ordemDoPerigo(y.perigo));
     const suspeitas = minhas.filter((f) => f.nivel === 'suspeita forte').sort((x, y) => ordemDoPerigo(x.perigo) - ordemDoPerigo(y.perigo));
     const partesDaArea = partes?.partes.filter((x) => x.area === a.nome) ?? [];
+    const daArea = (negocio?.regras ?? []).filter((r) => r.areas?.includes(a.nome));
     const olhadas = partesDaArea.filter((x) => cob.olhadas[x.id]).length;
     const ultima = [...inspecoes.filter((i) => i.area === a.nome && !i.live).map((i) => i.date), ...(antigas.get(a.nome) ? [antigas.get(a.nome)!.fim] : [])].sort().at(-1);
     const emRodada = rodada?.areas.includes(a.nome) ?? false;
@@ -189,6 +236,9 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       nome: a.nome,
       titulo: a.titulo,
       ...(a.descricao ? { descricao: a.descricao } : {}),
+      ...(a.app ? { app: a.app } : {}),
+      atores: (a.atores ?? []).map((x) => atorNome.get(x) ?? x),
+      regras: daArea.map((r) => ({ id: r.id, texto: r.texto, estado: estadoDaRegra(r, (id) => porId.get(id)) })),
       status,
       partes: partesDaArea.length,
       olhadas,
@@ -202,7 +252,6 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
   const peso = (a: AreaNoPainel) => ['vulneravel', 'em-inspecao', 'suspeitas', 'nunca', 'limpa'].indexOf(a.status) * 10 + Math.min(...[...a.vulnerabilidades, ...a.suspeitas].map((f) => ordemDoPerigo(f.perigo)), 9);
   areas.sort((x, y) => peso(x) - peso(y));
 
-  const porId = new Map(achados.map((f) => [f.id, { aberto: estaAberto(f), comprovada: !ehSuspeita(f) }]));
   const regras: RegraNoPainel[] = (negocio?.regras ?? []).map((r) => ({
     id: r.id,
     texto: r.texto,
@@ -241,6 +290,10 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
     aprendizado: lerAprendizado(arq.aprendizado),
     propostas: existsSync(arq.propostas) ? lerPropostas(arq.propostas) : [],
     ...(rodada ? { rodadaAberta: { areas: rodada.areas, aberta_em: rodada.aberta_em } } : {}),
+    arquivadas: (partes?.areas ?? [])
+      .filter((a) => a.arquivada)
+      .map((a) => ({ nome: a.nome, titulo: a.titulo, em: a.arquivada!.em, motivo: a.arquivada!.motivo, achados: achados.filter((f) => f.area === a.nome).length })),
+    pendencias,
     avisos,
   };
 }

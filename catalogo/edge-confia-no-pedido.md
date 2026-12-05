@@ -114,7 +114,7 @@ pega a empresa do usuário da sessão (`req.usuario`) e não do corpo.
 
 ## Como provar que fechou
 
-- **O ataque recusado:** a mesma chamada da empresa B com `"clinica_id":"{{empresa_a}}"` (e com o
+- **A tentativa recusada:** a mesma chamada da empresa B com `"clinica_id":"{{empresa_a}}"` (e com o
   `paciente_id` da A) recebe 403, sem o canário; a sem login recebe 401; a escrita da B não muda nada que a
   A lê.
 - **O controle ainda passa:** a empresa A, pela mesma chamada, recebe o canário; a recepção da A, com

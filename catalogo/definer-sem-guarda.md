@@ -120,7 +120,7 @@ antes da consulta privilegiada.
 
 ## Como provar que fechou
 
-- **O ataque recusado:** a mesma chamada da empresa B com o id da A, e a sem login, recebem erro (403 ou
+- **A tentativa recusada:** a mesma chamada da empresa B com o id da A, e a sem login, recebem erro (403 ou
   401, ou o erro da função) sem o canário; a escrita cruzada não muda o que a A lê; no diferencial, o id
   da A e o de ninguém dão a mesma resposta.
 - **O controle ainda passa:** a empresa A, pela mesma requisição com o id dela, recebe o canário; e cada

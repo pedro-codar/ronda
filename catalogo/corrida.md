@@ -113,7 +113,7 @@ linhas afetadas, ou um `SELECT ... FOR UPDATE` dentro de uma transação do ORM.
 
 ## Como provar que fechou
 
-- **O ataque recusado:** o mesmo `--repetir 10 --paralelo` da mesma conta sobre um pacote de saldo 1 dá
+- **A tentativa recusada:** o mesmo `--repetir 10 --paralelo` da mesma conta sobre um pacote de saldo 1 dá
   exatamente um sucesso; os outros recebem o erro, e a leitura da empresa A mostra saldo 0 e uma sessão.
 - **O controle ainda passa:** um uso normal, um de cada vez, pela `recepcao-a` e pela tela, desconta o saldo
   e grava a sessão; envios em sequência até o limite funcionam todos; e cada caminho do "Quem chama" (o
