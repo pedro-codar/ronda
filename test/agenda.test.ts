@@ -548,3 +548,50 @@ test('agenda ligar pelo plugin grava a chave dele ("ronda@<marketplace>"); pelo 
   assert.equal(cfg.plugin, 'ronda@meu-marketplace');
   assert.equal(cfg.claude, claude);
 });
+
+test('agenda ligar, ver e desligar no macOS e no Linux (systemd e cron), com o sistema de mentira, em qualquer máquina', () => {
+  for (const sistema of ['macos', 'linux-systemd', 'linux-cron'] as const) {
+    const p = projeto();
+    const home = mkdtempSync(join(tmpdir(), 'ronda-casa-'));
+    let existe = false;
+    let crontab = '0 1 * * * backup.sh\n';
+    const ex: Executor = (cmd, args, entrada) => {
+      const a = args.join(' ');
+      if (cmd === 'crontab') {
+        if (args[0] === '-l') return { status: 0, stdout: crontab, stderr: '' };
+        crontab = entrada ?? '';
+        return { status: 0, stdout: '', stderr: '' };
+      }
+      if (/^bootstrap |^--user enable --now /.test(a)) existe = true;
+      if (/^bootout |^--user disable --now /.test(a)) existe = false;
+      if (/^print |^--user is-enabled /.test(a)) return { status: existe ? 0 : 1, stdout: '', stderr: '' };
+      return { status: 0, stdout: '', stderr: '' };
+    };
+    const o = { ronda: RONDA_DIR, sistema, executor: ex, env: { PATH: '' }, home, uid: 501, atualizar: () => 0 };
+    assert.equal(runAgenda(p.raiz, 'ligar', o, () => {}), 0, sistema);
+    const a = lerAgenda(p.dados)!;
+    assert.equal(a.ligada, true);
+    assert.equal(a.sistema, sistema);
+    const arquivos =
+      sistema === 'macos'
+        ? [join(home, 'Library', 'LaunchAgents', `${a.rotulo}.plist`)]
+        : sistema === 'linux-systemd'
+          ? [join(home, '.config', 'systemd', 'user', `${a.rotulo}.service`), join(home, '.config', 'systemd', 'user', `${a.rotulo}.timer`)]
+          : [];
+    for (const f of arquivos) assert.ok(existsSync(f), `${sistema}: ${f}`);
+    if (sistema === 'linux-cron') {
+      assert.match(crontab, /^0 1 \* \* \* backup\.sh\n.* # ronda:ronda-loja-de-teste-[0-9a-f]{6}\n$/);
+    } else assert.equal(existe, true, sistema);
+    assert.ok(existsSync(arquivosDoLancador(p.dados).lancador));
+    const ver: string[] = [];
+    runAgenda(p.raiz, 'ver', o, (l) => ver.push(l));
+    assert.match(ver.join('\n'), /^Ligada: a cada 60 min/);
+    assert.doesNotMatch(ver.join('\n'), /não está mais no sistema/, sistema);
+    assert.equal(runAgenda(p.raiz, 'desligar', o, () => {}), 0, sistema);
+    for (const f of arquivos) assert.equal(existsSync(f), false, `${sistema}: ${f}`);
+    if (sistema === 'linux-cron') assert.equal(crontab, '0 1 * * * backup.sh\n');
+    else assert.equal(existe, false, sistema);
+    assert.equal(existsSync(join(p.dados, 'agenda')), false);
+    assert.equal(lerAgenda(p.dados)!.ligada, false);
+  }
+});

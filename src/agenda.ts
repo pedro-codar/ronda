@@ -174,7 +174,8 @@ const descricao = (c: ConfigDaTarefa) =>
 export function tarefaDoWindows(c: ConfigDaTarefa): PlanoDaTarefa {
   const raiz = c.systemRoot ?? 'C:\\Windows';
   const conhost = win32.join(raiz, 'System32', 'conhost.exe');
-  const arqXml = win32.join(win32.dirname(c.lancador), 'tarefa.xml');
+  // Ao lado do lançador, com o separador que o caminho dele já usa (o plano é puro: os testes o geram em qualquer sistema).
+  const arqXml = `${c.lancador.slice(0, Math.max(c.lancador.lastIndexOf('/'), c.lancador.lastIndexOf('\\')) + 1)}tarefa.xml`;
   const texto = `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
