@@ -6,6 +6,7 @@
 //   ver       o que foi lido da última vez, sem buscar nada
 //   descobrir refaz a descoberta da branch de produção (o deploy mudou) e atualiza
 import { loadInspections } from '../achados.ts';
+import { withLock } from '../lock.ts';
 import { areasDesatualizadas, fraseDoAr, lerCodigoLido, lerProducao, prepararCodigo, type AreaParaConferir, type CodigoLido, type OpcoesDoCodigo } from '../producao.ts';
 import type { Partes } from '../partes.ts';
 import { lerPartesSe } from '../partes.ts';
@@ -57,7 +58,8 @@ export function runProducao(pasta: string | undefined, sub: string | undefined, 
   }
   if (sub !== undefined && sub !== 'atualizar' && sub !== 'descobrir') throw new UsageError('use: producao [atualizar] | producao ver | producao descobrir.');
 
-  const c = prepararCodigo(p, { ...(opcoes.codigo ?? {}), fetch: opcoes.codigo?.fetch ?? 'sempre', ...(opcoes.agora ? { agora: opcoes.agora } : {}), descobrirDeNovo: sub === 'descobrir' });
+  // A mesma trava da atualização automática: as duas tiram o código do ar para a mesma pasta.
+  const c = withLock('producao', () => prepararCodigo(p, { ...(opcoes.codigo ?? {}), fetch: opcoes.codigo?.fetch ?? 'sempre', ...(opcoes.agora ? { agora: opcoes.agora } : {}), descobrirDeNovo: sub === 'descobrir' }), { dir: p.arquivos.travas, what: 'ronda producao' });
   for (const l of linhasDoCodigo(c, p.rondaDir)) out(l);
 
   const { partes } = lerPartesSe(p.arquivos.partes);

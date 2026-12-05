@@ -231,6 +231,15 @@ atendente pode ver todos os pedidos, é assim mesmo", ajuste o mapa (o ator, a r
 `correcoes`, reveja os achados que dependiam disso (um alarme falso vira `descartado`, com o motivo) e rode `ronda negocio conferir`. Nada depende
 dessa correção: sem ela, o Ronda segue com o que o código mostra.
 
+## A atualização automática
+
+Não ofereça nem pergunte sobre ela por conta própria: quem convida é o painel. Quando a pessoa pedir ("liga a
+atualização automática do Ronda"), rode `ronda agenda ligar` e diga numa frase o que ela faz: a cada hora, uma
+tarefa do sistema só lê o que está no ar (o `git fetch`) e atualiza o painel, sem inspecionar e sem gastar o plano.
+"Desliga a atualização automática": `ronda agenda desligar`. `ronda agenda ver` diz como ela está. O `ronda
+atualizar`, que a tarefa roda, nunca dispara inspeção. Se o painel disser que o acesso pede login, rode um `git
+fetch` na pasta do projeto com a pessoa, para o git guardar o acesso.
+
 ## Um `.ronda/` da 0.x
 
 Continua legível: os achados antigos aparecem no painel (os provados contam como comprovados), as áreas do mapa

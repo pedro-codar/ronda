@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { FindingError } from './achados.ts';
 import { runAchado } from './comandos/achado.ts';
+import { runAgenda, runAtualizar } from './comandos/agenda.ts';
 import { runAprendi, runAutorizar, runProposta } from './comandos/automelhoria.ts';
 import { runEvidencia } from './comandos/evidencia.ts';
 import { runPendencia } from './comandos/pendencia.ts';
@@ -15,6 +16,7 @@ import { runNegocio, runPartes } from './comandos/mapa.ts';
 import { runProducao } from './comandos/producao.ts';
 import { runRodada } from './comandos/rodada.ts';
 import { runSituacao } from './comandos/situacao.ts';
+import { FalhaNaAgenda } from './agenda.ts';
 import { RefusedError } from './guard.ts';
 import { LockTimeoutError } from './lock.ts';
 import { NegocioInvalido } from './negocio.ts';
@@ -72,6 +74,12 @@ git dele) e em <projeto>/.ronda/dados/ (o que é desta máquina, fora do git).
         o que é geral, anônimo, para o Ronda (.ronda/propostas-para-o-ronda/): só sai com o sim da pessoa
   situacao [--abrir]
         grava e abre o painel (.ronda/dados/situacao.html)
+  atualizar
+        o painel acompanhando o ar, sem IA: o git fetch da branch de produção e o painel de novo (áreas e partes que
+        mudaram, correções que chegaram ao ar, sistema conferido). Calado quando dá certo; o erro vai para o painel
+  agenda ligar [--a-cada <min>] | desligar | ver
+        a atualização automática: uma tarefa do sistema (do usuário, sem administrador) que roda o "atualizar" a cada
+        <min> minutos (padrão 60). Só quando a pessoa pede; "desligar" tira tudo o que "ligar" criou
   versao | ajuda
 `;
 
@@ -108,6 +116,7 @@ const OPCOES = {
   arquivo: { type: 'string' },
   resultado: { type: 'string' },
   abrir: { type: 'boolean' },
+  'a-cada': { type: 'string' },
 } as const;
 
 /** Roda um comando e devolve o código de saída. */
@@ -137,7 +146,7 @@ export function rodar(argv: string[], out: Saida = console.log, err: Saida = con
       case 'rodada':
         return runRodada(projeto, sub, { ...(v.area ? { area: v.area } : {}), ...(v.por ? { por: v.por } : {}), ...(v.arquivo ? { arquivo: v.arquivo } : {}), ...(v.parte ? { parte: v.parte } : {}), ...(v.resultado ? { resultado: v.resultado } : {}), ...(v.nota ? { nota: v.nota } : {}), ...(v.achado ? { achados: v.achado } : {}) }, out);
       case 'achado': {
-        const { projeto: _p, abrir: _a, achado: _x, por: _por, texto: _t, tipo: _tp, arquivo: _ar, resultado: _r, opcao: _o, resposta: _rs, detalhe: _d, padrao: _pd, todas: _td, ...o } = v;
+        const { projeto: _p, abrir: _a, 'a-cada': _ac, achado: _x, por: _por, texto: _t, tipo: _tp, arquivo: _ar, resultado: _r, opcao: _o, resposta: _rs, detalhe: _d, padrao: _pd, todas: _td, ...o } = v;
         return runAchado(projeto, sub, args, { ...o, catalogo: join(RONDA_DIR, 'catalogo') }, out);
       }
       case 'evidencia':
@@ -169,6 +178,10 @@ export function rodar(argv: string[], out: Saida = console.log, err: Saida = con
         return runProposta(projeto, sub, args, { ...(v.titulo ? { titulo: v.titulo } : {}), ...(v.texto ? { texto: v.texto } : {}), ...(v.por ? { por: v.por } : {}), ronda: RONDA_DIR }, out);
       case 'situacao':
         return runSituacao(projeto, { abrir: v.abrir === true, versao: versao() }, out);
+      case 'atualizar':
+        return runAtualizar(projeto, { versao: versao() }, out, err);
+      case 'agenda':
+        return runAgenda(projeto, sub, { ronda: RONDA_DIR, versao: versao(), ...(v['a-cada'] ? { aCada: v['a-cada'] } : {}) }, out, err);
       default:
         err(`Comando desconhecido: ${comando}. Veja "ajuda".`);
         return SAIDA.uso;
@@ -185,6 +198,10 @@ export function rodar(argv: string[], out: Saida = console.log, err: Saida = con
     if (e instanceof ConfigError || e instanceof NegocioInvalido || e instanceof PartesInvalidas) {
       err(e.message);
       return SAIDA.configuracao;
+    }
+    if (e instanceof FalhaNaAgenda) {
+      err(`Não consegui mexer na agenda: ${e.message}`);
+      return SAIDA.erro;
     }
     if (e instanceof LockTimeoutError) {
       err(e.message);

@@ -17,6 +17,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
+import { mascarar } from './guard.ts';
 import { writeFileAtomic } from './lock.ts';
 
 export type Git = (args: string[], opcoes?: { env?: Record<string, string>; timeout?: number }) => string;
@@ -368,6 +369,8 @@ export interface CodigoLido {
   fetch?: 'ok' | 'falhou' | 'pulado';
   /** Quando o último fetch deu certo. */
   fetch_ok_em?: string;
+  /** O fetch falhou: a última linha do erro do git, sem segredo (para dizer por quê). */
+  fetch_erro?: string;
   /** A versão lida antes desta, quando a produção andou. */
   anterior?: { commit: string; curto: string; data?: string };
 }
@@ -404,6 +407,19 @@ export interface OpcoesDoCodigo {
   agora?: Date;
   /** Refazer a descoberta da branch de produção. */
   descobrirDeNovo?: boolean;
+  /** Gravar a descoberta em .ronda/producao.json (o padrão). A atualização automática não grava fora de .ronda/dados. */
+  gravarDescoberta?: boolean;
+}
+
+/** A última linha útil do erro de um comando do git, sem segredo e curta. */
+export function resumoDoErroDoGit(err: unknown): string {
+  const e = err as { stderr?: string | Buffer; message?: string; code?: string; signal?: string };
+  if (e.code === 'ETIMEDOUT' || e.signal === 'SIGTERM') return 'o git não respondeu a tempo';
+  const bruto = `${e.stderr ? String(e.stderr) : ''}`.trim() || e.message || '';
+  const linhas = bruto.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const util = linhas.filter((l) => /^(fatal|error|remote):/i.test(l)).at(-1) ?? linhas.at(-1) ?? '';
+  // Tira usuário e senha de um endereço (https://usuario:token@host) antes de guardar.
+  return mascarar(util.replace(/(\w+:\/\/)[^@\s/]+@/g, '$1')).slice(0, 300);
 }
 
 /** Tira a árvore de um commit (a pasta do projeto, num monorepo) para `destino`, sem tocar no índice nem na pasta. */
@@ -435,8 +451,9 @@ export function prepararCodigo(r: { raiz: string; rondaDir: string; dadosDir: st
   const agora = opcoes.agora ?? new Date();
   const p = pastasDaProducao(r.dadosDir);
   const antes = lerCodigoLido(r.dadosDir);
+  let erroDoFetch: string | undefined;
   const naPasta = (motivo: string): CodigoLido => {
-    const c: CodigoLido = { versao: 1, origem: 'pasta', pasta: r.raiz, lido_em: agora.toISOString(), motivo };
+    const c: CodigoLido = { versao: 1, origem: 'pasta', pasta: r.raiz, lido_em: agora.toISOString(), motivo, ...(erroDoFetch ? { fetch: 'falhou' as const, fetch_erro: erroDoFetch } : {}) };
     mkdirSync(p.dir, { recursive: true });
     writeFileAtomic(p.estado, `${JSON.stringify(c, null, 2)}\n`);
     return c;
@@ -449,7 +466,7 @@ export function prepararCodigo(r: { raiz: string; rondaDir: string; dadosDir: st
     const d = descobrirProducao(r.raiz, { git, rede: modo !== 'nunca', agora });
     if ('semProducao' in d) return naPasta(d.semProducao);
     producao = d.producao;
-    gravarProducao(r.rondaDir, producao);
+    if (opcoes.gravarDescoberta !== false) gravarProducao(r.rondaDir, producao);
   }
   const { remoto } = producao;
   let branch = producao.branch;
@@ -458,7 +475,16 @@ export function prepararCodigo(r: { raiz: string; rondaDir: string; dadosDir: st
   let fetch: CodigoLido['fetch'] = 'pulado';
   let fetchOkEm = antes?.fetch_ok_em;
   const recente = fetchOkEm && agora.getTime() - Date.parse(fetchOkEm) < MINUTOS_ENTRE_FETCH * 60_000 && antes?.branch === branch;
-  const buscar = (b: string) => tenta(git, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', remoto, `+refs/heads/${b}:refs/remotes/${remoto}/${b}`], { timeout: 90_000 }) !== undefined;
+  const buscar = (b: string): boolean => {
+    try {
+      git(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', remoto, `+refs/heads/${b}:refs/remotes/${remoto}/${b}`], { timeout: 90_000 });
+      erroDoFetch = undefined;
+      return true;
+    } catch (err) {
+      erroDoFetch = resumoDoErroDoGit(err);
+      return false;
+    }
+  };
   if (modo === 'sempre' || (modo === 'auto' && !recente)) {
     fetch = buscar(branch) ? 'ok' : 'falhou';
     if (fetch === 'ok') fetchOkEm = agora.toISOString();
@@ -513,6 +539,7 @@ export function prepararCodigo(r: { raiz: string; rondaDir: string; dadosDir: st
     evidencia: `${producao.evidencia}${aviso}`,
     fetch,
     ...(fetchOkEm ? { fetch_ok_em: fetchOkEm } : {}),
+    ...(fetch === 'falhou' && erroDoFetch ? { fetch_erro: erroDoFetch } : {}),
     ...(anterior ? { anterior } : {}),
   };
   writeFileAtomic(p.estado, `${JSON.stringify(c, null, 2)}\n`);
