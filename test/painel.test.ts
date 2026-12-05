@@ -8,7 +8,7 @@ import { addFinding, registrarCorrecao } from '../src/achados.ts';
 import { registrarOlhadas } from '../src/cobertura.ts';
 import { runSituacao } from '../src/comandos/situacao.ts';
 import { lerSituacao } from '../src/painel/dados.ts';
-import { FRASES, paginaDaSituacao } from '../src/painel/pagina.ts';
+import { FRASES, paginaDaSituacao, texto } from '../src/painel/pagina.ts';
 import { aprender, autorizar, marcarEnviada, proporAoRonda } from '../src/automelhoria.ts';
 import { novaPendencia } from '../src/pendencias.ts';
 import { abrirPasta } from '../src/projeto.ts';
@@ -237,6 +237,16 @@ test('a área arquivada sai do painel com o histórico; o achado mostra a prova 
   assert.equal(s.pendencias, 1);
   // A cobertura não conta a parte da área arquivada.
   assert.equal(s.evolucao.conferido.total, 2);
+
+  // Na página: quem usa a área e as regras dela, a prova gravada (sem o corpo da resposta), o nome da classe, a
+  // área que saiu do sistema e a decisão que espera a pessoa.
+  const html = paginaDaSituacao(s);
+  for (const t of ['Quem usa: Aluno.', 'Um aluno nunca vê a nota de outro aluno.', `Comprovação ${e}`, 'Quem tem direito:', 'A tentativa:', v.classeTitulo!, 'Saíram do sistema', 'Fórum', '2 achados no histórico', '1 decisão do seu negócio espera você.', FRASES.pendencias]) {
+    assert.ok(html.includes(texto(t)), t);
+  }
+  assert.doesNotMatch(html, /MARCA-A/);
+  assert.doesNotMatch(html, /Um aluno edita o tópico de outro/);
+  assert.doesNotMatch(html, /\bfuros?\b|\bataques?\b/i);
 });
 
 test('o HTML escapa o que vem dos dados e não leva token nem corpo de resposta', () => {

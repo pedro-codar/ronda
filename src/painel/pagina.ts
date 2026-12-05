@@ -4,7 +4,9 @@
 //
 // De cima para baixo: o cabeçalho (o projeto, a última inspeção e o que está no ar); a linha da autorização, só
 // enquanto falta o sim; os três números; a evolução (três barras); as abas Áreas e Seu negócio; e o que o Ronda
-// aprendeu. Tudo o que vem dos dados passa por `texto()`: tira segredo e escapa o HTML. Com a pessoa, as palavras
+// aprendeu. Cada área diz quem a usa e as regras dela; a que saiu do sistema fica numa lista curta, com o
+// histórico. Cada vulnerabilidade mostra, nos detalhes técnicos, a prova gravada (o controle e a tentativa, sem corpo
+// de resposta). Tudo o que vem dos dados passa por `texto()`: tira segredo e escapa o HTML. Com a pessoa, as palavras
 // são "vulnerabilidade" e "comprovação".
 import type { Aprendizado } from '../automelhoria.ts';
 import { mascarar } from '../guard.ts';
@@ -40,7 +42,22 @@ export const FRASES = {
   inspecionar: 'Ronda, inspecione a segurança do meu sistema.',
   corrigirNegocio: 'Ronda, no meu negócio está errado: ',
   propostas: 'Ronda, me mostre as sugestões para melhorar o Ronda e o texto que seria enviado.',
+  pendencias: 'Ronda, me mostre as decisões que esperam por mim.',
 };
+
+const VEREDITO: Record<string, string> = { vazou: 'conseguiu', protegido: 'foi recusada', inconclusivo: 'inconclusiva' };
+
+/** A prova gravada, em linhas: o controle (quem tem direito) e a tentativa (quem não devia). */
+function provaGravada(a: AchadoNoPainel): string {
+  if (!a.evidencias.length) return a.prova ? `<div><b>Comprovação:</b> ${texto(a.prova)}</div>` : '';
+  return a.evidencias
+    .map(
+      (e) => `<div class="prova"><b>Comprovação ${esc(e.id)}</b> <span class="pequeno">(${esc(e.prova)}; a tentativa ${esc(VEREDITO[e.veredito] ?? e.veredito)})</span>
+        <ul class="lista">${e.controle ? `<li><b>Quem tem direito:</b> ${texto(e.controle)}</li>` : ''}<li><b>A tentativa:</b> ${texto(e.tentativa)}</li></ul>
+        <div>${texto(e.conclusao)}</div></div>`,
+    )
+    .join('');
+}
 
 function pedido(frase: string, rotulo = 'Peça ao Claude Code'): string {
   return `<div class="pedido"><b>${esc(rotulo)}</b> <span class="frase">“${texto(frase)}”</span></div>`;
@@ -57,12 +74,13 @@ function vulnerabilidade(a: AchadoNoPainel): string {
       ${a.descricao ? `<div><div class="rotulo">Descrição</div><div>${texto(a.descricao)}</div></div>` : ''}
       ${a.risco ? `<div><div class="rotulo">Risco</div><div>${texto(a.risco)}</div></div>` : ''}
       ${a.corrigir ? `<div><div class="rotulo">Como corrigir</div><div>${texto(a.corrigir)}</div></div>` : ''}
+      ${!a.corrigir && a.classeConserto ? `<div><div class="rotulo">Como corrigir</div><div>${texto(a.classeConserto)}</div></div>` : ''}
       ${estado ? '' : pedido(a.pedido)}
       <details class="tecnico"><summary>Detalhes técnicos</summary><div class="tecnico-corpo">
         <div><b>Parte:</b> <code>${texto(a.parte)}</code>${a.objetos.length > 1 || a.objetos[0] !== a.parte ? ` · ${a.objetos.map((o) => `<code>${texto(o)}</code>`).join(' ')}` : ''}</div>
-        <div><b>Quem consegue:</b> ${texto(a.atorNome ?? a.ator)}${a.regra ? ` · quebra a regra ${esc(a.regra)}` : ''}${a.classe ? ` · classe ${esc(a.classe)} do catálogo` : ''}</div>
+        <div><b>Quem consegue:</b> ${texto(a.atorNome ?? a.ator)}${a.regra ? ` · quebra a regra ${esc(a.regra)}` : ''}${a.classe ? ` · ${a.classeTitulo ? `${texto(a.classeTitulo)} (<code>${esc(a.classe)}</code>, do catálogo)` : `classe ${esc(a.classe)} do catálogo`}` : ''}</div>
         ${a.causa ? `<div><b>Causa:</b> ${texto(a.causa)}</div>` : ''}
-        ${a.prova ? `<div><b>Comprovação:</b> ${texto(a.prova)}</div>` : ''}
+        ${provaGravada(a)}
         <div class="pequeno">Última anotação (${esc(dia(a.ultimo.data))}): ${texto(a.ultimo.nota)}</div>
       </div></details>
     </div>
@@ -96,6 +114,8 @@ function area(a: AreaNoPainel, primeira: boolean): string {
     <summary><span class="status ${CLASSE_DO_STATUS[a.status]}">${esc(ROTULO_DO_STATUS[a.status])}</span><span class="nome">${texto(a.titulo)}</span>${a.desatualizada ? '<span class="chip-velha">mudou no ar depois da inspeção</span>' : ''}<span class="rodape">${esc(rodape)}</span></summary>
     <div class="area-corpo">
       ${a.descricao ? `<p class="explica">${texto(a.descricao)}</p>` : ''}
+      ${a.atores.length ? `<p class="pequeno">Quem usa: ${a.atores.map(texto).join(', ')}.</p>` : ''}
+      ${a.regras.length ? `<ul class="regras">${a.regras.map((r) => `<li class="regra r-${r.estado}"><span class="marca">${MARCA_DA_REGRA[r.estado]}</span><span>${texto(r.texto)}</span></li>`).join('')}</ul>` : ''}
       ${a.vulnerabilidades.length ? `<h3>Vulnerabilidades (${a.vulnerabilidades.length})</h3>${a.vulnerabilidades.map(vulnerabilidade).join('\n')}` : ''}
       ${a.suspeitas.length ? `<h3>Suspeitas (${a.suspeitas.length})</h3><p class="pequeno">O código indica, mas ainda falta comprovar. Não entram na contagem de vulnerabilidades.</p>${a.suspeitas.map(suspeita).join('\n')}` : ''}
       ${!a.vulnerabilidades.length && !a.suspeitas.length ? `<p class="pequeno">${vazio}</p>` : ''}
@@ -221,6 +241,8 @@ const CSS = `
   .pedido b { font-size:12px; color:var(--azul-t); } .pedido .frase { user-select:all; }
   details.tecnico { border-top:1px solid var(--borda); padding-top:6px; } details.tecnico > summary { padding:4px 0; font-size:13px; color:var(--destaque); }
   .tecnico-corpo { display:grid; gap:6px; font-size:13px; }
+  .prova { border-left:3px solid var(--borda); padding-left:8px; display:grid; gap:2px; }
+  .arquivadas { margin-top:8px; font-size:14px; color:var(--cinza-t); }
   .atores { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:10px; }
   .ator { background:var(--cartao); border:1px solid var(--borda); border-radius:10px; padding:10px 12px; font-size:14px; }
   .ator-nome { font-weight:700; } .rotulo-pode { font-size:12px; font-weight:700; color:var(--apagado); margin-top:6px; }
@@ -271,6 +293,7 @@ export function paginaDaSituacao(s: Situacao, versao = ''): string {
   </header>
   ${avisos}
   ${autorizar}
+  ${s.pendencias ? `<div class="autorizar"><b>${s.pendencias === 1 ? '1 decisão do seu negócio espera você.' : `${s.pendencias} decisões do seu negócio esperam você.`}</b><span class="pequeno">A inspeção segue sem elas; a resposta entra na próxima rodada.</span>${pedido(FRASES.pendencias)}</div>` : ''}
   ${inicio}
   <div class="numeros">
     <div class="numero"><b>${n.vulnerabilidades}</b><span>${n.vulnerabilidades === 1 ? 'vulnerabilidade comprovada' : 'vulnerabilidades comprovadas'}</span></div>
@@ -292,6 +315,13 @@ export function paginaDaSituacao(s: Situacao, versao = ''): string {
     <div class="painel p-areas">
       ${s.areas.length ? '<p class="pequeno">As áreas mais graves aparecem primeiro. Vulnerabilidade é o que foi comprovado; suspeita é o que o código indica e ainda falta comprovar.</p>' : '<p class="pequeno">As áreas do sistema aparecem aqui depois da primeira inspeção.</p>'}
       ${s.areas.map((a, i) => area(a, i === 0)).join('\n')}
+      ${
+        s.arquivadas.length
+          ? `<div class="arquivadas"><b>Saíram do sistema</b> <span class="pequeno">(a tela não existe mais no que está no ar; o histórico fica guardado)</span><ul class="lista">${s.arquivadas
+              .map((a) => `<li>${texto(a.titulo)} <span class="pequeno">desde ${esc(dia(a.em))}: ${texto(a.motivo)}${a.achados ? `; ${plural(a.achados, 'achado', 'achados')} no histórico` : ''}</span></li>`)
+              .join('')}</ul></div>`
+          : ''
+      }
     </div>
     <div class="painel p-negocio">
       ${seuNegocio(s)}
