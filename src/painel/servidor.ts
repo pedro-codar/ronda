@@ -1,0 +1,365 @@
+// O painel ao vivo (`ronda painel`): um servidor HTTP do próprio Node, só em 127.0.0.1, numa porta livre, com uma
+// chave aleatória no caminho. Abrir o painel já é ao vivo: a página busca o que está no ar ao abrir e, enquanto
+// estiver visível, de 15 em 15 minutos (o `ronda atualizar`, num processo à parte). Fechada a página, nada roda: ela
+// manda sinal de vida a cada 30 s, e o servidor sai depois de 2 min sem sinal (também se ninguém abrir).
+//
+// O que ele recusa: o Host que não é 127.0.0.1:<porta> nem localhost:<porta> (DNS rebinding), o pedido sem a chave,
+// a atualização que não é POST e o POST de outra origem. Não há CORS. Só lê o projeto e só escreve em .ronda/dados/
+// (o painel.json, que diz onde ele está, e o que o `ronda atualizar` grava). Uma trava por projeto: abrir de novo
+// reaproveita o servidor que já está de pé.
+import { spawn } from 'node:child_process';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { rmSync } from 'node:fs';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { readFileSettled, writeFileAtomic } from '../lock.ts';
+import type { Projeto, Saida } from '../comandos/comum.ts';
+import { lerSituacao } from './dados.ts';
+import { BUSCANDO, CSP_AO_VIVO, conteudoDoPainel, linhaAoVivo, PEDIDO_AO_VIVO, paginaDaSituacao } from './pagina.ts';
+
+/** O CLI do Ronda (o servidor e a atualização rodam por ele, em processos à parte). */
+const CLI = join(import.meta.dirname, '..', 'cli.ts');
+
+export const SINAL_MS = 30_000;
+export const SILENCIO_MS = 2 * 60_000;
+export const A_CADA_MS = 15 * 60_000;
+
+// ---------------------------------------------------------------------------------------------------------
+// Onde o servidor está: .ronda/dados/painel.json
+
+export interface RegistroDoPainel {
+  versao: 1;
+  pid: number;
+  porta: number;
+  chave: string;
+  url: string;
+  projeto: string;
+  iniciado_em: string;
+}
+
+export const arquivoDoPainel = (dadosDir: string): string => join(dadosDir, 'painel.json');
+
+export function lerRegistro(dadosDir: string): RegistroDoPainel | undefined {
+  try {
+    const t = readFileSettled(arquivoDoPainel(dadosDir));
+    if (!t) return undefined;
+    const r = JSON.parse(t) as RegistroDoPainel;
+    return r.versao === 1 && Number.isInteger(r.porta) && typeof r.chave === 'string' ? r : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** O servidor do registro está de pé e é deste projeto? */
+export async function painelDePe(p: Projeto): Promise<RegistroDoPainel | undefined> {
+  const r = lerRegistro(p.dadosDir);
+  if (!r) return undefined;
+  try {
+    const resp = await fetch(`http://127.0.0.1:${r.porta}/${r.chave}/vivo`, { signal: AbortSignal.timeout(2_000) });
+    if (!resp.ok) return undefined;
+    const d = (await resp.json()) as { ronda?: string; projeto?: string };
+    return d.ronda === 'painel' && d.projeto === p.raiz ? r : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// O script da página ao vivo (servido em <chave>/painel.js; a CSP só deixa rodar o que vem do próprio servidor)
+
+export const SCRIPT_AO_VIVO = `'use strict';
+(() => {
+  const A_CADA = ${A_CADA_MS};
+  const SINAL = ${SINAL_MS};
+  const BUSCANDO = ${JSON.stringify(BUSCANDO)};
+  const DESLIGADO = ${JSON.stringify(`O painel ao vivo foi desligado. Para ver de novo, peça ao Claude “${PEDIDO_AO_VIVO}”.`)};
+  const estado = document.getElementById('estado');
+  const botao = document.getElementById('atualizar');
+  const conteudo = document.getElementById('conteudo');
+  let ultima = 0;
+  let buscando = false;
+  let desligado = false;
+  const mostrar = (texto, erro) => {
+    estado.textContent = texto;
+    estado.classList.toggle('vivo-erro', Boolean(erro));
+  };
+  const caiu = () => {
+    desligado = true;
+    botao.disabled = true;
+    mostrar(DESLIGADO, true);
+  };
+  // Troca o conteúdo e reabre o que estava aberto.
+  const trocar = (html) => {
+    const abertos = [...conteudo.querySelectorAll('details[open][data-id]')].map((d) => d.getAttribute('data-id'));
+    conteudo.innerHTML = html;
+    for (const id of abertos) {
+      const d = conteudo.querySelector('details[data-id="' + CSS.escape(id) + '"]');
+      if (d) d.open = true;
+    }
+  };
+  const atualizar = async () => {
+    if (buscando || desligado) return;
+    buscando = true;
+    botao.disabled = true;
+    mostrar(BUSCANDO, false);
+    try {
+      const r = await fetch('atualizar', { method: 'POST' });
+      if (r.status === 404) return caiu();
+      const d = await r.json();
+      if (d.conteudo) trocar(d.conteudo);
+      mostrar(d.linha, d.erro);
+    } catch {
+      caiu();
+    } finally {
+      ultima = Date.now();
+      buscando = false;
+      if (!desligado) botao.disabled = false;
+    }
+  };
+  const seVenceu = () => {
+    if (!document.hidden && Date.now() - ultima >= A_CADA) atualizar();
+  };
+  botao.addEventListener('click', atualizar);
+  document.addEventListener('visibilitychange', seVenceu);
+  setInterval(seVenceu, 30000);
+  setInterval(() => {
+    if (desligado) return;
+    fetch('sinal', { method: 'POST' }).then((r) => { if (!r.ok) caiu(); }, caiu);
+  }, SINAL);
+  atualizar();
+})();
+`;
+
+// ---------------------------------------------------------------------------------------------------------
+// O servidor
+
+/** Roda a atualização. Devolve a última linha do erro quando ela falhou de um jeito que o painel não registra. */
+export type Atualizador = () => Promise<string | undefined>;
+
+/** O `ronda atualizar` num processo à parte, sem janela: o servidor segue respondendo enquanto o git busca. */
+export function atualizarEmProcesso(p: Projeto): Atualizador {
+  return () =>
+    new Promise((resolve) => {
+      let erro = '';
+      const filho = spawn(process.execPath, [CLI, 'atualizar', '--projeto', p.raiz], { cwd: p.raiz, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true, timeout: 5 * 60_000 });
+      filho.stderr.setEncoding('utf8').on('data', (t: string) => {
+        erro = (erro + t).slice(-2_000);
+      });
+      filho.on('error', (e) => resolve(e.message));
+      filho.on('close', (codigo) => resolve(codigo === 0 ? undefined : erro.trim().split(/\r?\n/).at(-1) || 'a atualização falhou'));
+    });
+}
+
+export interface OpcoesDoServidor {
+  versao?: string;
+  atualizar?: Atualizador;
+  /** Quanto tempo sem sinal até sair, e de quanto em quanto conferir (nos testes, curtos). */
+  silencioMs?: number;
+  conferirMs?: number;
+  /** Nos testes: sem git. */
+  semGit?: boolean;
+}
+
+export interface ServidorDoPainel {
+  url: string;
+  porta: number;
+  chave: string;
+  fechar: () => Promise<void>;
+  /** Resolve quando o servidor sai (pela falta de sinal ou pelo fechar). */
+  fechado: Promise<void>;
+}
+
+const CABECALHOS = {
+  'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'X-Frame-Options': 'DENY',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+};
+
+function responder(res: ServerResponse, status: number, tipo: string, corpo: string, extra: Record<string, string> = {}): void {
+  res.writeHead(status, {
+    ...CABECALHOS,
+    'Content-Security-Policy': tipo.startsWith('text/html') ? `${CSP_AO_VIVO}; frame-ancestors 'none'` : "default-src 'none'; frame-ancestors 'none'",
+    'Content-Type': tipo,
+    'Content-Length': Buffer.byteLength(corpo),
+    ...extra,
+  });
+  res.end(corpo);
+}
+
+export async function iniciarServidor(p: Projeto, o: OpcoesDoServidor = {}): Promise<ServidorDoPainel> {
+  const chave = randomBytes(24).toString('base64url');
+  const chaveBuf = Buffer.from(chave);
+  const confere = (k: string) => {
+    const b = Buffer.from(k);
+    return b.length === chaveBuf.length && timingSafeEqual(b, chaveBuf);
+  };
+  const atualizador = o.atualizar ?? atualizarEmProcesso(p);
+  const situacao = () => lerSituacao(p, o.semGit ? { semGit: true } : {});
+  let emCurso: Promise<string | undefined> | undefined;
+  const atualizar = () => (emCurso ??= atualizador().finally(() => (emCurso = undefined)));
+  let ultimoSinal = Date.now();
+  let porta = 0;
+  const hosts = () => new Set([`127.0.0.1:${porta}`, `localhost:${porta}`]);
+
+  const tratar = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    req.resume();
+    const host = (req.headers.host ?? '').toLowerCase();
+    if (!hosts().has(host)) return responder(res, 421, 'text/plain; charset=utf-8', 'Endereço não reconhecido.');
+    const caminho = (req.url ?? '/').split('?')[0]!;
+    const [, k = '', rota, ...resto] = caminho.split('/');
+    if (!confere(k) || resto.length) return responder(res, 404, 'text/plain; charset=utf-8', 'Não encontrado.');
+    ultimoSinal = Date.now();
+    const metodo = req.method ?? 'GET';
+    const so = (m: string) => {
+      if (metodo === m) return true;
+      responder(res, 405, 'text/plain; charset=utf-8', 'Método não permitido.', { Allow: m });
+      return false;
+    };
+    if (rota === undefined) return responder(res, 302, 'text/plain; charset=utf-8', '', { Location: `/${chave}/` });
+    switch (rota) {
+      case '':
+        if (so('GET')) responder(res, 200, 'text/html; charset=utf-8', paginaDaSituacao(situacao(), o.versao, { script: 'painel.js' }));
+        return;
+      case 'painel.js':
+        if (so('GET')) responder(res, 200, 'text/javascript; charset=utf-8', SCRIPT_AO_VIVO);
+        return;
+      case 'vivo':
+        if (so('GET')) responder(res, 200, 'application/json; charset=utf-8', JSON.stringify({ ronda: 'painel', projeto: p.raiz }));
+        return;
+      case 'sinal':
+      case 'atualizar': {
+        if (!so('POST')) return;
+        // O POST só vale da própria página (sem Origin, de uma ferramenta local; com Origin, só a deste servidor).
+        const origem = req.headers.origin;
+        if (origem !== undefined && !hosts().has(origem.toLowerCase().replace(/^http:\/\//, ''))) return responder(res, 403, 'text/plain; charset=utf-8', 'Origem recusada.');
+        if (rota === 'sinal') {
+          res.writeHead(204, CABECALHOS).end();
+          return;
+        }
+        try {
+          const falha = await atualizar();
+          const s = situacao();
+          const linha = linhaAoVivo(s);
+          const final = falha && !linha.erro ? { texto: `${linha.texto} · Não consegui atualizar: ${falha}`, erro: true } : linha;
+          responder(res, 200, 'application/json; charset=utf-8', JSON.stringify({ linha: final.texto, erro: final.erro, conteudo: conteudoDoPainel(s, o.versao, true) }));
+        } catch (e) {
+          responder(res, 500, 'application/json; charset=utf-8', JSON.stringify({ linha: `Não consegui montar o painel: ${(e as Error).message}`, erro: true }));
+        }
+        return;
+      }
+      default:
+        return responder(res, 404, 'text/plain; charset=utf-8', 'Não encontrado.');
+    }
+  };
+
+  const servidor = createServer((req, res) => {
+    tratar(req, res).catch(() => {
+      if (!res.headersSent) responder(res, 500, 'text/plain; charset=utf-8', 'Erro.');
+      else res.end();
+    });
+  });
+  servidor.headersTimeout = 10_000;
+  servidor.requestTimeout = 10 * 60_000;
+  await new Promise<void>((resolve, reject) => {
+    servidor.once('error', reject);
+    servidor.listen(0, '127.0.0.1', () => resolve());
+  });
+  porta = (servidor.address() as AddressInfo).port;
+  const url = `http://127.0.0.1:${porta}/${chave}/`;
+  writeFileAtomic(arquivoDoPainel(p.dadosDir), `${JSON.stringify({ versao: 1, pid: process.pid, porta, chave, url, projeto: p.raiz, iniciado_em: new Date().toISOString() } satisfies RegistroDoPainel, null, 2)}\n`);
+
+  let sair!: () => void;
+  const fechado = new Promise<void>((r) => (sair = r));
+  let fechando = false;
+  const fechar = async (): Promise<void> => {
+    if (fechando) return fechado;
+    fechando = true;
+    clearInterval(relogio);
+    // Só apaga o registro se ainda for o deste servidor.
+    if (lerRegistro(p.dadosDir)?.chave === chave) rmSync(arquivoDoPainel(p.dadosDir), { force: true });
+    servidor.close(() => sair());
+    servidor.closeAllConnections();
+    return fechado;
+  };
+  const silencio = o.silencioMs ?? SILENCIO_MS;
+  const relogio = setInterval(() => {
+    if (!emCurso && Date.now() - ultimoSinal > silencio) void fechar();
+  }, o.conferirMs ?? 5_000);
+  relogio.unref();
+  return { url, porta, chave, fechar, fechado };
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Abrir: reaproveita o que está de pé, ou sobe um servidor desacoplado (sobrevive ao comando que o chamou)
+
+/** Abre um endereço (ou arquivo) no navegador padrão. Sem navegador (CI, terminal remoto), o endereço já foi impresso. */
+export function abrirNoNavegador(alvo: string): void {
+  const [cmd, args] = process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', `"${alvo}"`]] : process.platform === 'darwin' ? ['open', [alvo]] : ['xdg-open', [alvo]];
+  try {
+    const f = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true });
+    f.on('error', () => {});
+    f.unref();
+  } catch {
+    // sem navegador
+  }
+}
+
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Sobe `ronda painel servir` num processo desacoplado, sem janela, e espera ele dizer onde está. */
+export async function subirDesacoplado(p: Projeto, esperaMs = 15_000): Promise<RegistroDoPainel> {
+  const filho = spawn(process.execPath, [CLI, 'painel', 'servir', '--projeto', p.raiz], { cwd: p.raiz, detached: true, stdio: 'ignore', windowsHide: true });
+  let saiu = false;
+  filho.on('exit', () => (saiu = true));
+  filho.on('error', () => (saiu = true));
+  filho.unref();
+  const ate = Date.now() + esperaMs;
+  while (Date.now() < ate) {
+    await esperar(150);
+    const r = await painelDePe(p);
+    if (r) return r;
+    // Saiu sem ficar de pé (um outro servidor ganhou a corrida e já foi visto acima, ou deu erro).
+    if (saiu) break;
+  }
+  throw new Error('o servidor do painel não respondeu');
+}
+
+export interface OpcoesDeAbrir {
+  subir?: (p: Projeto) => Promise<Pick<RegistroDoPainel, 'url' | 'porta'>>;
+  abrir?: (url: string) => void;
+}
+
+export async function abrirPainel(p: Projeto, o: OpcoesDeAbrir = {}): Promise<{ url: string; porta: number; reaproveitado: boolean }> {
+  const dePe = await painelDePe(p);
+  const r = dePe ?? (await (o.subir ?? subirDesacoplado)(p));
+  (o.abrir ?? abrirNoNavegador)(r.url);
+  return { url: r.url, porta: r.porta, reaproveitado: Boolean(dePe) };
+}
+
+/** `ronda painel`: abre o painel ao vivo e diz o endereço. */
+export async function runPainel(p: Projeto, o: OpcoesDeAbrir & { foto: string }, out: Saida, err: Saida = out): Promise<number> {
+  try {
+    const { url, porta, reaproveitado } = await abrirPainel(p, o);
+    out(`Painel ao vivo: ${url}${reaproveitado ? ' (já estava aberto: é o mesmo endereço)' : ''}`);
+    out('Ele mostra o que está no ar e se atualiza enquanto a página estiver aberta; fechada a página, ele se desliga sozinho.');
+    out(`Se o Claude Code roda em outra máquina: ssh -L ${porta}:127.0.0.1:${porta} <a máquina>, e abra o mesmo endereço aqui.`);
+    return 0;
+  } catch (e) {
+    err(`Não consegui abrir o painel ao vivo (${(e as Error).message}). A foto do painel está em ${o.foto}.`);
+    return 1;
+  }
+}
+
+/** `ronda painel servir`: o próprio servidor (é o que `subirDesacoplado` roda). Sai quando a página fecha. */
+export async function runServir(p: Projeto, o: OpcoesDoServidor = {}): Promise<number> {
+  if (await painelDePe(p)) return 0;
+  const s = await iniciarServidor(p, o);
+  const parar = () => void s.fechar();
+  process.once('SIGINT', parar);
+  process.once('SIGTERM', parar);
+  await s.fechado;
+  return 0;
+}

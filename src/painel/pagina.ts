@@ -1,6 +1,9 @@
-// A página do painel: um HTML só, com o CSS dentro, sem script e sem nada da internet (a CSP não deixa carregar
-// nem rodar nada; as abas são botões de rádio). Fica em .ronda/dados/situacao.html, fora do git do projeto, porque
-// mostra vulnerabilidades.
+// A página do painel: um HTML só, com o CSS dentro e nada da internet. Duas formas:
+//   - a foto (.ronda/dados/situacao.html, fora do git do projeto, porque mostra vulnerabilidades): sem script, a CSP
+//     não deixa carregar nem rodar nada; no topo, "Foto de 05/12, 14:05" e como ver ao vivo;
+//   - ao vivo, servida pelo painel ao vivo (src/painel/servidor.ts): a mesma página com a linha "Reflete o que está
+//     no ar · atualizado às 14:05", o botão "Atualizar agora" e um script pequeno servido pelo próprio servidor
+//     (script-src 'self'), que busca o ar ao abrir e de 15 em 15 minutos e troca o conteúdo (#conteudo).
 //
 // De cima para baixo: o cabeçalho (o projeto, a última inspeção e o que está no ar); os avisos, só quando existem
 // (entre eles, as correções que ainda não estão no ar); a linha da autorização, só enquanto falta o sim; os três
@@ -11,7 +14,7 @@
 // de resposta). Tudo o que vem dos dados passa por `texto()`: tira segredo e escapa o HTML. Com a pessoa, as palavras
 // são "vulnerabilidade" e "comprovação". O mapa do negócio e o aprendizado continuam em .ronda/, fora da página.
 import { DANGERS, O_QUE_DEFINE_A_GRAVIDADE } from '../achados.ts';
-import { fraseDoErro } from '../agenda.ts';
+import { fraseDoErro } from '../atualizacao.ts';
 import { mascarar } from '../guard.ts';
 import { ROTULO_DA_REGRA } from '../negocio.ts';
 import { ROTULO_DO_STATUS, type AchadoNoPainel, type AreaNoPainel, type Situacao } from './dados.ts';
@@ -69,7 +72,7 @@ function pedido(frase: string, rotulo = 'Peça ao Claude Code'): string {
 
 function vulnerabilidade(a: AchadoNoPainel): string {
   const estado = a.publicacao === 'aguardando' ? 'corrigida no código, aguardando publicação' : a.publicacao === 'publicada' ? 'corrigida no ar, falta refazer a comprovação' : '';
-  return `<details class="item">
+  return `<details class="item" data-id="achado:${esc(a.id)}">
     <summary><span class="sev s-${a.perigo ?? 'sem'}">${esc(GRAVIDADE[a.perigo ?? ''] ?? 'Sem gravidade')}</span><span class="titulo">${texto(a.titulo)}</span><span class="pequeno">${esc(COMO_FOI[a.nivel] ?? a.nivel)}${estado ? ` · ${esc(estado)}` : ''}</span><span class="fid">${esc(a.id)}</span></summary>
     <div class="corpo">
       ${a.descricao ? `<div><div class="rotulo">Descrição</div><div>${texto(a.descricao)}</div></div>` : ''}
@@ -89,7 +92,7 @@ function vulnerabilidade(a: AchadoNoPainel): string {
 }
 
 function suspeita(a: AchadoNoPainel): string {
-  return `<details class="item susp">
+  return `<details class="item susp" data-id="achado:${esc(a.id)}">
     <summary><span class="sev-susp">Suspeita</span><span class="titulo">${texto(a.titulo)}</span>${a.perigo ? `<span class="pequeno">gravidade provável: ${esc((GRAVIDADE[a.perigo] ?? '').toLowerCase())}</span>` : ''}<span class="fid">${esc(a.id)}</span></summary>
     <div class="corpo">
       ${a.motivo ? `<div><div class="rotulo">Por que ainda é suspeita</div><div>${texto(a.motivo)}</div></div>` : ''}
@@ -105,19 +108,8 @@ export function fraseDasCorrecoes(n: number): string {
   return n === 1 ? '1 correção ainda não está no ar' : `${n} correções ainda não estão no ar`;
 }
 
-/** O que o símbolo da área diz, no balão (mouse e foco) e no aria-label. */
-export function dicaDoSinal(a: Pick<AreaNoPainel, 'sinal' | 'ultima'>): string {
-  const em = a.ultima ? dia(a.ultima) : '';
-  if (a.sinal === 'nunca') return 'Ainda não inspecionada.';
-  if (a.sinal === 'mudou') return `O código desta área mudou no ar depois da inspeção${em ? ` de ${em}` : ''}: vale olhar de novo.`;
-  return `Conferida na versão que está no ar${em ? ` (inspecionada em ${em})` : ''}.`;
-}
-
-/** O símbolo de estado da área: verde (em dia), âmbar (mudou no ar) ou cinza vazado (não inspecionada). */
-function sinalDaArea(a: AreaNoPainel): string {
-  const dica = esc(dicaDoSinal(a));
-  return `<span class="dica dica-area"><span class="sinal si-${a.sinal}" tabindex="0" role="img" aria-label="${dica}"></span><span class="balao" aria-hidden="true">${dica}</span></span>`;
-}
+/** A etiqueta da área cujo código mudou no ar depois da inspeção. */
+export const MUDOU_NO_AR = 'Mudou no ar, falta conferir';
 
 function area(a: AreaNoPainel): string {
   const contagem = [a.vulnerabilidades.length ? plural(a.vulnerabilidades.length, 'vulnerabilidade', 'vulnerabilidades') : '', a.suspeitas.length ? plural(a.suspeitas.length, 'suspeita', 'suspeitas') : ''].filter(Boolean).join(' · ');
@@ -131,8 +123,8 @@ function area(a: AreaNoPainel): string {
         : 'Nenhuma vulnerabilidade aberta até onde o Ronda olhou.';
   const proximo = a.status === 'nunca' ? `Ronda, inspecione a área ${a.titulo}.` : a.vulnerabilidades.length ? `Ronda, corrija as vulnerabilidades da área ${a.titulo}.` : `Ronda, inspecione de novo a área ${a.titulo}.`;
   const foraDoAr = a.vulnerabilidades.filter((f) => f.publicacao === 'aguardando').length;
-  return `<details class="area">
-    <summary>${sinalDaArea(a)}<span class="status ${CLASSE_DO_STATUS[a.status]}">${esc(ROTULO_DO_STATUS[a.status])}</span><span class="nome">${texto(a.titulo)}</span>${foraDoAr ? `<span class="chip-velha">${esc(fraseDasCorrecoes(foraDoAr))}</span>` : ''}<span class="rodape">${esc(rodape)}</span></summary>
+  return `<details class="area" data-id="area:${esc(a.nome)}">
+    <summary><span class="status ${CLASSE_DO_STATUS[a.status]}">${esc(ROTULO_DO_STATUS[a.status])}</span><span class="nome">${texto(a.titulo)}</span>${a.mudouNoAr ? `<span class="chip-velha">${esc(MUDOU_NO_AR)}</span>` : ''}${foraDoAr ? `<span class="chip-velha">${esc(fraseDasCorrecoes(foraDoAr))}</span>` : ''}<span class="rodape">${esc(rodape)}</span></summary>
     <div class="area-corpo">
       ${a.descricao ? `<p class="explica">${texto(a.descricao)}</p>` : ''}
       ${a.atores.length ? `<p class="pequeno">Quem usa: ${a.atores.map(texto).join(', ')}.</p>` : ''}
@@ -175,10 +167,13 @@ function placarDaGravidade(n: Situacao['numeros']): string {
   return `<div class="gravidades" role="group" aria-label="Vulnerabilidades comprovadas por gravidade">${cartoes}</div>${sem}`;
 }
 
-function cabecalhoDoAr(s: Situacao): string {
+function cabecalhoDoAr(s: Situacao, aoVivo: boolean): string {
   const c = s.ar.codigo;
   if (c?.origem === 'producao') {
-    return `<p class="ar">Reflete o que está no ar${s.ar.publicadoEm ? ` (publicado em ${esc(dataBr(s.ar.publicadoEm))})` : ''}. <details class="de-onde"><summary>de onde vem</summary>${texto(s.ar.frase)}</details></p>`;
+    const deOnde = `<details class="de-onde"><summary>de onde vem</summary>${texto(s.ar.frase)}</details>`;
+    // Ao vivo, a linha de cima já diz "Reflete o que está no ar".
+    if (aoVivo) return `<div class="ar">${s.ar.publicadoEm ? `Versão publicada em ${esc(dataBr(s.ar.publicadoEm))}. ` : ''}${deOnde}</div>`;
+    return `<div class="ar">Reflete o que está no ar${s.ar.publicadoEm ? ` (publicado em ${esc(dataBr(s.ar.publicadoEm))})` : ''}. ${deOnde}</div>`;
   }
   return `<p class="ar">${texto(s.ar.frase)}</p>`;
 }
@@ -193,37 +188,41 @@ export function horaCurta(iso: string, referencia: string): string {
   return mesmoDia ? hora : `${p(t.getDate())}/${p(t.getMonth() + 1)}, ${hora}`;
 }
 
-/** A explicação de "Como manter atualizado" (o painel desligado). */
-export const COMO_MANTER =
-  'O painel não acompanha o que está no ar sozinho: ele mostra a última leitura. Peça ao Claude “liga a atualização automática do Ronda”: de hora em hora ele só lê o que está no ar e atualiza esta página, sem inspecionar nem mudar nada, e desliga quando você pedir.';
+/** A hora com o dia, sempre: "05/12, 14:05". */
+const horaComDia = (iso: string): string => horaCurta(iso, '1970-01-01T00:00:00Z');
 
-/** O indicador ao lado de "Áreas": o painel acompanha o ar, está parado numa foto, ou não consegue ler. */
-function indicadorDaAtualizacao(s: Situacao): string {
-  const u = s.atualizacao;
-  const hora = (iso: string) => horaCurta(iso, s.geradoEm);
-  if (u.estado === 'ligada') {
-    const h = u.em ? hora(u.em) : '';
-    return `<p class="vigia v-ligada" role="status"><span class="luz" aria-hidden="true"></span><span>Acompanhando o que está no ar${h ? ` · atualizado ${h.includes('/') ? 'em' : 'às'} ${esc(h)}` : ''}</span></p>`;
-  }
-  if (u.estado === 'erro' && u.erro) {
-    return `<p class="vigia v-erro" role="status"><span class="luz" aria-hidden="true"></span><span>${texto(fraseDoErro(u.erro, hora))}</span></p>`;
-  }
-  const foto = u.em ? horaCurta(u.em, '1970-01-01T00:00:00Z') : '';
-  return `<div class="vigia v-desligada"><span class="luz" aria-hidden="true"></span><span>Painel parado na foto${foto ? ` de ${esc(foto)}` : ''}</span><details class="vigia-mais"><summary>Como manter atualizado</summary><p class="vigia-texto">${esc(COMO_MANTER)}</p></details></div>`;
+/** O pedido para ver ao vivo, na foto. */
+export const PEDIDO_AO_VIVO = 'abre o painel do Ronda';
+
+/** O destaque da foto (situacao.html): de quando é, e como ver ao vivo. */
+function destaqueDaFoto(s: Situacao): string {
+  const e = s.atualizacao.erro;
+  return `<p class="foto"><b>Foto de ${esc(horaComDia(s.atualizacao.em))}</b>${e ? ` · ${texto(fraseDoErro(e))}` : ''}<br><span class="pequeno">Para ver ao vivo, peça ao Claude “${esc(PEDIDO_AO_VIVO)}”.</span></p>`;
 }
+
+/** A linha do painel ao vivo, depois de buscar o ar: "Reflete o que está no ar · atualizado às 14:05", e o erro. */
+export function linhaAoVivo(s: Situacao): { texto: string; erro: boolean } {
+  const e = s.atualizacao.erro;
+  if (s.ar.codigo?.origem !== 'producao') return { texto: mascarar(e ? fraseDoErro(e) : s.ar.frase), erro: true };
+  const h = horaCurta(s.atualizacao.em, s.geradoEm);
+  const base = `Reflete o que está no ar · atualizado ${h.includes('/') ? 'em' : 'às'} ${h}`;
+  return e ? { texto: `${base} · ${mascarar(fraseDoErro(e))}`, erro: true } : { texto: base, erro: false };
+}
+
+/** O que a página ao vivo mostra antes da primeira busca terminar. */
+export const BUSCANDO = 'Buscando o que está no ar…';
 
 const CSS = `
   :root { --fundo:#f6f7f9; --cartao:#fff; --texto:#1b1f24; --apagado:#5b6470; --borda:#dfe3e8; --codigo:#eceef1; --destaque:#3f5f9e;
     --verm-f:#f8ebea; --verm-t:#8a3a33; --verde-f:#e9f2ec; --verde-t:#2f5e40; --azul-f:#e9eef8; --azul-t:#36518a; --cinza-f:#eceef1; --cinza-t:#4a525c; --aviso:#f8f3e6; --pedido:#f3f6fb; --pedido-b:#d3dcec;
-    --g-critico:#cf968f; --g-alto:#e6c2bd; --g-medio:#c4cad2; --g-baixo:#dfe3e8;
-    --luz-verde:#2e9d5a; --luz-verde-halo:rgba(46,157,90,.16); --luz-ambar:#d39a2c; --luz-ambar-halo:rgba(211,154,44,.2); --luz-cinza:#a3abb5; }
+    --g-critico:#cf968f; --g-alto:#e6c2bd; --g-medio:#c4cad2; --g-baixo:#dfe3e8; }
   @media (prefers-color-scheme: dark) { :root { --fundo:#111418; --cartao:#1a1e24; --texto:#e6e9ed; --apagado:#9aa3ae; --borda:#2c323a; --codigo:#232830; --destaque:#9fb4de;
     --verm-f:#33201e; --verm-t:#e3aaa3; --verde-f:#19291f; --verde-t:#9ccbad; --azul-f:#1c2538; --azul-t:#aebfe3; --cinza-f:#2a3038; --cinza-t:#b8c0ca; --aviso:#302816; --pedido:#1b2230; --pedido-b:#2f3a4e;
-    --g-critico:#8c4d46; --g-alto:#5f3d39; --g-medio:#4a525c; --g-baixo:#353b44;
-    --luz-verde:#4cc47c; --luz-verde-halo:rgba(76,196,124,.18); --luz-ambar:#e0ac45; --luz-ambar-halo:rgba(224,172,69,.2); --luz-cinza:#6b7480; } }
+    --g-critico:#8c4d46; --g-alto:#5f3d39; --g-medio:#4a525c; --g-baixo:#353b44; } }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--fundo); color:var(--texto); font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
   main { max-width:1040px; margin:0 auto; padding:20px 16px 48px; display:flex; flex-direction:column; gap:16px; }
+  .conteudo { display:flex; flex-direction:column; gap:16px; }
   h1 { font-size:24px; margin:0 0 2px; } h2 { font-size:18px; margin:0 0 8px; } h3 { font-size:14px; margin:14px 0 6px; }
   p { margin:0; } code { font-family:ui-monospace,Consolas,monospace; font-size:13px; background:var(--codigo); border-radius:4px; padding:0 5px; overflow-wrap:anywhere; }
   .pequeno { color:var(--apagado); font-size:13px; }
@@ -251,23 +250,11 @@ const CSS = `
   @media (max-width:560px) { .grav:nth-child(odd) .balao { left:0; right:auto; } .grav:nth-child(even) .balao { left:auto; right:0; } }
   .publicacao { font-size:13px; color:var(--cinza-t); border-left:3px solid var(--borda); padding:2px 10px; }
   .areas { display:flex; flex-direction:column; gap:8px; }
-  .areas-topo { display:flex; flex-wrap:wrap; align-items:center; gap:4px 16px; } .areas-topo h2 { margin:0; }
-  .vigia { position:relative; display:inline-flex; align-items:flex-start; gap:4px 8px; margin:0; font-size:13px; line-height:20px; color:var(--apagado); }
-  .v-desligada { flex-wrap:wrap; }
-  .luz { width:10px; height:10px; margin-top:5px; border-radius:999px; flex:none; }
-  .v-ligada .luz { background:var(--luz-verde); box-shadow:0 0 0 3px var(--luz-verde-halo), 0 0 9px var(--luz-verde); }
-  .v-erro .luz { background:var(--luz-ambar); box-shadow:0 0 0 3px var(--luz-ambar-halo); } .v-erro { color:var(--texto); }
-  .v-desligada .luz { border:2px solid var(--luz-cinza); }
-  details.vigia-mais > summary { display:inline; padding:0; color:var(--destaque); cursor:pointer; }
-  details.vigia-mais > summary::-webkit-details-marker { display:none; }
-  .vigia-texto { position:absolute; z-index:5; top:calc(100% + 6px); left:0; width:min(400px, calc(100vw - 32px)); background:var(--cartao); color:var(--texto); border:1px solid var(--borda); border-radius:8px; padding:8px 10px; font-size:13px; line-height:1.45; box-shadow:0 4px 14px rgba(0,0,0,.14); }
-  .dica-area { position:relative; display:inline-flex; align-items:center; padding:4px; margin:-4px 0 -4px -4px; }
-  .dica-area .balao { left:-6px; width:min(280px, calc(100vw - 48px)); font-weight:400; }
-  .sinal { display:inline-block; width:10px; height:10px; border-radius:999px; cursor:help; }
-  .sinal:focus-visible { outline:2px solid var(--destaque); outline-offset:3px; }
-  .si-em-dia { background:var(--luz-verde); box-shadow:0 0 0 3px var(--luz-verde-halo), 0 0 7px var(--luz-verde); }
-  .si-mudou { background:var(--luz-ambar); box-shadow:0 0 0 3px var(--luz-ambar-halo); }
-  .si-nunca { border:2px solid var(--luz-cinza); }
+  .foto { margin-top:6px; background:var(--aviso); border:1px solid var(--borda); border-radius:8px; padding:6px 10px; font-size:14px; }
+  .vivo { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; margin-top:4px; font-size:13px; color:var(--apagado); }
+  .vivo-estado.vivo-erro { color:var(--texto); }
+  .botao { font:inherit; font-size:13px; color:var(--destaque); background:var(--cartao); border:1px solid var(--pedido-b); border-radius:6px; padding:2px 10px; cursor:pointer; }
+  .botao:disabled { color:var(--apagado); cursor:default; } .botao:focus-visible { outline:2px solid var(--destaque); outline-offset:1px; }
   .negocio { font-size:13px; }
   .trilho { height:8px; background:var(--cinza-f); border-radius:999px; overflow:hidden; margin:4px 0 2px; } .cheio { height:100%; background:var(--destaque); border-radius:999px; }
   details.area, details.item { background:var(--cartao); border:1px solid var(--borda); border-radius:10px; }
@@ -297,7 +284,17 @@ const CSS = `
   footer { margin-top:20px; }
 `;
 
-export function paginaDaSituacao(s: Situacao, versao = ''): string {
+/** Ao vivo: o endereço do script (relativo à página, servido pelo próprio servidor). */
+export interface ModoAoVivo {
+  script: string;
+}
+
+/** A CSP de cada forma: a foto não roda nada; ao vivo, só o script do próprio servidor, e só fala com ele. */
+export const CSP_DA_FOTO = "default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src data:";
+export const CSP_AO_VIVO = "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'";
+
+/** Tudo abaixo do cabeçalho: o que o painel ao vivo troca depois de cada busca. */
+export function conteudoDoPainel(s: Situacao, versao = '', aoVivo = false): string {
   const n = s.numeros;
   const avisos = [
     ...s.avisos.map((a) => `<div class="aviso">${texto(a)}</div>`),
@@ -314,22 +311,10 @@ export function paginaDaSituacao(s: Situacao, versao = ''): string {
         n.suspeitas ? `Autorize as comprovações para transformar ${plural(n.suspeitas, 'suspeita', 'suspeitas')} em certeza.` : 'Autorize as comprovações para que o Ronda transforme suspeita em certeza.'
       }</b><span class="pequeno">O Ronda faz poucas requisições no seu próprio sistema, só com contas que ele mesmo criar, sem apagar nada e sem tocar em dado de cliente. Você autoriza uma vez só.</span>${pedido(FRASES.autorizar, 'Envie ao Claude Code')}</div>`;
   const inicio = !s.areas.length ? `<div class="cartao"><b>O Ronda ainda não inspecionou este sistema.</b> ${pedido(FRASES.inspecionar)}</div>` : '';
-  return `<!doctype html>
-<html lang="pt-BR">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src data:">
-${s.atualizacao.estado === 'desligada' ? '' : '<meta http-equiv="refresh" content="300">\n'}<title>Segurança do sistema: ${esc(mascarar(s.projeto))}</title>
-<style>${CSS}</style>
-</head>
-<body>
-<main>
-  <header>
-    <h1>${texto(s.projeto)}</h1>
+  return `<div class="topo">
     <p class="pequeno">${s.ultimaInspecao ? `Última inspeção em ${esc(dataBr(s.ultimaInspecao))}` : 'Ainda sem inspeção'} · Este painel é só de consulta: as correções e as inspeções são feitas pelo Claude Code.</p>
-    ${cabecalhoDoAr(s)}
-  </header>
+    ${cabecalhoDoAr(s, aoVivo)}
+  </div>
   ${avisos}
   ${publicacao}
   ${autorizar}
@@ -342,7 +327,7 @@ ${s.atualizacao.estado === 'desligada' ? '' : '<meta http-equiv="refresh" conten
   </div>
   ${s.areas.length ? placarDaGravidade(n) : ''}
   <section class="areas">
-    <div class="areas-topo"><h2>Áreas</h2>${indicadorDaAtualizacao(s)}</div>
+    <h2>Áreas</h2>
     ${s.areas.length ? '<p class="pequeno">As áreas mais graves aparecem primeiro. Vulnerabilidade é o que foi comprovado; suspeita é o que o código indica e ainda falta comprovar.</p>' : '<p class="pequeno">As áreas do sistema aparecem aqui depois da primeira inspeção.</p>'}
     ${s.areas.map(area).join('\n')}
     ${
@@ -354,7 +339,33 @@ ${s.atualizacao.estado === 'desligada' ? '' : '<meta http-equiv="refresh" conten
     }
   </section>
   <p class="pequeno negocio">Algo errado sobre o seu negócio? É só dizer ao Claude.</p>
-  <footer class="pequeno">Gerado pelo Ronda${versao ? ` ${esc(versao.replace(/^ronda /, ''))}` : ''} em ${esc(dataBr(s.geradoEm))}. Esta página fica só nesta máquina.</footer>
+  <footer class="pequeno">Gerado pelo Ronda${versao ? ` ${esc(versao.replace(/^ronda /, ''))}` : ''} em ${esc(dataBr(s.geradoEm))}. Esta página fica só nesta máquina.</footer>`;
+}
+
+/** A página inteira: a foto (sem `aoVivo`) ou a página ao vivo, com a linha, o botão e o script. */
+export function paginaDaSituacao(s: Situacao, versao = '', aoVivo?: ModoAoVivo): string {
+  const topo = aoVivo
+    ? `<div class="vivo"><span class="vivo-estado" id="estado" role="status">${esc(BUSCANDO)}</span><button type="button" class="botao" id="atualizar">Atualizar agora</button></div>`
+    : destaqueDaFoto(s);
+  return `<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="${aoVivo ? CSP_AO_VIVO : CSP_DA_FOTO}">
+<meta name="referrer" content="no-referrer">
+<title>Segurança do sistema: ${esc(mascarar(s.projeto))}</title>
+<style>${CSS}</style>
+${aoVivo ? `<script src="${esc(aoVivo.script)}" defer></script>\n` : ''}</head>
+<body>
+<main>
+  <header>
+    <h1>${texto(s.projeto)}</h1>
+    ${topo}
+  </header>
+  <div class="conteudo" id="conteudo">
+  ${conteudoDoPainel(s, versao, Boolean(aoVivo))}
+  </div>
 </main>
 </body>
 </html>

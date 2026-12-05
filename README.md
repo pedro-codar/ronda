@@ -31,7 +31,7 @@ mudou no ar depois de olhada volta a contar como não conferida); um aviso só q
 não está no ar; e as áreas, cada uma com as regras do negócio dela (de pé, quebrada ou ainda não testada). Cada
 vulnerabilidade e cada suspeita traz a frase pronta para pedir ao Claude Code. O mapa do negócio e o aprendizado
 ficam em `.ronda/`, fora da página: o que estiver errado no negócio, a pessoa diz ao Claude. O painel é uma página
-local, sem script e sem nada da internet.
+local, sem nada da internet, que mostra o que está no ar e se atualiza enquanto estiver aberta.
 
 ## Instalar
 
@@ -59,20 +59,26 @@ Depois, pelo painel ou na conversa:
 - "o atendente pode ver todos os pedidos, é assim mesmo": o Claude ajusta o mapa do negócio. Nada depende disso:
   sem correção, o Ronda segue com o que o código mostra.
 
-## Atualização automática
+## O painel ao vivo
 
-Opcional, e só quando a pessoa pede ao Claude ("liga a atualização automática do Ronda"). O painel mostra, ao lado
-das áreas, se está acompanhando o que está no ar ou parado numa foto.
+Peça ao Claude "abre o painel do Ronda". Abrir o painel já é ao vivo: ninguém precisa ligar nada.
 
-- **O que faz:** uma tarefa do sistema operacional, do próprio usuário e sem administrador (o Agendador de Tarefas
-  no Windows, o `launchd` no macOS, um timer do `systemd --user` ou o `crontab` no Linux), roda `ronda atualizar` a
-  cada hora: o `git fetch` da branch de produção e o painel de novo (as áreas que mudaram no ar, as correções que
-  chegaram ao ar, o sistema conferido). O painel aberto se recarrega sozinho.
-- **O que nunca faz:** inspecionar, chamar a IA, gastar o plano, escrever fora de `.ronda/dados/` ou falar com
-  outro lugar além do remoto do próprio repositório, só para leitura. Se o `git fetch` falhar (sem internet,
-  acesso que pede login), nada se apaga: o painel diz o erro numa frase.
-- **Como desligar:** peça ao Claude "desliga a atualização automática do Ronda" (ou `ronda agenda desligar`). Sai
-  tudo o que foi criado: a tarefa do sistema e os arquivos dela em `.ronda/dados/agenda/`.
+- **O que faz:** ao abrir, a página busca o que está no ar (o `git fetch` da branch de produção) e, enquanto estiver
+  visível, de 15 em 15 minutos; o botão "Atualizar agora" busca na hora. A linha do topo diz "Reflete o que está no
+  ar · atualizado às 14:05". Se a busca falhar (sem internet, acesso que pede login), nada se apaga: a página
+  mantém o que tinha e diz o erro numa frase, na mesma linha.
+- **Como funciona:** `ronda painel` sobe um servidor local do próprio Node, só em `127.0.0.1`, numa porta livre, com
+  uma chave aleatória no endereço, e abre o navegador (o endereço também é impresso, para quem roda o Claude Code
+  em outra máquina abrir com redirecionamento de porta). Ele recusa o pedido sem a chave e o que vier com outro
+  `Host`, não tem CORS, só lê o projeto e só escreve em `.ronda/dados/`. Abrir de novo reaproveita o que já está de
+  pé.
+- **Quando para:** fechada a página, o servidor sai sozinho em cerca de 2 minutos. Não fica nada rodando nem
+  agendado no sistema.
+- **O que nunca faz:** inspecionar, chamar a IA, gastar o plano ou falar com outro lugar além do remoto do próprio
+  repositório, só para leitura.
+
+A foto do painel continua em `.ronda/dados/situacao.html`, sem script: ela diz de quando é ("Foto de 05/12, 14:05")
+e como ver ao vivo.
 
 ## O que fica no projeto
 
@@ -83,7 +89,7 @@ das áreas, se está acompanhando o que está no ar ou parado numa foto.
 | `.ronda/aprendizado.json` | o que o Ronda aprendeu deste projeto |
 | `.ronda/propostas-para-o-ronda/` | as propostas anônimas, esperando o sim |
 | `.ronda/producao.json` | de onde sai o que está no ar (só quando a pessoa corrige) |
-| `.ronda/dados/` | fora do git: os achados, as evidências, a cobertura, a autorização, as pendências, os briefs de conserto, o painel (`situacao.html`) e a atualização automática (`agenda.json`, `agenda/`) |
+| `.ronda/dados/` | fora do git: os achados, as evidências, a cobertura, a autorização, as pendências, os briefs de conserto, a foto do painel (`situacao.html`), a última leitura do ar (`atualizacao.json`) e o endereço do painel ao vivo enquanto ele está aberto (`painel.json`) |
 
 `.ronda/` vai para o git do projeto (o git desfaz qualquer engano). Um `.ronda/` da 0.x continua legível: os achados
 antigos aparecem no painel e as áreas antigas valem até existir o `partes.json`.
@@ -104,9 +110,9 @@ Quem chama é o Claude; a lista completa está em `node src/cli.ts ajuda`.
 | `autorizar [ver\|retirar]` | o sim único para as comprovações |
 | `aprendi` | o aprendizado do projeto |
 | `proposta nova\|lista\|texto\|enviada` | as propostas anônimas para o Ronda |
-| `situacao [--abrir]` | o painel |
-| `atualizar` | o painel acompanhando o ar, sem IA: o `git fetch` e o painel de novo |
-| `agenda ligar [--a-cada <min>]\|desligar\|ver` | a atualização automática (só quando a pessoa pede) |
+| `painel` | o painel ao vivo: mostra o que está no ar e se atualiza enquanto estiver aberto |
+| `situacao [--abrir]` | a foto do painel e o placar; `--abrir` abre o painel ao vivo |
+| `atualizar` | a leitura do ar sem IA, que o painel ao vivo usa: o `git fetch` e a foto de novo |
 
 ## Desenvolver
 

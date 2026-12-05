@@ -27,6 +27,7 @@ export function gitDe(raiz: string): Git {
   return (args, o) =>
     execFileSync('git', ['-C', raiz, ...args], {
       encoding: 'utf8',
+      windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: o?.timeout ?? 30_000,
       maxBuffer: 64 * 1024 * 1024,
