@@ -126,3 +126,8 @@ Há dois sistemas-exemplo com vulnerabilidades plantadas de propósito: `exemplo
 sem banco) e `exemplo/` (um gerenciador de tarefas em Supabase). O teste de ponta a ponta
 (`test/ponta-a-ponta.test.ts`) roda uma rodada inteira no `exemplo-api/` pela linha de comando. Os gabaritos ficam
 em `test/gabarito/`, e quem inspeciona um exemplo nunca os lê.
+
+## Licença
+
+O Ronda é distribuído sob a [Apache License 2.0](LICENSE). O software é fornecido "no estado em que se encontra", sem
+garantia de nenhum tipo.
