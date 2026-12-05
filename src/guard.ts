@@ -1,9 +1,7 @@
 // O mínimo de boa-fé que o código garante, em qualquer caminho que o Claude escolha:
 //
-//   1. Nenhum segredo e nenhum dado de gente de verdade é gravado: todo texto que vai para os arquivos do Ronda
-//      (a prova de um achado, o aprendizado, a nota de uma parte) passa por `mascarar`.
-//   2. A proposta que pode sair do computador é anônima: `problemasDeAnonimato` recusa código, URL, e-mail, nome de
-//      tabela, de rota, de área ou de ator do projeto e qualquer coisa que pareça dado.
+//   Nenhum segredo e nenhum dado de gente de verdade é gravado: todo texto que vai para os arquivos do Ronda
+//   (a prova de um achado, o aprendizado, a nota de uma parte) passa por `mascarar`.
 //
 // O resto (só o sistema da própria pessoa, só com contas que o Claude criou, nada que apague) é princípio da
 // instrução: o Claude decide o caminho, e a trava não tenta adivinhar a stack de ninguém.
@@ -40,49 +38,4 @@ export function mascarar(texto: string): string {
     .replace(CAMPO_SECRETO, '$1<apagado>')
     .replace(EMAIL, (m, dominio: string) => (DOMINIO_DE_TESTE.test(dominio) ? m : '<e-mail apagado>'))
     .replace(NUMERO_LONGO, (m) => (m.replace(/\D/g, '').length >= 11 ? '<número apagado>' : m));
-}
-
-/** O texto ainda carrega um token ou uma chave? */
-export function temSegredo(texto: string): boolean {
-  return [JWT, CHAVE, CHAVE_PRIVADA].some((re) => new RegExp(re.source).test(texto));
-}
-
-// ---------------------------------------------------------------------------------------------------------
-// A proposta anônima
-
-const URL = /\b(?:https?|wss?|postgres(?:ql)?|ftp):\/\/\S+|\bwww\.\S+|\b[a-z0-9-]+\.(?:com|net|org|io|app|dev|br|co|cloud|site|xyz)\b/i;
-const CODIGO = /`|```|[{};]\s*$|=>|\bfunction\s*\(|\bconst\s+\w|\bimport\s+[\w{]|\brequire\(/m;
-const SQL = /\b(?:select\s+[\w*,\s]+\s+from|insert\s+into|update\s+\w+\s+set|delete\s+from|create\s+(?:or\s+replace\s+)?(?:table|function|view|policy|trigger|index)|alter\s+table|grant\s+\w+\s+on)\b/i;
-const IDENTIFICADOR = /\b[a-z][a-z0-9]*_[a-z0-9_]+\b|\b[a-z]+[A-Z][A-Za-z0-9]+\b/;
-const CAMINHO = /(?:^|\s)\.{0,2}\/?[\w.-]+\/[\w./-]+|\b[\w-]+\.(?:ts|tsx|js|jsx|py|rb|go|php|java|cs|mjs|cjs|mts|cts|vue|svelte|kt|rs|prisma|rules|sql|json|ya?ml|toml|env|html)\b/i;
-const ROTA = /\b(?:GET|POST|PUT|PATCH|DELETE)\s+\//;
-const DADO = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b|\b\d{6,}\b|@[A-Za-z0-9-]+\./i;
-
-const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-const escapar = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-/**
- * Por que o texto não pode sair como proposta anônima (lista vazia: pode). `nomes` são os nomes próprios do
- * projeto: das partes (tabelas, rotas, funções), das áreas, dos atores, do sistema. Nomes com menos de 4 letras
- * não contam (pegariam palavras comuns).
- */
-export function problemasDeAnonimato(texto: string, nomes: readonly string[]): string[] {
-  const out: string[] = [];
-  if (URL.test(texto)) out.push('tem um endereço (URL ou domínio): a proposta leva só o conceito.');
-  if (/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/.test(texto)) out.push('tem um e-mail.');
-  if (CODIGO.test(texto) || SQL.test(texto)) out.push('tem código ou SQL: descreva a ideia em palavras, sem código.');
-  if (ROTA.test(texto) || CAMINHO.test(texto)) out.push('tem um caminho de arquivo ou uma rota do sistema.');
-  const ident = IDENTIFICADOR.exec(texto);
-  if (ident) out.push(`"${ident[0]}" parece o nome de uma tabela, coluna ou função: troque por uma descrição genérica.`);
-  if (DADO.test(texto)) out.push('tem algo que parece dado (id, número longo, usuário).');
-  if (temSegredo(texto)) out.push('tem um token ou uma chave.');
-  const t = semAcento(texto);
-  const vistos = new Set<string>();
-  for (const nome of nomes) {
-    const n = semAcento(nome.trim());
-    if (n.length < 4 || vistos.has(n)) continue;
-    vistos.add(n);
-    if (new RegExp(`(^|[^a-z0-9_])${escapar(n)}($|[^a-z0-9_])`).test(t)) out.push(`cita "${nome.trim()}", um nome deste projeto: troque por uma descrição que sirva a qualquer sistema.`);
-  }
-  return out;
 }

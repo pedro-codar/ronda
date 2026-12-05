@@ -277,9 +277,6 @@ uma armadilha de comprovação que leva a veredito errado, um conserto melhor), 
 - **O que é de um projeto só** (o nome da função de permissão dele, a tabela que guarda o papel, o alarme falso que
   não deve voltar) vai para o aprendizado do projeto (`ronda aprendi`, em `.ronda/aprendizado.json`), e a próxima
   inspeção daquele projeto lê de lá. O que é de um negócio só (quem pode o quê) vai para o mapa do negócio.
-- **O que é geral** (faria sentido num sistema de outro negócio e de outra tecnologia) vira proposta para o Ronda
-  (`ronda proposta nova`), só com o conceito: sem código, sem nome de tabela, sem endereço, sem dado. Ela só sai do
-  computador com o sim da pessoa. É assim que uma classe nova chega a este catálogo.
 - **O catálogo do projeto** (`<projeto>/.ronda/catalogo/`, da 0.x) continua sendo lido junto com este, se existir:
   uma classe do projeto no formato do [`_MODELO.md`](_MODELO.md) e o anexo `<classe>.aprendizado.md`. Projeto novo
   não precisa dele.

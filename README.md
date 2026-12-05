@@ -22,8 +22,7 @@ Numa rodada, o Claude:
    baixas, faz o plano antes de mexer (o que muda, quem pode ser afetado, o risco), testa numa cópia antes de
    publicar, diz como desfazer, nunca aplica em produção sem a pessoa e, depois de publicado, comprova de novo que
    fechou;
-7. **aprende**: o que é deste projeto fica em `.ronda/`; o que é geral vira uma proposta anônima para melhorar o
-   Ronda, que só sai do computador com o sim da pessoa.
+7. **aprende** o que é deste projeto e guarda em `.ronda/`, sem nada sair do computador.
 
 Tudo aparece num **painel** enxuto, em linguagem de negócio e fiel ao que está no ar: no topo, as vulnerabilidades
 comprovadas, as suspeitas (cada uma com o motivo) e o quanto do sistema foi conferido na versão do ar (a parte que
@@ -49,8 +48,8 @@ Sem `npm install`, sem Docker, sem conta de teste. Para atualizar: `claude plugi
 Abra o Claude Code na pasta do projeto e peça **`/ronda`** (ou "o meu projeto está seguro?"). O Claude não faz
 pergunta técnica: decide e diz, em palavras simples, o que considerou. As únicas perguntas são o sim para as
 comprovações (uma vez só: "Posso fazer requisições no seu sistema, com contas que eu mesmo criar, para comprovar o
-que encontrei?"), o sim para uma proposta de melhoria sair para o Ronda e, no conserto, o sim para a correção que
-muda o que alguém com direito faz ou pode quebrar algo (sempre com a recomendação do Claude).
+que encontrei?") e, no conserto, o sim para a correção que muda o que alguém com direito faz ou pode quebrar algo
+(sempre com a recomendação do Claude).
 
 Depois, pelo painel ou na conversa:
 
@@ -87,7 +86,6 @@ e como ver ao vivo.
 | `.ronda/negocio.json` | o mapa do negócio |
 | `.ronda/partes.json` | as áreas e as partes do sistema |
 | `.ronda/aprendizado.json` | o que o Ronda aprendeu deste projeto |
-| `.ronda/propostas-para-o-ronda/` | as propostas anônimas, esperando o sim |
 | `.ronda/producao.json` | de onde sai o que está no ar (só quando a pessoa corrige) |
 | `.ronda/dados/` | fora do git: os achados, as evidências, a cobertura, a autorização, as pendências, os briefs de conserto, a foto do painel (`situacao.html`), a última leitura do ar (`atualizacao.json`) e o endereço do painel ao vivo enquanto ele está aberto (`painel.json`) |
 
@@ -109,7 +107,6 @@ Quem chama é o Claude; a lista completa está em `node src/cli.ts ajuda`.
 | `pendencia nova\|lista\|responder\|resolver` | a decisão de negócio que espera a pessoa, sem parar a rodada |
 | `autorizar [ver\|retirar]` | o sim único para as comprovações |
 | `aprendi` | o aprendizado do projeto |
-| `proposta nova\|lista\|texto\|enviada` | as propostas anônimas para o Ronda |
 | `painel` | o painel ao vivo: mostra o que está no ar e se atualiza enquanto estiver aberto |
 | `situacao [--abrir]` | a foto do painel e o placar; `--abrir` abre o painel ao vivo |
 | `atualizar` | a leitura do ar sem IA, que o painel ao vivo usa: o `git fetch` e a foto de novo |

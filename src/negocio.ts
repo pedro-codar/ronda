@@ -162,8 +162,3 @@ export function estadoDaRegra(r: Regra, achado: (id: string) => { aberto: boolea
   return r.estado;
 }
 
-/** Os nomes próprios do negócio (para a proposta anônima não os carregar). */
-export function nomesDoNegocio(n: Negocio | undefined): string[] {
-  if (!n) return [];
-  return [n.sistema ?? '', ...n.atores.map((a) => a.nome), ...n.atores.map((a) => a.id)].filter(Boolean);
-}

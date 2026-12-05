@@ -10,7 +10,8 @@ import { registrarOlhadas } from '../src/cobertura.ts';
 import { runSituacao } from '../src/comandos/situacao.ts';
 import { lerSituacao } from '../src/painel/dados.ts';
 import { AVISO_DO_LIMITE, FRASES, paginaDaSituacao, texto } from '../src/painel/pagina.ts';
-import { aprender, autorizar, proporAoRonda } from '../src/automelhoria.ts';
+import { aprender } from '../src/aprendizado.ts';
+import { autorizar } from '../src/autorizacao.ts';
 import { novaPendencia } from '../src/pendencias.ts';
 import { abrirPasta } from '../src/projeto.ts';
 import { evidenciaDeTeste } from './apoio.ts';
@@ -202,7 +203,6 @@ test('o painel enxuto: o ar no topo, o sim que falta, os três cartões, as áre
     { agora },
   );
   aprender(join(p.ronda, 'aprendizado.json'), 'inspecao', 'A lista filtra pelo aluno; o detalhe, não.', agora);
-  proporAoRonda(join(p.ronda, 'propostas-para-o-ronda'), 'Detalhe pelo número', 'Testar o detalhe além da lista.', [], agora);
 
   const s = lerSituacao(abrirPasta(p.raiz), { agora, semGit: true });
   // A pulada não conta como conferida, e o texto diz isso sem falar de rodada.

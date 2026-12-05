@@ -273,11 +273,9 @@ test('uma rodada inteira no exemplo-api, só pela linha de comando', async () =>
   writeFileSync(join(ronda_, 'negocio.json'), JSON.stringify(neg));
   assert.equal(ronda(proj, 'negocio', 'conferir').codigo, 0);
 
-  // 7. A automelhoria: o do projeto entra sem perguntar; o geral só anônimo.
+  // 7. O aprendizado do projeto entra sem perguntar e fica no projeto; não há mais proposta para fora.
   assert.equal(ronda(proj, 'aprendi', '--tipo', 'inspecao', '--texto', 'a lista dos pedidos filtra pelo cliente, o detalhe pelo número não').codigo, 0);
-  assert.equal(ronda(proj, 'proposta', 'nova', '--titulo', 'Detalhe', '--texto', 'olhar a rota GET /api/pedidos/:id dos Ingressos').codigo, 3);
-  r = ronda(proj, 'proposta', 'nova', '--titulo', 'Detalhe pelo número', '--texto', 'Quando a listagem filtra pelo dono, testar também o detalhe pelo número: o filtro costuma faltar ali.');
-  assert.equal(r.codigo, 0, r.saida);
+  assert.equal(ronda(proj, 'proposta', 'nova', '--titulo', 'Detalhe', '--texto', 'Testar o detalhe pelo número.').codigo, 2);
 
   // 8. O painel.
   r = ronda(proj, 'situacao');
@@ -296,7 +294,8 @@ test('uma rodada inteira no exemplo-api, só pela linha de comando', async () =>
   assert.match(readFileSync(join(ronda_, '.gitignore'), 'utf8'), /dados\//);
   const status = git(proj, 'status', '--porcelain', '--untracked-files=all');
   assert.match(status, /\.ronda\/negocio\.json/);
-  assert.match(status, /\.ronda\/propostas-para-o-ronda\//);
+  assert.match(status, /\.ronda\/aprendizado\.json/);
+  assert.doesNotMatch(status, /propostas-para-o-ronda/);
   assert.doesNotMatch(status, /\.ronda\/dados\//);
 });
 

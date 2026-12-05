@@ -314,12 +314,6 @@ export function telasQueSumiram(partes: Pick<Partes, 'areas'>, cands: readonly C
   return out;
 }
 
-/** Os nomes próprios das partes e das áreas (para a proposta anônima). */
-export function nomesDasPartes(p: Partes | undefined): string[] {
-  if (!p) return [];
-  return [...p.partes.map((x) => x.nome), ...p.areas.map((a) => a.titulo), ...p.areas.map((a) => a.nome)];
-}
-
 /** Lê a lista, se existir e estiver boa (o painel não quebra por ela). */
 export function lerPartesSe(arquivo: string): { partes?: Partes; erro?: string } {
   if (!existsSync(arquivo)) return {};

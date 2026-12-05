@@ -7,7 +7,8 @@ import { parseArgs } from 'node:util';
 import { FindingError } from './achados.ts';
 import { runAchado } from './comandos/achado.ts';
 import { runAtualizar } from './comandos/atualizar.ts';
-import { runAprendi, runAutorizar, runProposta } from './comandos/automelhoria.ts';
+import { runAprendi } from './comandos/aprendizado.ts';
+import { runAutorizar } from './comandos/autorizacao.ts';
 import { runEvidencia } from './comandos/evidencia.ts';
 import { runPendencia } from './comandos/pendencia.ts';
 import { EvidenciaInvalida } from './evidencia.ts';
@@ -70,8 +71,6 @@ git dele) e em <projeto>/.ronda/dados/ (o que é desta máquina, fora do git).
         o sim único para as comprovações
   aprendi --tipo <negocio|sistema|inspecao|falso-alarme> --texto "..."
         o que a rodada ensinou sobre este projeto (.ronda/aprendizado.json)
-  proposta nova --titulo --texto | lista | texto <arquivo> | enviada <arquivo> --por "<quem disse sim>"
-        o que é geral, anônimo, para o Ronda (.ronda/propostas-para-o-ronda/): só sai com o sim da pessoa
   painel
         o painel ao vivo: um servidor local (só 127.0.0.1, com uma chave no endereço) que mostra o que está no ar e
         se atualiza enquanto a página estiver aberta (ao abrir e de 15 em 15 min). Fechada a página, ele sai sozinho.
@@ -174,8 +173,6 @@ export function rodar(argv: string[], out: Saida = console.log, err: Saida = con
         return runAutorizar(projeto, sub, { ...(v.por ? { por: v.por } : {}) }, out);
       case 'aprendi':
         return runAprendi(projeto, { ...(v.texto ? { texto: v.texto } : {}), ...(v.tipo ? { tipo: v.tipo } : {}) }, out);
-      case 'proposta':
-        return runProposta(projeto, sub, args, { ...(v.titulo ? { titulo: v.titulo } : {}), ...(v.texto ? { texto: v.texto } : {}), ...(v.por ? { por: v.por } : {}), ronda: RONDA_DIR }, out);
       case 'situacao': {
         const r = runSituacao(projeto, { abrir: v.abrir === true, versao: versao() }, out);
         if (!v.abrir) return r;
