@@ -177,3 +177,16 @@ test('a área arquivada sai do painel com o histórico; o achado mostra a prova 
   // A cobertura não conta a parte da área arquivada.
   assert.equal(s.evolucao.conferido.total, 2);
 });
+
+test('o HTML escapa o que vem dos dados e não leva token nem corpo de resposta', () => {
+  const p = projeto();
+  const token = 'f0e1d2c3b4a5968778695a4b3c2d1e0f11223344';
+  const e = evidenciaDeTeste(p.files, { corpo: { segredo_do_cliente: 'CORPO-DA-RESPOSTA', token } });
+  addFinding({ target: 'rota <b>x</b>', area: 'notas', attacker: 'aluno', danger: 'alto', nivel: 'comprovada', evidencias: [e], texto: { titulo: 'Um aluno <img src=x onerror=alert(1)> vê a nota', descricao: `com o token ${token}` } }, p.files);
+  const html = paginaDaSituacao(lerSituacao(abrirPasta(p.raiz), { agora, semGit: true }));
+  assert.doesNotMatch(html, /<img src=x/);
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.doesNotMatch(html, new RegExp(token));
+  assert.doesNotMatch(html, /CORPO-DA-RESPOSTA/);
+  assert.doesNotMatch(html, /<script/i);
+});
