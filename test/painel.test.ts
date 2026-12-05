@@ -1,4 +1,5 @@
-// O painel: os números, o status de cada área, as regras do negócio e o .ronda/ da 0.x, sem JavaScript.
+// O painel: os três cartões, o aviso das correções fora do ar, o status de cada área, as regras dela e o .ronda/ da
+// 0.x, sem JavaScript.
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,7 +10,7 @@ import { registrarOlhadas } from '../src/cobertura.ts';
 import { runSituacao } from '../src/comandos/situacao.ts';
 import { lerSituacao } from '../src/painel/dados.ts';
 import { FRASES, paginaDaSituacao, texto } from '../src/painel/pagina.ts';
-import { aprender, autorizar, marcarEnviada, proporAoRonda } from '../src/automelhoria.ts';
+import { aprender, autorizar, proporAoRonda } from '../src/automelhoria.ts';
 import { novaPendencia } from '../src/pendencias.ts';
 import { abrirPasta } from '../src/projeto.ts';
 import { evidenciaDeTeste } from './apoio.ts';
@@ -23,7 +24,7 @@ function projeto() {
   return { raiz, ronda, dados: join(ronda, 'dados'), files: { findings: join(ronda, 'dados', 'achados.json'), locks: join(ronda, 'dados', 'travas') } };
 }
 
-test('os três números, o status de cada área e as regras com o estado que os achados dão', () => {
+test('os três cartões, o aviso das correções fora do ar, o status de cada área e as regras com o estado que os achados dão', () => {
   const p = projeto();
   writeFileSync(
     join(p.ronda, 'negocio.json'),
@@ -36,9 +37,9 @@ test('os três números, o status de cada área e as regras com o estado que os 
       ],
       valores: [{ nome: 'a mensalidade' }],
       regras: [
-        { id: 'R-1', texto: 'Um aluno nunca vê a nota de outro aluno.', estado: 'de-pe', testada_em: '2026-12-01', achados: ['F-001'] },
-        { id: 'R-2', texto: 'Só o professor da turma muda a nota.', estado: 'nao-testada' },
-        { id: 'R-3', texto: 'A mensalidade só baixa com o pagamento confirmado.', estado: 'de-pe', testada_em: '2026-12-02' },
+        { id: 'R-1', texto: 'Um aluno nunca vê a nota de outro aluno.', areas: ['notas'], estado: 'de-pe', testada_em: '2026-12-01', achados: ['F-001'] },
+        { id: 'R-2', texto: 'Só o professor da turma muda a nota.', areas: ['turmas'], estado: 'nao-testada' },
+        { id: 'R-3', texto: 'A mensalidade só baixa com o pagamento confirmado.', areas: ['pagamentos'], estado: 'de-pe', testada_em: '2026-12-02' },
       ],
     }),
   );
@@ -80,10 +81,9 @@ test('os três números, o status de cada área e as regras com o estado que os 
   assert.equal(s.projeto, 'Escola On-line');
   assert.deepEqual(s.numeros, { vulnerabilidades: 1, suspeitas: 1, aguardandoPublicacao: 1 });
   assert.deepEqual(Object.fromEntries(s.areas.map((a) => [a.nome, a.status])), { notas: 'vulneravel', turmas: 'suspeitas', pagamentos: 'vulneravel', mural: 'limpa' });
-  assert.deepEqual(s.evolucao.conferido, { total: 4, conferidas: 2, puladas: 0, pct: 50 });
-  assert.deepEqual(s.evolucao.fechadas, { fechadas: 0, total: 2 });
+  assert.deepEqual(s.conferido, { total: 4, conferidas: 2, puladas: 0, mudaram: 0, pct: 50 });
   // R-1 estava de pé no mapa, mas o achado aberto e comprovado diz que quebrou.
-  assert.deepEqual(s.regras.map((r) => r.estado), ['quebrada', 'nao-testada', 'de-pe']);
+  assert.deepEqual(Object.fromEntries(s.areas.flatMap((a) => a.regras.map((r) => [r.id, r.estado]))), { 'R-1': 'quebrada', 'R-2': 'nao-testada', 'R-3': 'de-pe' });
   assert.equal(s.areas.find((a) => a.nome === 'turmas')!.suspeitas[0]!.pedido, 'Ronda, comprove a suspeita F-002 (Um professor muda a nota de outra turma).');
 
   const html = paginaDaSituacao(s, 'ronda 1.0.0');
@@ -91,6 +91,35 @@ test('os três números, o status de cada área e as regras com o estado que os 
   assert.doesNotMatch(html, /<script/i);
   assert.doesNotMatch(html, /\bfuros?\b|\bataques?\b/i);
   for (const t of ['Vulnerável', 'Com suspeitas', 'Sem vulnerabilidades', 'Um aluno vê a nota de outro aluno', 'Ronda, corrija a vulnerabilidade F-001']) assert.ok(html.includes(t), t);
+  // Os três cartões numa linha: comprovadas, suspeitas e o sistema conferido, com a barra e de quantas partes.
+  assert.equal((html.match(/<div class="numero">/g) ?? []).length, 3);
+  assert.match(html, /<div class="numero"><b>50%<\/b><span>sistema conferido<\/span><div class="trilho"><div class="cheio" style="width:50%"><\/div><\/div><span>2 de 4 partes do sistema<\/span><\/div>/);
+  // A corrigida que não está no ar: o aviso no topo e a etiqueta na linha da área, não um cartão.
+  assert.match(html, /<p class="publicacao">1 vulnerabilidade corrigida no código ainda não está no ar\.<\/p>/);
+  assert.match(html, /<span class="nome">Pagamentos<\/span><span class="chip-velha">1 correção ainda não está no ar<\/span>/);
+  assert.equal((html.match(/ainda não está no ar<\/span>/g) ?? []).length, 1);
+  assert.doesNotMatch(html, /corrigidas?, aguardando publicação|Evolução|Negócio conhecido|Vulnerabilidades fechadas/);
+  // Tudo fechado ao abrir, mesmo a primeira área vulnerável.
+  assert.doesNotMatch(html, /<details[^>]*\sopen/);
+});
+
+test('o aviso e a etiqueta no plural; sem correção fora do ar, nada aparece', () => {
+  const p = projeto();
+  writeFileSync(
+    join(p.ronda, 'partes.json'),
+    JSON.stringify({ versao: 1, areas: [{ nome: 'notas', titulo: 'Notas' }], partes: [{ id: 'rota notas', tipo: 'rota', nome: 'GET /notas/:id', area: 'notas' }, { id: 'rota nota', tipo: 'rota', nome: 'PUT /notas/:id', area: 'notas' }] }),
+  );
+  const sem = paginaDaSituacao(lerSituacao(abrirPasta(p.raiz), { agora, semGit: true }));
+  assert.doesNotMatch(sem, /class="publicacao"|ainda não est[áã]o? no ar/);
+  for (const [parte, titulo] of [['rota notas', 'Um aluno vê a nota de outro aluno'], ['rota nota', 'Um aluno muda a própria nota']] as const) {
+    const f = addFinding({ target: parte, area: 'notas', attacker: 'aluno', danger: 'alto', nivel: 'comprovada', evidencias: [evidenciaDeTeste(p.files, { parte })], texto: { titulo } }, p.files);
+    registrarCorrecao(f.id, 'abc1234', p.files, '2026-12-04');
+  }
+  const s = lerSituacao(abrirPasta(p.raiz), { agora, semGit: true });
+  assert.equal(s.numeros.aguardandoPublicacao, 2);
+  const html = paginaDaSituacao(s);
+  assert.match(html, /2 vulnerabilidades corrigidas no código ainda não estão no ar\./);
+  assert.match(html, /<span class="chip-velha">2 correções ainda não estão no ar<\/span>/);
 });
 
 test('um .ronda/ da 0.x (achados antigos e o mapa de áreas antigo) abre no painel sem erro', () => {
@@ -112,7 +141,6 @@ test('um .ronda/ da 0.x (achados antigos e o mapa de áreas antigo) abre no pain
   const s = lerSituacao(abrirPasta(p.raiz), { agora, semGit: true });
   assert.deepEqual(s.avisos, []);
   assert.deepEqual(Object.fromEntries(s.areas.map((a) => [a.nome, a.status])), { tarefas: 'vulneravel', avisos: 'limpa', agenda: 'nunca' });
-  assert.deepEqual(s.evolucao.fechadas, { fechadas: 1, total: 2 });
   const html = readFileSync(join(p.dados, 'situacao.html'), 'utf8');
   assert.match(html, /Outra conta lê as tarefas/);
   assert.match(html, /Não inspecionada/);
@@ -127,12 +155,12 @@ test('arquivo estragado vira aviso no painel, não erro', () => {
   assert.match(paginaDaSituacao(s), /O registro de achados/);
 });
 
-test('o painel novo: o ar no topo, o sim que falta, a evolução, as abas sem script, o negócio e o que o Ronda aprendeu', () => {
+test('o painel enxuto: o ar no topo, o sim que falta, os três cartões, as áreas sem abas e o negócio e o aprendizado fora da página', () => {
   const p = projeto();
   // Sem nada: o painel diz o que fazer.
   const vazio = paginaDaSituacao(lerSituacao(abrirPasta(p.raiz), { agora, semGit: true }));
   assert.match(vazio, /O Ronda ainda não inspecionou este sistema/);
-  assert.match(vazio, /O Ronda ainda não conhece o seu negócio/);
+  assert.match(vazio, /o Ronda ainda não listou as partes do sistema/);
 
   writeFileSync(
     join(p.ronda, 'negocio.json'),
@@ -145,46 +173,61 @@ test('o painel novo: o ar no topo, o sim que falta, a evolução, as abas sem sc
       ],
       valores: [{ nome: 'a mensalidade', porque: 'é a receita da escola' }],
       regras: [
-        { id: 'R-1', texto: 'Um aluno nunca vê a nota de outro aluno.', estado: 'nao-testada' },
+        { id: 'R-1', texto: 'Um aluno nunca vê a nota de outro aluno.', areas: ['notas'], estado: 'nao-testada' },
         { id: 'R-2', texto: 'A matrícula só vale com o pagamento.', estado: 'de-pe', testada_em: '2026-12-02' },
       ],
     }),
   );
-  writeFileSync(join(p.ronda, 'partes.json'), JSON.stringify({ versao: 1, areas: [{ nome: 'notas', titulo: 'Notas' }], partes: [{ id: 'notas', tipo: 'rota', nome: 'GET /notas/:id', area: 'notas' }] }));
-  addFinding({ target: 'notas', area: 'notas', attacker: 'aluno', danger: 'alto', nivel: 'suspeita forte', motivo: 'falta o sim para comprovar', texto: { titulo: 'Um aluno pode estar vendo a nota de outro aluno' } }, p.files);
+  const partes = {
+    versao: 1,
+    areas: [{ nome: 'notas', titulo: 'Notas' }],
+    partes: [
+      { id: 'notas', tipo: 'rota', nome: 'GET /notas/:id', area: 'notas' },
+      { id: 'boletim', tipo: 'rota', nome: 'GET /boletim', area: 'notas' },
+    ],
+  };
+  writeFileSync(join(p.ronda, 'partes.json'), JSON.stringify(partes));
+  const f = addFinding({ target: 'notas', area: 'notas', attacker: 'aluno', danger: 'alto', nivel: 'suspeita forte', motivo: 'falta o sim para comprovar', texto: { titulo: 'Um aluno pode estar vendo a nota de outro aluno' } }, p.files);
+  registrarOlhadas(
+    [
+      { parte: 'notas', resultado: 'suspeita', achados: [f.id] },
+      { parte: 'boletim', resultado: 'pulada', nota: 'a tela não abre sem o boletim do semestre' },
+    ],
+    partes,
+    join(p.dados, 'cobertura.json'),
+    { agora },
+  );
   aprender(join(p.ronda, 'aprendizado.json'), 'inspecao', 'A lista filtra pelo aluno; o detalhe, não.', agora);
-  const prop = proporAoRonda(join(p.ronda, 'propostas-para-o-ronda'), 'Detalhe pelo número', 'Testar o detalhe além da lista.', [], agora);
+  proporAoRonda(join(p.ronda, 'propostas-para-o-ronda'), 'Detalhe pelo número', 'Testar o detalhe além da lista.', [], agora);
 
   const s = lerSituacao(abrirPasta(p.raiz), { agora, semGit: true });
+  // A pulada não conta como conferida, e o texto diz isso sem falar de rodada.
+  assert.deepEqual(s.conferido, { total: 2, conferidas: 1, puladas: 1, mudaram: 0, pct: 50 });
+  assert.equal(s.areas[0]!.olhadas, 1);
   const html = paginaDaSituacao({ ...s, ar: { frase: 'Reflete o que está no ar: a branch main.', codigo: { origem: 'producao' } as never, publicadoEm: '2026-12-03' } });
   assert.match(html, /Reflete o que está no ar \(publicado em 03\/12\/2026\)/);
   // O sim que falta, com a frase pronta.
   assert.match(html, /Autorize as comprovações para transformar 1 suspeita em certeza\./);
   assert.ok(html.includes(FRASES.autorizar));
-  // A evolução.
-  for (const t of ['Sistema conferido', 'Negócio conhecido', 'Vulnerabilidades fechadas', '2 tipos de usuário e 2 regras; 1 testada', 'nenhuma vulnerabilidade comprovada até agora']) assert.ok(html.includes(t), t);
-  assert.match(html, /<div class="cheio" style="width:50%">/);
-  // As abas são rádio, sem script.
-  assert.match(html, /<input type="radio" name="aba" id="aba-areas" checked>/);
-  assert.match(html, /<label for="aba-negocio">Seu negócio<\/label>/);
-  assert.doesNotMatch(html, /<script|onclick|javascript:/i);
-  // Seu negócio.
-  for (const t of ['Visitante', 'quem não entrou no sistema', 'ver a nota de outro aluno', 'a mensalidade', 'Está errado?']) assert.ok(html.includes(t), t);
-  assert.match(html, /<li class="regra r-nao-testada"><span class="marca">○<\/span>/);
-  assert.match(html, /<li class="regra r-de-pe"><span class="marca">✓<\/span><span>A matrícula só vale com o pagamento\. <span class="pequeno">\(testada e de pé, testada em 02\/12\/2026\)/);
-  // O que o Ronda aprendeu e a sugestão que espera o sim.
-  assert.match(html, /O que o Ronda aprendeu/);
-  assert.match(html, /A lista filtra pelo aluno; o detalhe, não\./);
-  assert.match(html, /1 sugestão para melhorar o Ronda<\/b>/);
+  // Os três cartões.
+  assert.match(html, /<b>0<\/b><span>vulnerabilidades comprovadas<\/span>/);
+  assert.match(html, /<b>1<\/b><span>suspeita, falta comprovar<\/span>/);
+  assert.match(html, /<b>50%<\/b><span>sistema conferido<\/span>/);
+  assert.match(html, /<span>1 de 2 partes do sistema<\/span><span class="extra">1 ficou de fora, com o motivo anotado<\/span>/);
+  assert.doesNotMatch(html, /nesta rodada/);
+  // As áreas sem abas e sem script; a regra da área fica, com o que a marca quer dizer.
+  assert.doesNotMatch(html, /type="radio"|<label|<script|onclick|javascript:/i);
+  assert.match(html, /<li class="regra r-nao-testada"><span class="marca" title="ainda não testada">○<\/span><span>Um aluno nunca vê a nota de outro aluno\.<\/span>/);
+  // O negócio e o aprendizado ficam em .ronda/, fora da página; no lugar, uma linha.
+  for (const t of ['Seu negócio', 'Visitante', 'a mensalidade', 'A matrícula só vale com o pagamento', 'Está errado?', 'O que o Ronda aprendeu', 'A lista filtra pelo aluno', 'sugestão']) assert.ok(!html.includes(texto(t)), t);
+  assert.match(html, /Algo errado sobre o seu negócio\? É só dizer ao Claude\./);
+  assert.doesNotMatch(html, /<details[^>]*\sopen/);
   assert.doesNotMatch(html, /\bfuros?\b|\bataques?\b|n[íi]vel [12]\b/i);
 
-  // Com o sim gravado e a sugestão enviada, a linha da autorização some e a sugestão vira histórico.
+  // Com o sim gravado, a linha da autorização some.
   autorizar(p.dados, 'a pessoa, na conversa');
-  marcarEnviada(join(p.ronda, 'propostas-para-o-ronda'), prop.arquivo, 'a pessoa', [], agora);
   const depois = paginaDaSituacao(lerSituacao(abrirPasta(p.raiz), { agora, semGit: true }));
   assert.doesNotMatch(depois, /Autorize as comprovações/);
-  assert.doesNotMatch(depois, /sugestão para melhorar/);
-  assert.match(depois, /1 sugestão já foi enviada ao Ronda, com o seu sim\./);
 });
 
 test('a área arquivada sai do painel com o histórico; o achado mostra a prova gravada, a classe e quem usa a área', () => {
@@ -236,7 +279,7 @@ test('a área arquivada sai do painel com o histórico; o achado mostra a prova 
   assert.ok(v.classeTitulo && v.classeTitulo.length > 5);
   assert.equal(s.pendencias, 1);
   // A cobertura não conta a parte da área arquivada.
-  assert.equal(s.evolucao.conferido.total, 2);
+  assert.equal(s.conferido.total, 2);
 
   // Na página: quem usa a área e as regras dela, a prova gravada (sem o corpo da resposta), o nome da classe, a
   // área que saiu do sistema e a decisão que espera a pessoa.

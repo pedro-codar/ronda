@@ -23,10 +23,12 @@ Numa rodada, o Claude:
 7. **aprende**: o que é deste projeto fica em `.ronda/`; o que é geral vira uma proposta anônima para melhorar o
    Ronda, que só sai do computador com o sim da pessoa.
 
-Tudo aparece num **painel** em linguagem de negócio: as vulnerabilidades comprovadas, as suspeitas (cada uma com o
-motivo), o que foi corrigido e espera a publicação, o quanto do sistema foi conferido e as regras do negócio, cada
-uma de pé, quebrada ou ainda não testada. São duas abas, **Áreas** e **Seu negócio**, e no fim o que o Ronda
-aprendeu. Cada vulnerabilidade e cada suspeita traz a frase pronta para pedir ao Claude Code. O painel é uma página
+Tudo aparece num **painel** enxuto, em linguagem de negócio e fiel ao que está no ar: no topo, as vulnerabilidades
+comprovadas, as suspeitas (cada uma com o motivo) e o quanto do sistema foi conferido na versão do ar (a parte que
+mudou no ar depois de olhada volta a contar como não conferida); um aviso só quando há correção no código que ainda
+não está no ar; e as áreas, cada uma com as regras do negócio dela (de pé, quebrada ou ainda não testada). Cada
+vulnerabilidade e cada suspeita traz a frase pronta para pedir ao Claude Code. O mapa do negócio e o aprendizado
+ficam em `.ronda/`, fora da página: o que estiver errado no negócio, a pessoa diz ao Claude. O painel é uma página
 local, sem script e sem nada da internet.
 
 ## Instalar

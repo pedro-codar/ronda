@@ -40,7 +40,7 @@ test('as olhadas: o resultado, a nota obrigatória e o achado de quem é vulner�
   const o = lerCobertura(arq).olhadas['tabela pedidos']!;
   assert.equal(o.versao, 'abc1234');
   assert.doesNotMatch(o.nota!, /segredo123/);
-  assert.deepEqual(percentualConferido(partes, lerCobertura(arq)), { total: 3, conferidas: 1, puladas: 0, pct: 33 });
+  assert.deepEqual(percentualConferido(partes, lerCobertura(arq)), { total: 3, conferidas: 1, puladas: 0, mudaram: 0, pct: 33 });
 });
 
 test('o que falta na rodada é o que não foi olhado DEPOIS que ela abriu', () => {

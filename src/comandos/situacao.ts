@@ -29,7 +29,7 @@ export function runSituacao(pasta: string | undefined, o: OpcoesDaSituacao, out:
   writeFileAtomic(p.arquivos.situacao, paginaDaSituacao(s, o.versao));
   const n = s.numeros;
   out(
-    `${n.vulnerabilidades ? plural(n.vulnerabilidades, 'vulnerabilidade comprovada', 'vulnerabilidades comprovadas') : 'Nenhuma vulnerabilidade comprovada aberta'}, ${plural(n.suspeitas, 'suspeita', 'suspeitas')}, ${plural(n.aguardandoPublicacao, 'corrigida aguardando', 'corrigidas aguardando')} publicação. ${s.evolucao.conferido.pct}% do sistema conferido.`,
+    `${n.vulnerabilidades ? plural(n.vulnerabilidades, 'vulnerabilidade comprovada', 'vulnerabilidades comprovadas') : 'Nenhuma vulnerabilidade comprovada aberta'}, ${plural(n.suspeitas, 'suspeita', 'suspeitas')}, ${plural(n.aguardandoPublicacao, 'corrigida aguardando', 'corrigidas aguardando')} publicação. ${s.conferido.pct}% do sistema conferido.`,
   );
   for (const a of s.avisos) out(`Aviso: ${a}`);
   out(`Painel: ${p.arquivos.situacao}${o.abrir ? ' (abrindo no navegador)' : ' (para abrir: situacao --abrir)'}`);

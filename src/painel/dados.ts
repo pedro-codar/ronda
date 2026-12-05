@@ -1,18 +1,18 @@
 // Os dados do painel: tudo o que a página mostra, lido do .ronda/ do projeto, sem rede e sem stack.
 //
-// O painel reflete o que está no ar: a versão vem de src/producao.ts, e um conserto só conta como publicado quando
-// o commit dele chega à branch de produção. Nada aqui grava; arquivo estragado vira aviso, nunca erro.
-import { existsSync } from 'node:fs';
+// O painel reflete o que está no ar: a versão vem de src/producao.ts, um conserto só conta como publicado quando
+// o commit dele chega à branch de produção, e uma parte só conta como conferida se a olhada dela ainda vale para o
+// código do ar. Nada aqui grava; arquivo estragado vira aviso, nunca erro.
 import { join } from 'node:path';
 import { DANGERS, ehSuspeita, estaAberto, loadFindingStates, loadInspections, nivelDe, type Danger, type FindingState, type Nivel } from '../achados.ts';
-import { lerAprendizado, lerAutorizacao, lerPropostas, type Aprendizado, type Proposta } from '../automelhoria.ts';
+import { lerAutorizacao } from '../automelhoria.ts';
 import { lerCobertura, lerRodada, percentualConferido } from '../cobertura.ts';
 import { lerEvidencias, passoEmTexto, type Evidencia } from '../evidencia.ts';
 import { areasAntigas, olhadasAntigas } from '../legado.ts';
-import { estadoDaRegra, lerNegocio, type EstadoDaRegra, type Negocio } from '../negocio.ts';
+import { estadoDaRegra, lerNegocio, type EstadoDaRegra } from '../negocio.ts';
 import { lerPartesSe, partesAtivas, PROJETO_INTEIRO, type AreaDoSistema } from '../partes.ts';
 import { lerPendencias, naCaixa } from '../pendencias.ts';
-import { areasDesatualizadas, correcaoPublicada, fraseDoAr, gitDe, lerCodigoLido, type CodigoLido } from '../producao.ts';
+import { areasDesatualizadas, correcaoPublicada, fraseDoAr, gitDe, lerCodigoLido, partesDesatualizadas, type CodigoLido } from '../producao.ts';
 import { caminhos, nomeDoProjeto, type Pasta } from '../projeto.ts';
 import { areasParaConferir, versoesInspecionadas } from '../comandos/producao.ts';
 import { fichasDoCatalogo } from './catalogo.ts';
@@ -72,7 +72,7 @@ export interface AreaNoPainel {
   /** As regras do negócio que valem nesta área. */
   regras: Array<{ id: string; texto: string; estado: EstadoDaRegra }>;
   status: StatusDaArea;
-  /** Partes da área e quantas já foram olhadas. */
+  /** Partes da área e quantas estão conferidas na versão do ar (sem a pulada e sem a que mudou depois da olhada). */
   partes: number;
   olhadas: number;
   /** Última inspeção (ISO). */
@@ -84,15 +84,6 @@ export interface AreaNoPainel {
   foraDaLista?: boolean;
 }
 
-export interface RegraNoPainel {
-  id: string;
-  texto: string;
-  estado: EstadoDaRegra;
-  testadaEm?: string;
-  achados: string[];
-  nota?: string;
-}
-
 export interface Situacao {
   projeto: string;
   geradoEm: string;
@@ -100,17 +91,11 @@ export interface Situacao {
   ultimaInspecao?: string;
   ar: { frase: string; codigo?: CodigoLido; publicadoEm?: string };
   autorizacao?: { data: string; por: string };
+  /** aguardandoPublicacao: as vulnerabilidades corrigidas no código que ainda não estão no ar (o aviso do topo). */
   numeros: { vulnerabilidades: number; suspeitas: number; aguardandoPublicacao: number };
-  evolucao: {
-    conferido: { pct: number; conferidas: number; total: number; puladas: number };
-    negocio: { atores: number; regras: number; testadas: number };
-    fechadas: { fechadas: number; total: number };
-  };
+  /** O sistema conferido na versão do ar: `mudaram` são as partes olhadas cujo código mudou no ar depois da olhada. */
+  conferido: { pct: number; conferidas: number; total: number; puladas: number; mudaram: number };
   areas: AreaNoPainel[];
-  negocio?: Negocio;
-  regras: RegraNoPainel[];
-  aprendizado: Aprendizado[];
-  propostas: Proposta[];
   rodadaAberta?: { areas: string[]; aberta_em: string };
   /** As áreas cuja tela saiu do sistema: fora do painel, com o histórico guardado. */
   arquivadas: Array<{ nome: string; titulo: string; em: string; motivo: string; achados: number }>;
@@ -219,8 +204,10 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
   const base: AreaDoSistema[] = (partes?.areas ?? areasAntigas(p.dadosDir)).filter((a) => !a.arquivada);
   const nomes = new Set([...base.map((a) => a.nome), ...arquivadasNomes]);
   const extras = [...new Set(achados.map(areaDe))].filter((a) => !nomes.has(a));
-  const desatualizadas =
-    partes && codigo?.origem === 'producao' && !opcoes.semGit ? areasDesatualizadas(p.raiz, areasParaConferir(partes), versoesInspecionadas(arq.inspecoes), codigo) : new Map<string, string[]>();
+  const comProducao = partes && codigo?.origem === 'producao' && !opcoes.semGit;
+  const desatualizadas = comProducao ? areasDesatualizadas(p.raiz, areasParaConferir(partes), versoesInspecionadas(arq.inspecoes), codigo) : new Map<string, string[]>();
+  // A parte olhada numa versão anterior cujo código mudou no ar volta a contar como não conferida.
+  const partesVelhas = comProducao ? partesDesatualizadas(p.raiz, partesAtivas(partes), cob.olhadas, codigo, desatualizadas, git ? { git } : {}) : new Set<string>();
   const todas: Array<AreaDoSistema & { fora: boolean }> = [...base.map((a) => ({ ...a, fora: false })), ...extras.map((nome) => ({ nome, titulo: nome === PROJETO_INTEIRO ? 'Projeto inteiro' : nome, fora: true }))];
   const areas: AreaNoPainel[] = todas.map((a): AreaNoPainel => {
     const minhas = abertos.filter((f) => f.area === a.nome);
@@ -228,7 +215,7 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
     const suspeitas = minhas.filter((f) => f.nivel === 'suspeita forte').sort((x, y) => ordemDoPerigo(x.perigo) - ordemDoPerigo(y.perigo));
     const partesDaArea = partes?.partes.filter((x) => x.area === a.nome) ?? [];
     const daArea = (negocio?.regras ?? []).filter((r) => r.areas?.includes(a.nome));
-    const olhadas = partesDaArea.filter((x) => cob.olhadas[x.id]).length;
+    const olhadas = partesDaArea.filter((x) => cob.olhadas[x.id] && cob.olhadas[x.id]!.resultado !== 'pulada' && !partesVelhas.has(x.id)).length;
     const ultima = [...inspecoes.filter((i) => i.area === a.nome && !i.live).map((i) => i.date), ...(antigas.get(a.nome) ? [antigas.get(a.nome)!.fim] : [])].sort().at(-1);
     const emRodada = rodada?.areas.includes(a.nome) ?? false;
     const status: StatusDaArea = vulnerabilidades.length ? 'vulneravel' : emRodada ? 'em-inspecao' : suspeitas.length ? 'suspeitas' : ultima ? 'limpa' : 'nunca';
@@ -252,19 +239,7 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
   const peso = (a: AreaNoPainel) => ['vulneravel', 'em-inspecao', 'suspeitas', 'nunca', 'limpa'].indexOf(a.status) * 10 + Math.min(...[...a.vulnerabilidades, ...a.suspeitas].map((f) => ordemDoPerigo(f.perigo)), 9);
   areas.sort((x, y) => peso(x) - peso(y));
 
-  const regras: RegraNoPainel[] = (negocio?.regras ?? []).map((r) => ({
-    id: r.id,
-    texto: r.texto,
-    estado: estadoDaRegra(r, (id) => porId.get(id)),
-    ...(r.testada_em ? { testadaEm: r.testada_em } : {}),
-    achados: r.achados ?? [],
-    ...(r.nota ? { nota: r.nota } : {}),
-  }));
-
   const vulns = abertos.filter((f) => f.nivel !== 'suspeita forte');
-  const comprovaveis = achados.filter((f) => f.status !== 'descartado' && !(f.status === 'aceito'));
-  const fechadas = comprovaveis.filter((f) => f.status === 'fechado' && !ehSuspeita(f)).length;
-  const totalVulns = comprovaveis.filter((f) => !ehSuspeita(f)).length;
   const datas = [...inspecoes.map((i) => i.date), ...[...antigas.values()].map((x) => x.fim)].sort();
 
   return {
@@ -279,16 +254,8 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       suspeitas: abertos.filter((f) => f.nivel === 'suspeita forte').length,
       aguardandoPublicacao: vulns.filter((f) => f.publicacao === 'aguardando').length,
     },
-    evolucao: {
-      conferido: percentualConferido(partes, cob),
-      negocio: { atores: negocio?.atores.length ?? 0, regras: regras.length, testadas: regras.filter((r) => r.estado !== 'nao-testada').length },
-      fechadas: { fechadas, total: totalVulns },
-    },
+    conferido: percentualConferido(partes, cob, partesVelhas),
     areas,
-    ...(negocio ? { negocio } : {}),
-    regras,
-    aprendizado: lerAprendizado(arq.aprendizado),
-    propostas: existsSync(arq.propostas) ? lerPropostas(arq.propostas) : [],
     ...(rodada ? { rodadaAberta: { areas: rodada.areas, aberta_em: rodada.aberta_em } } : {}),
     arquivadas: (partes?.areas ?? [])
       .filter((a) => a.arquivada)
