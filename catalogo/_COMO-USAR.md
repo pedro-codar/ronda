@@ -92,6 +92,9 @@ e se comprova pelas mesmas regras.
 | [plano-so-na-tela](plano-so-na-tela.md) | O limite do plano ou da assinatura só existe na tela | `escrita` |
 | [acesso-revogado-continua](acesso-revogado-continua.md) | Desligar o acesso não desliga o que já foi entregue (token, sessão, link) | `leitura`, `escrita` |
 | [rota-de-maquina-aberta](rota-de-maquina-aberta.md) | A rota que só máquinas deviam chamar (aviso, robô do agendador) aceita qualquer um | `leitura`, `escrita` |
+| [injecao](injecao.md) | O que o usuário escreve vira parte do comando (injeção: SQL, filtro, banco de documentos, comando do sistema) | `leitura`, `diferencial` |
+| [xss-armazenado](xss-armazenado.md) | O que um usuário grava vira código na tela de outra pessoa (XSS armazenado) | `escrita` |
+| [csrf-cors-com-cookie](csrf-cors-com-cookie.md) | Outro site usa o login que está no navegador da pessoa (CSRF e CORS, só com login em cookie) | `leitura`, `escrita` |
 
 O nome do arquivo é o id da classe: o código do Ronda e o `.ronda/` de cada projeto apontam para ele. Por
 isso algumas classes têm id com nome de ferramenta (`rls-`, `definer-`, `edge-`, `storage-`, `realtime-`)
