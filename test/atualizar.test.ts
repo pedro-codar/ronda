@@ -203,13 +203,20 @@ test('ao vivo: a mesma página com a linha, o botão "Atualizar agora" e o scrip
   assert.doesNotMatch(html, /<script>/);
 });
 
+test('o aviso do limite fica no rodapé da foto e do ao vivo, acima do "Gerado pelo Ronda"', () => {
+  for (const html of [pagina(projetoDoPainel()), pagina(projetoDoPainel(), undefined, { script: 'painel.js' })]) {
+    assert.match(html, /<footer class="pequeno"><p class="limite">O Ronda aponta as vulnerabilidades que encontrou[^<]+<\/p>Gerado pelo Ronda/);
+    assert.equal((html.match(/class="limite"/g) ?? []).length, 1);
+  }
+});
+
 test('as áreas: o estado, a etiqueta das correções fora do ar e, só quando acontece, "Mudou no ar, falta conferir"', () => {
   const raiz = projetoDoPainel();
   const s = lerSituacao(abrirPasta(raiz), { agora: AGORA, semGit: true });
   assert.equal(s.areas.find((a) => a.nome === 'contas')?.mudouNoAr, false);
   assert.equal(s.areas.find((a) => a.nome === 'relatorios')?.mudouNoAr, false);
   const html = paginaDaSituacao(s);
-  assert.match(html, /<details class="area" data-id="area:contas">\s*<summary><span class="status st-limpa">Sem vulnerabilidades<\/span><span class="nome">Contas<\/span><span class="rodape">/);
+  assert.match(html, /<details class="area" data-id="area:contas">\s*<summary><span class="status st-limpa">Nenhuma vulnerabilidade encontrada<\/span><span class="nome">Contas<\/span><span class="rodape">/);
   assert.doesNotMatch(html, /Mudou no ar, falta conferir/);
   const mudou = pagina(raiz, (x) => {
     const a = x.areas.find((y) => y.nome === 'contas')!;
