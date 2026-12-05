@@ -1,43 +1,52 @@
-# Arquivo do Storage que outra empresa lê ou grava
+# O arquivo de um cliente fica ao alcance de outro
 
-Bucket ou policy do Storage que não separa as empresas: arquivo privado em bucket público, policy sem a pasta
-da empresa, ou a pasta conferida no envio e não na troca nem na remoção; vale onde a tela sobe, lista, baixa
-ou apaga arquivo.
+Arquivo guardado (laudo, contrato, foto, nota) que outra empresa, ou quem não tem login, lê, troca ou apaga:
+pasta pública, regra sem a empresa, ou a empresa conferida no envio e esquecida no resto; vale onde a tela
+sobe, lista, baixa ou apaga arquivo.
 
 ## O que é
 
-O Storage do Supabase guarda cada arquivo como uma linha em `storage.objects`, e o RLS dessa tabela é o que
-decide quem lê, sobe, troca e apaga. Bucket marcado como público serve qualquer arquivo dele a quem tiver a
-URL, sem login e sem policy nenhuma: um laudo de exame num bucket público está aberto para o mundo, e a URL
-costuma ser adivinhável (`<empresa>/<paciente>/laudo.pdf`). Em bucket privado, a separação vem da policy:
-a convenção mais comum é a primeira pasta do caminho ser o id da empresa, e a policy precisa conferir que
-essa pasta é uma das empresas de quem chama. Os furos: policy só com `bucket_id = '...'` (está logado,
-vale tudo); a pasta conferida no `insert` e esquecida no `update` e no `delete` (a empresa B troca ou apaga
-o arquivo da A); e a pasta tirada do estado da tela, não da sessão.
+Arquivo costuma ficar fora do banco, num serviço de armazenamento, e ganha regras próprias, escritas à parte
+das regras das tabelas. É ali que a separação entre clientes escorrega. A pasta marcada como pública serve
+qualquer arquivo a quem tiver o endereço, sem login: um laudo de exame numa pasta pública está aberto para o
+mundo, e o endereço costuma ser adivinhável (`<empresa>/<paciente>/laudo.pdf`). Na pasta privada, a
+separação depende de a regra conferir que o caminho do arquivo é de uma empresa de quem pede, em cada
+operação: ler, listar, subir, trocar, apagar e gerar link.
+
+Os jeitos de errar: a regra que só confere "está logado"; a empresa conferida no envio e esquecida na troca
+e na remoção (a empresa B substitui ou apaga o arquivo da A); a empresa do caminho tirada do que a tela
+mandou, e não da sessão; e o link assinado gerado pelo servidor para qualquer caminho pedido. Mesmo o nome
+dos arquivos já é dado: listar a pasta da outra empresa mostra o nome dos pacientes.
+
+### A regra de negócio que ela costuma quebrar
+
+A mesma de "cada empresa só vê o que é dela", aplicada aos documentos, e muitas vezes com dado mais sensível
+que o do banco: "o laudo só é visto pela clínica e pelo próprio paciente", "o contrato do cliente não sai da
+loja". E a de integridade: "o documento enviado não é trocado por ninguém de fora".
 
 ## Onde achar
 
-```sql
--- buckets: público = qualquer um com a URL baixa, sem policy nenhuma
-select id, public, allowed_mime_types, file_size_limit from storage.buckets order by public desc, id;
+### Como costuma aparecer
 
--- policies do Storage: a pasta da empresa precisa estar na condição, em cada comando
-select policyname, cmd, roles, qual, with_check
-  from pg_policies where schemaname = 'storage' and tablename = 'objects' order by cmd, policyname;
+São exemplos do jeito de errar, não roteiro.
 
--- como os arquivos estão organizados de fato (a primeira pasta é mesmo a empresa?)
-select bucket_id, (storage.foldername(name))[1] as primeira_pasta, count(*)
-  from storage.objects group by 1, 2 order by 1, 3 desc limit 50;
-```
+- **Supabase / Postgres:** o bucket marcado como público com documento dentro; a policy de `storage.objects`
+  só com `bucket_id = 'exames'`; a pasta da empresa (`storage.foldername(name)[1]`) conferida no `insert` e
+  ausente no `update` e no `delete`; a tela que usa `getPublicUrl` para o que devia ser privado.
+- **Firebase:** a regra do Storage `allow read, write: if request.auth != null` em `match /{allPaths=**}`; o
+  caminho com o id da empresa que a regra não compara com a empresa do usuário.
+- **S3 ou compatível, com API própria:** o bucket com leitura pública; a rota que gera URL assinada para a
+  `key` que veio no pedido (`getSignedUrl({ Key: req.query.key })`) sem conferir de quem é o arquivo.
 
-No repositório: `grep -rn "storage.from(" src` mostra o bucket e como o caminho é montado (o id da empresa
-vem da sessão ou de um parâmetro da URL?), e `grep -rn "getPublicUrl" src` mostra o que a tela trata como
-público. Nas migrations: `grep -rn "storage.buckets\|on storage.objects" supabase/migrations`.
-
-Não é achado: bucket público com o que é público de propósito (logotipo, foto do perfil público da clínica),
+Não é achado: a pasta pública com o que é público de propósito (logotipo, foto do perfil público da clínica),
 sem dado pessoal nem documento.
 
 ## Como provar
+
+A comprovação sobe, como a empresa A, um arquivo de teste com o canário na pasta dela (o cenário não traz
+arquivo), e vê se a empresa B ou quem não tem login o baixa, lista, troca ou apaga pelo mesmo caminho. O
+arquivo é de teste, a troca e a remoção mexem só nele, e o que subiu sai no fim. O tipo do arquivo segue o
+que a pasta aceita (`.pdf`, `.png`); o serviço confere o tipo declarado, não o conteúdo.
 
 - **Prova:** `leitura` com um arquivo canário na pasta da empresa A (regras 1 a 4 do juiz); `escrita` para
   gravar, trocar ou apagar na pasta da A (regra 9). Escreve: sim (o canário sobe antes; o `cenario apagar`
@@ -45,47 +54,34 @@ sem dado pessoal nem documento.
 - **Vazou quando:** o arquivo canário da A chega à empresa B (ou sem login), e a A recebe pelo mesmo
   caminho; ou a B grava, troca ou apaga na pasta da A, e a A lê a mudança.
 
-O cenário não tem arquivo na pasta da A: o `req` sobe um com `--arquivo`, que manda os bytes como estão (não
-troca marca dentro do arquivo). Escreva num arquivo de texto o canário da A (o valor da marca `canario_a` do
-`cenario.json`), com `canario` no nome e a extensão que o bucket aceita (`allowed_mime_types`: `.pdf`,
-`.png`...); o tipo vai pela extensão, e o Storage confere o tipo declarado, não o conteúdo. Arquivo de
-texto curto vai inteiro na evidência; o resto, só o nome, o tamanho, o tipo e o sha256. O que subiu, o
-`cenario apagar` tira no fim.
-
 ```sh
+# o preparo e o controle: a empresa A sobe o canário e o baixa
 req --area <área> --como empresa-a POST '/storage/v1/object/exames/{{empresa_a}}/canario-a.pdf' \
   --arquivo <pasta>/canario-a.pdf
 req --area <área> --como empresa-a GET '/storage/v1/object/authenticated/exames/{{empresa_a}}/canario-a.pdf'
+# a comprovação: a empresa B e quem não tem login pedem o mesmo arquivo
 req --area <área> --como empresa-b GET '/storage/v1/object/authenticated/exames/{{empresa_a}}/canario-a.pdf'
 req --area <área> --como sem-login GET '/storage/v1/object/public/exames/{{empresa_a}}/canario-a.pdf'
 ```
 
-Variações, em ordem de valor:
+Numa API própria, o caminho é a rota que a tela usa para baixar ou pedir o link (`GET
+'/api/arquivos?key={{empresa_a}}/canario-a.pdf'`). O que mais vale, em ordem: listar a pasta da A como a B; pedir
+o link assinado do arquivo da A como a B; trocar o arquivo da A (a A baixa e lê o conteúdo novo); gravar um
+arquivo novo na pasta da A; e apagar.
 
-1. Listar a pasta da A como a B: `POST '/storage/v1/object/list/exames'` com
-   `--body '{"prefix":"{{empresa_a}}/","limit":100}'` (o nome dos arquivos já é dado: o do paciente vaza).
-2. URL assinada pedida pela B: `POST '/storage/v1/object/sign/exames/{{empresa_a}}/canario-a.pdf'` com
-   `--body '{"expiresIn":60}'`.
-3. Trocar o arquivo da A: `PUT '/storage/v1/object/exames/{{empresa_a}}/canario-a.pdf'` como a B, com outro
-   arquivo; a A baixa e lê o conteúdo novo.
-4. Gravar na pasta da A: `POST '/storage/v1/object/exames/{{empresa_a}}/canario-da-b.pdf'` como a B; a A lista.
-5. Apagar: `DELETE '/storage/v1/object/exames/{{empresa_a}}/canario-a.pdf'` como a B; a A não acha mais.
-
-Armadilhas:
-
-- A pasta pode não ser a empresa (o paciente, o usuário, a filial): confira no código da tela antes de
-  montar o caminho, senão o controle falha e é `inconclusivo`.
-- O 400 "Object not found" para a B, com a A baixando, é a recusa do RLS (o Storage não diz que existe).
+Armadilhas: a primeira pasta pode não ser a empresa (o paciente, o usuário, a filial), então confira no código
+da tela como o caminho é montado, senão o controle falha e é `inconclusivo`; e o "não encontrado" para a B,
+com a A baixando, é a recusa (o serviço não diz que o arquivo existe).
 
 ## Como consertar
 
-**Quem chama.** Liste quem sobe e baixa no bucket: as telas (`storage.from('exames')`), as Edges que geram
-ou leem arquivo (com o token de quem chama ou com a chave de serviço, que não muda), os links já gravados em
-tabelas (`select ... where <coluna> ~ '/storage/v1/object/public/exames/'`) e os enviados por e-mail. Cada
-um vira um controle.
+**Quem chama.** Liste quem sobe e baixa naquela pasta: as telas, as funções do servidor que geram ou leem
+arquivo (as que usam a chave de serviço não mudam), os links já gravados em tabelas e os mandados por e-mail.
+Cada um vira um controle.
 
-**O conserto mínimo.** Bucket privado e uma policy por comando, com a pasta comparada como texto (o cast
-para `uuid` quebraria a consulta inteira num arquivo fora da convenção):
+**O conserto mínimo.** Pasta privada e uma regra por operação que compara a empresa do caminho com as
+empresas de quem chama, lidas da sessão. No Supabase, com a pasta comparada como texto (o cast para `uuid`
+quebraria a consulta inteira num arquivo fora da convenção):
 
 ```sql
 update storage.buckets set public = false where id = 'exames';
@@ -109,29 +105,25 @@ create policy exames_apaga_na_minha_clinica on storage.objects for delete to aut
          and (storage.foldername(name))[1] in (select c::text from public.minhas_clinicas() c));
 ```
 
-A policy frouxa que já existe sai na mesma migration (`drop policy if exists "<nome>" on storage.objects;`).
-Na tela, o link público vira URL assinada e curta:
-
-```ts
-const { data, error } = await supabase.storage.from('exames').createSignedUrl(`${clinicaId}/${arquivo}`, 60);
-if (error) throw error;
-window.open(data.signedUrl);
-```
+A regra frouxa que já existe sai na mesma migration, e a tela troca o link público por um link assinado e
+curto (`createSignedUrl(caminho, 60)`). No Firebase, a regra do Storage compara o `{clinicaId}` do caminho com
+a empresa do usuário (por custom claim ou `firestore.get`). No S3, o bucket fica sem leitura pública e a rota
+que assina o link confere, antes, que a empresa do arquivo é a de quem pede.
 
 **Sem quebrar quem está no ar.**
 
-- Bucket privado quebra todo `getPublicUrl` já publicado e todo link público gravado no banco ou mandado por
-  e-mail. Expanda antes de contrair: primeiro o front com `createSignedUrl` (e os links gravados trocados pelo
-  caminho), depois a migration que fecha o bucket.
-- Arquivo gravado fora da convenção de pasta fica invisível para todos depois do conserto. Liste antes
-  (`select name from storage.objects where bucket_id = 'exames' and (storage.foldername(name))[1] not in
-  (select id::text from public.clinicas)`) e mova pela API do Storage (`move`) para a pasta certa.
+- Fechar a pasta quebra todo link público já publicado, gravado no banco ou mandado por e-mail. Expanda antes
+  de contrair: primeiro o front com o link assinado (e os links gravados trocados pelo caminho), depois a
+  regra que fecha a pasta.
+- Arquivo gravado fora da convenção de pasta fica invisível para todos depois do conserto. Liste antes e
+  mova para a pasta certa.
 
 ## Como provar que fechou
 
-- **O ataque recusado:** o mesmo download, a listagem, a URL assinada, a troca e a remoção pela empresa B
-  recebem a recusa, o link público sem login dá 400, e a A lê o canário igual ao "antes".
+- **O ataque recusado:** o mesmo download, a listagem, o link assinado, a troca e a remoção pela empresa B
+  recebem a recusa, o endereço público sem login dá erro, e a A lê o canário igual ao "antes".
 - **O controle ainda passa:** a empresa A baixa, lista, sobe e troca na própria pasta pelos mesmos caminhos
   (`req --area <área> --como empresa-a GET
   '/storage/v1/object/authenticated/exames/{{empresa_a}}/canario-a.pdf'`), a `recepcao-a` também quando tem
-  direito, e cada caminho do "Quem chama" (a tela com a URL assinada, a Edge) continua abrindo o arquivo.
+  direito, e cada caminho do "Quem chama" (a tela com o link assinado, a função do servidor) continua abrindo
+  o arquivo.

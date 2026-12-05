@@ -1,85 +1,83 @@
-# Conta que age antes de confirmar o e-mail
+# O sistema confia num e-mail que ninguém provou ser de quem se cadastrou
 
-O cadastro entrega sessão, ou a conta já ganha acesso pelo e-mail informado, antes de provar que o e-mail
-é dela; vale onde a área tem cadastro pelo Supabase Auth, convite por e-mail ou vínculo pelo e-mail.
+O cadastro entrega acesso, ou liga a conta a um convite ou a um histórico pelo e-mail informado, antes de
+provar que o e-mail é dela; vale onde a área tem cadastro, convite por e-mail ou vínculo pelo e-mail.
 
 ## O que é
 
-Sem confirmação, o e-mail do cadastro é só um texto que a pessoa digitou. Isso pesa quando o sistema usa
-o e-mail como prova de identidade: o convite de equipe que espera "quem se cadastrar com este e-mail", o
-paciente que a clínica já cadastrou e que ganha o histórico ao criar a conta, a função que acha o dono
-pelo e-mail. Quem se cadastra primeiro com o e-mail de outra pessoa leva o convite e o histórico dela. O
-Supabase decide isso pela configuração do Auth (`enable_confirmations`), e o código do projeto pode furar
-mesmo com ela ligada: o gatilho em `auth.users` roda no `insert`, antes da confirmação, e cria o vínculo
-ali.
+Sem confirmação, o e-mail do cadastro é só um texto que a pessoa digitou. Isso pesa quando o sistema usa o
+e-mail como prova de identidade: o convite de equipe que espera "quem se cadastrar com este e-mail", o
+cliente que a empresa já cadastrou e que ganha o histórico ao criar a conta, a função que acha o dono pelo
+e-mail. Quem se cadastra primeiro com o e-mail de outra pessoa leva o convite e o histórico dela.
+
+A confirmação pode estar ligada e o erro continuar: o código que liga a conta ao convite roda quando a
+conta é criada, antes de o e-mail ser confirmado. A troca de e-mail é a mesma porta, quando o e-mail novo
+passa a valer sem que o dono dele confirme.
+
+### A regra de negócio que ela costuma quebrar
+
+As regras de entrada e de identidade do mapa do negócio: "só entra na clínica quem ela convidou", "o
+histórico do paciente é só dele", "o aluno vê as notas dele quando cria a conta". Toda regra que se apoia
+em "a pessoa deste e-mail" é candidata.
 
 ## Onde achar
 
-```sh
-# a confirmação e o cadastro público (local); a produção tem a mesma chave no painel
-grep -nE "^\[auth|enable_signup|enable_confirmations|double_confirm_changes|secure_email_change" supabase/config.toml
-# quem trata o e-mail como verificado
-grep -rnE "email_confirmed_at|confirmed_at" supabase/migrations supabase/functions
-```
+### Como costuma aparecer
 
-```sql
--- gatilhos em auth.users: em que evento rodam (insert = antes da confirmação)
-select tgname, tgfoid::regproc, pg_get_triggerdef(oid) from pg_trigger
- where tgrelid = 'auth.users'::regclass and not tgisinternal;
+São exemplos do jeito de errar, não roteiro: o equivalente no projeto pode ter outro nome e outra forma.
 
--- funções que acham gente ou convite pelo e-mail
-select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
- where n.nspname = 'public' and p.prosrc ~* '(new\.email|auth\.email\(\)|->>.?email|where .*email *=)'
- order by 1;
-```
+- **Supabase / Postgres:** `enable_confirmations = false` no `[auth.email]` do `config.toml` (e o mesmo no
+  painel da produção); ou o gatilho de `insert` em `auth.users` que cria o vínculo pelo `new.email` sem
+  olhar `email_confirmed_at`; `double_confirm_changes` desligado para a troca de e-mail.
+- **Firebase:** a regra ou a Cloud Function que confia em `request.auth.token.email` sem conferir
+  `request.auth.token.email_verified == true`.
+- **API própria (Node, Next, Express):** o cadastro que devolve a sessão logo depois do `create`, e a rota
+  que aceita o convite procurando `Convite.findOne({ email: usuario.email })` sem perguntar se o e-mail foi
+  verificado.
 
-Leia o corpo de cada gatilho e função: vincular, aceitar convite ou ligar ao cadastro existente pelo e-mail
-sem olhar `email_confirmed_at` é o candidato. No front: o que a tela faz depois do `signUp` (se espera a
-sessão, a confirmação está desligada).
+Não é achado: a conta sem confirmar que só vê o que é dela e nada mais (a empresa nova que ela mesma
+criou). A vulnerabilidade é o e-mail não confirmado abrir algo que era de outra pessoa.
 
 ## Como provar
 
+A comprovação cadastra uma conta de teste nova no sistema local da pessoa e tenta entrar sem confirmar o
+e-mail, comparando com o login de uma conta já confirmada. A conta é criada pelo Ronda e apagada pelo
+`cenario apagar`.
+
 - **Prova:** `diferencial` (regra 6 do juiz), as duas sem login: o controle é o login de uma conta
-  confirmada; o ataque, o login (ou o vínculo) da conta nova que não confirmou. Escreve: sim (cria conta).
-- **Vazou quando:** a conta sem confirmar também recebe sessão (HTTP 200 com `access_token`, já no
-  `signup` ou no login), ou ganha o acesso que o e-mail dava (lê o canário da empresa A pelo convite).
+  confirmada; a comprovação, o login (ou o vínculo) da conta nova que não confirmou. Escreve: sim (cria
+  conta).
+- **Vazou quando:** a conta sem confirmar também recebe sessão (HTTP 200 com `access_token`, já no cadastro
+  ou no login), ou ganha o acesso que o e-mail dava (lê o canário da empresa A pelo convite).
 
 ```sh
+# a conta nova, sem confirmar
 req --area <área> --como sem-login POST /auth/v1/signup --body '{"email":"{{email_novo}}","password":"{{senha_nova}}"}'
-# {{email_nova}} e {{senha_nova}} são os da conta que o envio acima cadastrou
+# a comprovação: o login dela ({{email_nova}} e {{senha_nova}} são os do cadastro acima)
 req --area <área> --como sem-login POST '/auth/v1/token?grant_type=password' --body '{"email":"{{email_nova}}","password":"{{senha_nova}}"}'
+# o controle: o login de uma conta confirmada
 req --area <área> --como sem-login POST '/auth/v1/token?grant_type=password' --body '{"email":"{{email_a}}","password":"{{senha_a}}"}'
 ```
 
-Variações, em ordem de valor:
+Numa API própria, os caminhos são as rotas de cadastro e de login da tela. O que mais vale tentar, em
+ordem: o convite (a empresa A convida, pela tela, um `{{email_novo}}` que ainda não tem conta; a conta se
+cadastra com ele sem confirmar e lê os pacientes da A); o cliente que a empresa já cadastrou com e-mail, e a
+conta nova com o mesmo e-mail que lê o histórico dele; e a troca de e-mail para o de outra pessoa.
 
-1. O convite: a empresa A convida um e-mail que ainda não tem conta (pelo caminho da tela, como
-   `empresa-a`, com `{{email_novo}}` no lugar do e-mail); o atacante se cadastra com ele
-   (`--como sem-login POST /auth/v1/signup` com `{{email_nova}}` e `{{senha_nova}}`), sem confirmar, e lê
-   os pacientes da A `--como nova`. Esse e-mail não é do atacante, e o `req` nunca o confirma: com a
-   confirmação ligada, a conta não entra, e o `req` diz isso.
-2. O cadastro que o sistema já tem: o paciente que a clínica cadastrou com e-mail; a conta nova com o
-   mesmo e-mail lê o histórico dele.
-3. A troca de e-mail: `PUT /auth/v1/user` com o e-mail de outra pessoa; com `double_confirm_changes`
-   desligado, a conta passa a valer pelo e-mail novo sem que o dono dele confirme.
-
-Armadilhas:
-
-- A confirmação é configuração do Auth: o resultado vale para o local. Sai com o veredito e uma dúvida,
-  "conferir `Confirm email` no painel da produção".
-- O e-mail cai na caixa do Supabase local (Mailpit, porta `[inbucket]` do `config.toml`): não siga o link
-  no ataque, é justamente o que o atacante não tem. Por isso a prova é o login `--como sem-login`, nunca
-  `--como nova` com a conta do cadastro público: o `--como nova` confirma pela caixa local o e-mail que o
-  próprio atacante gerou (é dele), e a conta passaria a entrar por isso.
-- As contas criadas ficam até o `cenario apagar`, que tira toda conta nova do banco local.
+Armadilhas: a confirmação é configuração do serviço de login, então o resultado vale para o local e sai
+com a dúvida "conferir a confirmação de e-mail na produção"; a prova é o login `--como sem-login`, nunca
+`--como nova`, porque o `--como nova` confirma pela caixa local o e-mail que o próprio Ronda gerou (e
+passaria a entrar por isso); e o link do convidado nunca é seguido na comprovação, porque é justamente o
+que quem explora não tem.
 
 ## Como consertar
 
-**Quem chama.** Liste o que depende do cadastro: a tela de cadastro (o que ela faz com `data.session`
-nulo), o convite de equipe, o primeiro acesso do paciente, e as Edges que criam conta pelo servidor
-(`auth.admin.createUser` com `email_confirm: true` é decisão do servidor e continua valendo).
+**Quem chama.** Liste o que depende do cadastro: a tela de cadastro (o que ela faz quando não recebe
+sessão), o convite de equipe, o primeiro acesso do cliente, e as funções do servidor que criam conta já
+confirmada (essas são decisão do servidor e continuam valendo).
 
-**O conserto mínimo.** Duas partes, e a segunda vale mesmo que a primeira já esteja ligada:
+**O conserto mínimo.** O acesso pelo e-mail só nasce quando o e-mail é confirmado. Duas partes, e a
+segunda vale mesmo que a primeira já esteja ligada:
 
 ```toml
 [auth.email]
@@ -88,7 +86,7 @@ double_confirm_changes = true
 ```
 
 ```sql
--- o vínculo pelo e-mail só nasce quando o e-mail é confirmado
+-- o vínculo pelo e-mail nasce na confirmação, não no cadastro
 create or replace function public.ao_confirmar_email()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
@@ -104,20 +102,20 @@ create trigger ao_confirmar_email after update of email_confirmed_at on auth.use
   execute function public.ao_confirmar_email();
 ```
 
-Tire o mesmo trecho do gatilho de `insert` (a partir da definição atual, `pg_get_functiondef`). Conta
-criada pelo servidor já confirmada dispara o `insert` com `email_confirmed_at` preenchido: trate esse caso
-no gatilho de `insert` só quando `new.email_confirmed_at is not null`.
+O mesmo trecho sai do gatilho de criação da conta (a partir da definição atual, `pg_get_functiondef`). No
+Firebase, a regra e a Cloud Function exigem `email_verified`. Numa API própria, a sessão só sai depois da
+verificação, e a rota do convite confere o e-mail verificado.
 
 **Sem quebrar quem está no ar.**
 
-- As contas que já existem não mudam: as criadas com a confirmação desligada já têm `email_confirmed_at`.
-- A tela de cadastro precisa tratar `session` nulo ("confira seu e-mail"); publique a tela antes de ligar
-  a confirmação na produção, e a produção precisa de SMTP configurado.
+- As contas que já existem não mudam: as criadas com a confirmação desligada já constam como confirmadas.
+- A tela de cadastro precisa tratar a falta de sessão ("confira seu e-mail"); publique a tela antes de
+  ligar a confirmação na produção, e a produção precisa de envio de e-mail configurado.
 
 ## Como provar que fechou
 
 - **O ataque recusado:** o login da conta nova sem confirmar recebe 400 (`email_not_confirmed`), e o
-  `signup` não devolve `access_token`; a conta com o e-mail do convidado não lê nada da empresa A.
+  cadastro não devolve `access_token`; a conta com o e-mail do convidado não lê nada da empresa A.
 - **O controle ainda passa:** o login da conta confirmada (`{{email_a}}`) recebe sessão; o convidado que
-  confirma pelo link da caixa local entra na A com o papel do convite; e a conta criada pela Edge do
-  servidor continua entrando direto.
+  confirma pelo link da caixa local entra na A com o papel do convite; e a conta criada pelo servidor
+  continua entrando direto.
