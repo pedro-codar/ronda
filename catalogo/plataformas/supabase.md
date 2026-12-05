@@ -223,6 +223,31 @@ função com parâmetro de empresa ou usuário. Função só de gatilho ou do ag
 `revoke execute on function public.<nome>(<tipos>) from public, anon, authenticated;` (o gatilho e o
 `cron` rodam como o dono e continuam).
 
+O ajudante interno (a função que só outra função chama) é o mesmo caso, e passa batido porque ninguém o
+chama da tela. A consulta lista as funções do `public` que outra função do `public` cita no corpo e que a
+API ainda alcança direto:
+
+```sql
+-- ajudantes que outras funções chamam e que anon ou authenticated ainda executam
+select a.proname, pg_get_function_identity_arguments(a.oid) as args, a.prosecdef as definer,
+       a.prosrc ~* 'auth\.uid\(\)|auth\.jwt\(\)' as le_sessao,
+       has_function_privilege('anon', a.oid, 'execute') as anon,
+       has_function_privilege('authenticated', a.oid, 'execute') as logado,
+       string_agg(distinct q.proname, ', ') as chamada_por
+  from pg_proc a join pg_namespace n on n.oid = a.pronamespace
+  join pg_proc q on q.pronamespace = n.oid and q.oid <> a.oid
+                and q.prosrc ~* ('\m' || a.proname || '\s*\(')
+ where n.nspname = 'public' and a.prokind = 'f'
+   and (has_function_privilege('anon', a.oid, 'execute')
+        or has_function_privilege('authenticated', a.oid, 'execute'))
+ group by a.oid, a.proname, a.prosecdef, a.prosrc
+ order by 3 desc, 4, 1;
+```
+
+O candidato é o `definer` que não lê a sessão e recebe o id da conta por parâmetro. A função de apoio que
+as policies usam (`minhas_clinicas()`, `tem_papel()`) precisa do EXECUTE para `authenticated` e lê a
+sessão: não é achado. Se quem chama o ajudante também é `SECURITY DEFINER`, o revoke não quebra nada.
+
 ### `search_path` mutável na função `SECURITY DEFINER`
 
 **Classe:** [definer-sem-guarda](../definer-sem-guarda.md). **Aviso do Supabase:** `function_search_path_mutable`.

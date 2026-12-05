@@ -12,8 +12,10 @@ não protege nada, porque quem chama a API recebe o que o servidor manda. O erro
 como se fosse "não entregar".
 
 As variantes: a junção que traz o registro inteiro da outra ponta; a função que devolve a linha toda
-convertida em objeto; a permissão de "ver valores" que existe só como um `if` na tela; e, o caso mais grave,
-a página pública que recebe o objeto inteiro e mostra só o nome.
+convertida em objeto; a permissão de "ver valores" que existe só como um `if` na tela; a mensagem de erro
+que conta o valor de outra conta mesmo recusando a ação ("saldo insuficiente: disponível 1.250,00", comum no
+ajudante interno de [definer-sem-guarda](definer-sem-guarda.md)); e, o caso mais grave, a página pública que
+recebe o objeto inteiro e mostra só o nome.
 
 ### A regra de negócio que ela costuma quebrar
 
@@ -60,8 +62,8 @@ req --area <área> --como sem-login GET '/rest/v1/rpc/<funcao publica>?p_slug=<e
 
 Numa API própria, a rota de detalhe que a tela usa para aquele papel (`GET '/api/pacientes/{{paciente_a}}'`),
 olhando os nomes exatos dos campos que voltam. O que mais vale tentar: a página pública; o papel restrito
-pedindo a linha inteira e a junção a partir de algo que ele lê; e a rota que a tela usa para ele comparada
-com a de quem tem direito.
+pedindo a linha inteira e a junção a partir de algo que ele lê; a rota que a tela usa para ele comparada
+com a de quem tem direito; e o texto do erro da ação recusada, com o valor da A no lugar do canário.
 
 Armadilhas: o campo precisa estar preenchido na empresa A do cenário (vazio no controle é `inconclusivo`);
 filtrar pelo valor que se quer ver faz ele voltar porque foi mandado (regra 3); e o campo que já dá 403 a
@@ -98,7 +100,8 @@ grant execute on function public.ficha_do_paciente(uuid) to authenticated;
 
 No Firebase, os campos restritos vão para um documento ou subcoleção à parte, com regra própria; numa API
 própria, a resposta passa por um serializador por papel (lista explícita de campos), nunca o objeto do ORM
-inteiro. A função pública devolve só os campos que a página mostra, com os mesmos nomes.
+inteiro. A função pública devolve só os campos que a página mostra, com os mesmos nomes. O erro da ação
+recusada diz o motivo, não o valor de ninguém ("saldo insuficiente", sem o saldo).
 
 **Sem quebrar quem está no ar.**
 

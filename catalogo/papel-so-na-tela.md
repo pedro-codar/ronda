@@ -12,7 +12,11 @@ chamaria, e a ação acontece. A permissão existe, mas mora no lugar que quem u
 
 As variantes do mesmo erro: a permissão conferida na rota que lista e esquecida na que age (apaga, estorna,
 aprova); a regra de escrita ampla ("pode tudo na própria empresa") que dá a quem só devia ler o poder de
-alterar; e o valor restrito (custo, margem, repasse) calculado no servidor e escondido só na tela.
+alterar; o valor restrito (custo, margem, repasse) calculado no servidor e escondido só na tela; e a
+permissão conferida na porta da frente e não na de trás: o serviço do meio (uma função de servidor, a rota
+do back-end, o BFF) confere o perfil e depois chama uma operação (uma função do banco, a tabela, outro
+endpoint) que o próprio usuário também alcança direto, com o mesmo login. A conferência da frente não
+protege nada, porque quem tem o login pula o serviço do meio e vai direto à operação de trás.
 
 ### A regra de negócio que ela costuma quebrar
 
@@ -35,8 +39,28 @@ São exemplos do jeito de errar, não roteiro: o equivalente no projeto pode ter
   (`router.delete('/vendas/:id', autenticado, ...)` sem `exigePapel('gerente')`); ou o componente
   `<PodeVer papel="dono">` no React sem a mesma pergunta na rota que ele chama.
 
+### A porta da frente e a de trás
+
+Quando a área tem um serviço no meio, a pergunta não é "o serviço confere o papel?", e sim "a operação que
+ele chama também confere, ou só ele a alcança?". Para cada ação ou dado sensível, siga a chamada até o fim e
+veja se o usuário chega lá sem passar pelo meio:
+
+- **Supabase / Postgres:** a Edge Function confere o papel e depois chama, com o token de quem pediu,
+  `rpc('estornar_venda')` ou grava na tabela; a função e a policy só conferem a empresa, e o mesmo login
+  chama `/rest/v1/rpc/estornar_venda` direto.
+- **Firebase:** a Cloud Function confere o custom claim `gerente` e grava no Firestore, mas as regras
+  também deixam qualquer membro da escola gravar naquela coleção pelo SDK do app.
+- **API própria (Node, Next, Express):** o BFF ou a Server Action confere o papel e repassa o token do
+  usuário ao serviço de trás (`/api/v2/notas/:id`), que só confere o login; ou a rota de Next confere e
+  chama uma tabela que o cliente do banco no navegador também alcança.
+
+É diferente de [edge-confia-no-pedido](edge-confia-no-pedido.md): lá o servidor com acesso total usa a
+empresa que veio no pedido, e o vazamento é entre empresas; aqui a porta de trás é a do próprio usuário,
+dentro da empresa dele, e o que falta é o papel. As duas podem morar no mesmo serviço do meio.
+
 Não é achado: a ação que o mapa do negócio dá a todos os papéis da empresa, mesmo que a tela a mostre só
-para alguns (aí a tela é que está mais restrita). Se a tela e o mapa discordam, a dúvida vai para a pessoa.
+para alguns (aí a tela é que está mais restrita); e a operação de trás que o usuário não alcança (só o
+serviço do meio a chama, com credencial própria). Se a tela e o mapa discordam, a dúvida vai para a pessoa.
 
 ## Como provar
 
@@ -66,8 +90,28 @@ em ordem: o que move dinheiro (estornar, dar desconto, mudar preço ou repasse);
 quando a tela usa uma função (a regra direta pode ser mais frouxa); e ver o restrito (o relatório
 financeiro, o custo, a exportação).
 
-Armadilhas: a resposta "sucesso" é apoio, não prova (a prova é a leitura do dono depois); e o mesmo pedido
-feito pelo dono precisa funcionar (regra 1), senão o resultado é `inconclusivo`.
+Quando há serviço no meio, a recusa da porta da frente não fecha o caso. Para cada operação de dado
+sensível, depois do controle mostrar que a conta com o papel consegue, a conta sem o papel chama a operação
+de trás direto, com o mesmo login, e a dona lê o efeito:
+
+```sh
+# o controle: a dona estorna pela porta da frente, e pela operação de trás direto
+req --area <área> --como empresa-a POST /functions/v1/estornar-venda --body '{"venda_id":"<venda 1>"}'
+req --area <área> --como empresa-a POST '/rest/v1/rpc/estornar_venda' --body '{"p_venda_id":"<venda 2>"}'
+# a porta da frente recusa a recepção: é o esperado, e não prova nada sozinho
+req --area <área> --como recepcao-a POST /functions/v1/estornar-venda --body '{"venda_id":"<venda 3>"}'
+# a comprovação: a recepção chama direto a operação que o serviço do meio usa
+req --area <área> --como recepcao-a POST '/rest/v1/rpc/estornar_venda' --body '{"p_venda_id":"<venda 3>"}'
+# a dona lê a venda 3: foi estornada?
+req --area <área> --como empresa-a GET '/rest/v1/vendas?select=id,status&id=eq.<venda 3>'
+```
+
+Numa API própria, a porta da frente é a rota do BFF e a de trás, o endpoint do serviço que ele chama (com o
+mesmo token); no Firebase, a de trás é a gravação direta pelo SDK do app.
+
+Armadilhas: a resposta "sucesso" é apoio, não prova (a prova é a leitura do dono depois); o mesmo pedido
+feito pelo dono precisa funcionar (regra 1), senão o resultado é `inconclusivo`; e, com serviço no meio, o
+controle da operação de trás é a dona chamando ela direto, não só pela frente.
 
 ## Como consertar
 
@@ -111,6 +155,15 @@ função para isso. No Firebase, a regra de escrita lê o papel do documento do 
 de permissão (`exigePapel('dono', 'gerente')`) em cada rota que age, com o papel lido do banco e não do token
 que o cliente guarda.
 
+Com serviço no meio, a conferência mora na operação de trás: é a função do banco, a regra da coleção ou o
+endpoint do serviço que pergunta o papel, como a `cancelar_consulta` acima, e a conferência da frente fica
+só como gentileza (a mensagem de erro mais cedo). O outro caminho é a operação de trás perder o acesso
+direto do usuário: só o serviço do meio a chama, com credencial própria (no Postgres, `revoke execute ...
+from public, anon, authenticated` e a Edge chamando com a chave de serviço; no serviço de trás, um segredo
+entre os dois), e aí a conferência da frente passa a valer. Nesse caso o serviço do meio vira o de
+[edge-confia-no-pedido](edge-confia-no-pedido.md): ele precisa ler a empresa do vínculo de quem chama, não do
+pedido.
+
 **Sem quebrar quem está no ar.**
 
 - Os papéis da conferência são os mesmos que a tela mostra o botão: nem um a menos (quem tem direito perde
@@ -119,11 +172,14 @@ que o cliente guarda.
   confira se a função de apoio os enxerga.
 - Mantenha o nome, os parâmetros e a resposta; quem não pode recebe erro, e a tela já não mostra o botão
   para ele.
+- Tirar o acesso direto à operação de trás quebra toda tela que a chamava sem passar pelo meio: procure
+  essas chamadas (no app publicado também) antes de fechar; se houver, a conferência na operação de trás é
+  o conserto que não quebra ninguém.
 
 ## Como provar que fechou
 
 - **A tentativa recusada:** a mesma chamada da `recepcao-a` recebe erro (403 ou `42501`), e o dono da A lê a
-  consulta com o status de antes.
+  consulta com o status de antes; com serviço no meio, a chamada direta à operação de trás também.
 - **O controle ainda passa:** a mesma ação feita pelo dono da A (e por cada papel que a tela deixa) tem
   efeito, lido de volta, e é desfeita no fim; as leituras que o papel restrito usa no dia a dia (a agenda)
   continuam devolvendo o mesmo.

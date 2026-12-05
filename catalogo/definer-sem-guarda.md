@@ -14,8 +14,11 @@ chamada comum; por dentro, é uma porta que não pergunta quem está entrando.
 
 As variantes do mesmo erro: a função que confere a sessão só para saber se há alguém logado e depois usa o
 id do parâmetro; a conferência opcional, que só roda quando um parâmetro vem preenchido (e some quando ele
-não vem); a função feita para um gatilho ou para o agendador que ficou chamável pela API; e o gatilho
-privilegiado que grava no registro pai a partir de uma chave da linha nova, sem conferir de quem é o pai.
+não vem); a função feita para um gatilho ou para o agendador que ficou chamável pela API; o ajudante interno,
+feito para ser chamado só por outra função do servidor, que ficou alcançável porque a plataforma dá
+permissão de execução a toda função ou rota nova por padrão, e que confia no id da conta que recebe como
+parâmetro (quem o escreveu pensou "só a outra função me chama, e ela já conferiu"); e o gatilho privilegiado
+que grava no registro pai a partir de uma chave da linha nova, sem conferir de quem é o pai.
 
 ### A regra de negócio que ela costuma quebrar
 
@@ -39,8 +42,32 @@ São exemplos do jeito de errar, não roteiro: o equivalente no projeto pode ter
   (sem o escopo do cliente) e é exposto numa rota com `req.body.lojaId`; ou o job de relatório reaproveitado
   como endpoint.
 
+### Os ajudantes internos
+
+A função "de dentro" é a que ninguém revisa como porta: o saldo da conta, o débito, o recálculo, a baixa
+do estoque, chamados por uma função maior que já conferiu quem pede. Liste os ajudantes internos da área (o
+que só outra função do servidor chama) e, para cada um, confira uma de duas coisas: a permissão de execução
+foi retirada de quem usa a API, ou ele lê quem chama da sessão, e não do parâmetro. O que nasce aberto
+depende da plataforma:
+
+- **Supabase / Postgres:** toda função nasce com EXECUTE para `PUBLIC`, e a do schema exposto vira
+  `/rest/v1/rpc/<funcao>`; o ajudante `debitar_saldo(p_conta_id, p_valor)` que só a função de compra
+  chamava responde a qualquer logado.
+- **Next.js:** o ajudante posto num arquivo com `'use server'` vira Server Action, e toda Server Action é
+  um endpoint público por POST (a documentação do Next pede para tratar cada uma como rota aberta), mesmo
+  que só outra ação o use; a rota em `app/api/` existe para quem souber o caminho.
+- **Firebase:** toda função exportada no `index` é publicada; o ajudante `onCall` (ou `onRequest`) que a
+  outra função chamava por HTTP fica chamável por qualquer um com o app.
+- **API própria (Node, Express):** a rota "interna" (`/interno/recalcular`) montada antes do middleware de
+  login, ou num roteador que não o usa.
+
+A mensagem de erro do ajudante também conta: o "saldo insuficiente: disponível 1.250,00" devolvido para a
+conta de outra pessoa entrega o valor dela, mesmo quando a ação é recusada. Esse vazamento pelo erro é da
+classe [exposicao-excessiva](exposicao-excessiva.md).
+
 Não é achado: a função privilegiada que lê a empresa da sessão (ou de uma função de apoio que lê a sessão) e
-recusa o id de fora dela, e a que só roda por dentro (gatilho, agendador) sem permissão de execução para a API.
+recusa o id de fora dela; a que só roda por dentro (gatilho, agendador) sem permissão de execução para a API;
+e o ajudante interno que ficou sem a permissão de execução para quem usa a API.
 
 ## Como provar
 
@@ -66,7 +93,9 @@ com o id no corpo). O que mais vale tentar, em ordem: dois ids, o da B onde a fu
 ela age (`p_clinica_id={{empresa_b}}&p_paciente_id={{paciente_a}}`); a mesma chamada sem o parâmetro que
 liga a conferência; a função que grava, por `POST`, com a A lendo o efeito depois; a contagem ou o
 verdadeiro e falso, pelo diferencial entre o id da A e um de ninguém (`--repetir 2` para ver que é estável);
-e o gatilho pela chave do pai (a B grava a linha filha apontando o pai da A, e a A lê o pai mudado).
+o gatilho pela chave do pai (a B grava a linha filha apontando o pai da A, e a A lê o pai mudado); e o
+ajudante interno chamado direto, com o id da conta da A, olhando também o texto do erro (o valor da A que
+ele conta, mesmo recusando).
 
 Armadilhas: a chamada por `GET` roda só de leitura, então a função que grava precisa de `POST`; se a A
 também não recebe o canário, a função filtra por algo que o cenário não tem (um período, um status) e o
@@ -102,8 +131,13 @@ revoke execute on function public.resumo_da_clinica(uuid) from public, anon;
 grant execute on function public.resumo_da_clinica(uuid) to authenticated;
 ```
 
-A conferência opcional passa a valer sempre. A função só de gatilho ou do agendador perde o EXECUTE para a
-API (`revoke execute ... from public, anon, authenticated`), e o gatilho e o agendador continuam. O gatilho
+A conferência opcional passa a valer sempre. A função só de gatilho, do agendador ou de outra função (o
+ajudante interno) perde o EXECUTE para a API (`revoke execute ... from public, anon, authenticated`), e o
+gatilho, o agendador e a função `SECURITY DEFINER` que a chama continuam, porque rodam como o dono; se quem
+chama o ajudante roda com os direitos do usuário, o revoke quebra esse caminho, e aí o ajudante passa a ler
+quem chama da sessão. Fora do Postgres, o ajudante sai do que é publicado: no Next, vai para um módulo só do
+servidor (`import 'server-only'`, sem `'use server'`); no Firebase, vira uma função comum importada, não
+exportada no `index`; numa API própria, deixa de ser rota ou passa pelo middleware de login. O gatilho
 pela chave do pai confere, antes de gravar, que o pai é da mesma empresa da linha nova. No Firebase, a
 Cloud Function lê as empresas do usuário a partir de `context.auth.uid` e recusa com `permission-denied`;
 numa API própria, o id do pedido é comparado com a empresa da sessão (`req.usuario.clinicas.includes(id)`)
@@ -122,7 +156,8 @@ antes da consulta privilegiada.
 
 - **A tentativa recusada:** a mesma chamada da empresa B com o id da A, e a sem login, recebem erro (403 ou
   401, ou o erro da função) sem o canário; a escrita cruzada não muda o que a A lê; no diferencial, o id
-  da A e o de ninguém dão a mesma resposta.
+  da A e o de ninguém dão a mesma resposta; o ajudante interno chamado direto recebe a recusa (sem permissão
+  de execução, a rota que não existe mais, ou o erro da conferência pela sessão), sem valor da A no erro.
 - **O controle ainda passa:** a empresa A, pela mesma requisição com o id dela, recebe o canário; e cada
   caminho do "Quem chama" (a tela, a Edge, o gatilho, o agendador) continua funcionando para quem tem
   direito.
