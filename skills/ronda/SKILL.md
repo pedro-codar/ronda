@@ -53,6 +53,12 @@ desfaz qualquer engano); `.ronda/dados/` nunca.
 
 ## Como inspecionar
 
+**`/ronda` sem pedido, num projeto já inspecionado** (o `.ronda/` existe): comece por `ronda producao` e inspecione
+só o que falta: a área não inspecionada, a desatualizada, a parte que mudou no ar depois de olhada, a tela nova
+(`ronda partes conferir`). Não reabra rodada do que está em dia. Se estiver tudo em dia, abra o painel (`ronda
+situacao --abrir`), diga o placar em poucas linhas e ofereça seguir para as correções (das críticas para baixo) e
+para o que espera a pessoa (`ronda pendencia lista`: as decisões e as suspeitas que pedem algo dela).
+
 1. **O que está no ar:** `ronda producao`. Se ele listar ÁREAS DESATUALIZADAS, diga numa linha e olhe de novo.
 2. **O mapa do negócio.** Monte `.ronda/negocio.json` lendo o código, sem perguntar nada: quem se cadastra e como,
    os papéis e permissões (no banco, no middleware, nas telas e menus), quem paga e por quê, o que custa dinheiro
