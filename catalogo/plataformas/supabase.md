@@ -223,6 +223,25 @@ função com parâmetro de empresa ou usuário. Função só de gatilho ou do ag
 `revoke execute on function public.<nome>(<tipos>) from public, anon, authenticated;` (o gatilho e o
 `cron` rodam como o dono e continuam).
 
+O conserto que pensa só em quem não fez login cai numa armadilha: o `revoke execute ... from anon` sozinho.
+Numa função, ele não tira nada de fato enquanto o EXECUTE de `PUBLIC` continuar, porque o `anon` herda de
+`PUBLIC`: a chamada sem login a `/rest/v1/rpc/<nome>` segue respondendo. E, mesmo quando tira, deixa o
+`authenticated` com acesso: qualquer conta logada, de outra empresa ou de um papel externo (o cliente final
+do portal), chama a mesma função. O certo é `revoke execute ... from public, anon` e decidir o
+`authenticated` explicitamente: o `grant execute ... to authenticated` quando a tela logada usa a função (e
+aí ela confere quem chama pela sessão), ou o revoke dele também quando só o servidor a chama. Na tabela, o
+`revoke ... from anon` também deixa o `authenticated` com os grants padrão, e quem separa as contas logadas
+é o RLS. Por isso o reteste desse conserto é feito também com uma conta logada sem direito, e não só sem
+login (o passo 6 de "O método do conserto", no `_COMO-USAR.md`).
+
+```sql
+-- quem ainda executa a função depois do conserto (PUBLIC aparece no proacl como "=X/<dono>")
+select p.proacl,
+       has_function_privilege('anon', p.oid, 'execute') as anon,
+       has_function_privilege('authenticated', p.oid, 'execute') as logado
+  from pg_proc p where p.oid = 'public.<nome>(<tipos>)'::regprocedure;
+```
+
 O ajudante interno (a função que só outra função chama) é o mesmo caso, e passa batido porque ninguém o
 chama da tela. A consulta lista as funções do `public` que outra função do `public` cita no corpo e que a
 API ainda alcança direto:

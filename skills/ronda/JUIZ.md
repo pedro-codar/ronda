@@ -96,7 +96,10 @@ Cada evidência diz a prova (`prova`); o Ronda recusa a que não tem as partes q
 - **Todo `vazou` vira achado na hora**, com a evidência: `ronda achado novo ... --nivel comprovada --evidencia
   E-NNN`. Um achado por parte e ator, com o conserto já adaptado ao código do projeto.
 - **O fechamento** de um achado usa a mesma outra conta (ou uma nova do mesmo jeito) e a mesma requisição.
-  Fechado é a tentativa recusada (veredito `protegido` pelas regras acima) **e** o controle ainda passando, mais
+  Quando a comprovação foi sem login, ou o conserto tira o acesso de quem não fez login, a mesma requisição
+  é refeita também por uma conta logada sem direito ao dado (de outra empresa e, se o projeto tiver, de um
+  papel externo): o conserto que só fecha a porta para quem não fez login costuma deixá-la aberta para
+  qualquer logado, e fechado pede as duas recusas. Fechado é a tentativa recusada (veredito `protegido` pelas regras acima) **e** o controle ainda passando, mais
   cada caminho legítimo que o conserto tocou: `ronda evidencia grava` e `ronda achado muda F-NNN --estado fechado
   --evidencia E-NNN`. Tentativa recusada com o controle quebrado não é fechado: o conserto quebrou o app.
 - **As regras da comprovação** (onde, com que contas, o que nunca fazer) estão na [skill](SKILL.md); nenhuma regra

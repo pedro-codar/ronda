@@ -232,7 +232,12 @@ Vale para toda classe, e cada página só diz o que é dela:
 5. **Se fechar exige mudar o que alguém com direito faz** (uma tela some para um papel, um recurso passa a
    ser de outro plano), não decida sozinho: o achado diz as opções e quem decide é a pessoa.
 6. **Provar que fechou**, pela página da classe: a mesma comprovação recusada, o controle ainda passando, e
-   cada caminho do passo 1 ainda funcionando para quem tem direito.
+   cada caminho do passo 1 ainda funcionando para quem tem direito. Quando a comprovação original foi sem
+   login, ou quando o conserto tira o acesso de quem não fez login, o reteste é feito também com uma conta
+   LOGADA sem direito ao dado: a de outra empresa (`empresa-b`) e, se o projeto tiver, a de um papel externo
+   (o cliente final, como o `paciente-a`). O conserto que só fecha a porta para quem não fez login costuma
+   deixar a mesma operação aberta para qualquer conta logada. "Fechou" só vale com as duas recusas (a sem
+   login e a logada) e o controle passando.
 
 ## O que está no ar
 
