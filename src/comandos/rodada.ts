@@ -6,11 +6,11 @@
 //   olhei  --parte X --resultado R --nota "..." [--achado F-NNN]
 //   falta                         as partes do escopo que ainda não foram olhadas nem puladas
 //   fechar                        recusa (código 6) enquanto faltar parte; senão grava a inspeção de cada área e
-//                                 lembra o fechamento (as regras, o que o Ronda aprendeu, as propostas)
+//                                 lembra o fechamento (as regras, o que o Ronda aprendeu)
 //   ver                           a rodada aberta e a cobertura de todas as partes
 import { readFileSync, rmSync } from 'node:fs';
 import { estaAberto, ehSuspeita, whoIsRunning } from '../achados.ts';
-import { lerAprendizado, lerPropostas } from '../automelhoria.ts';
+import { lerAprendizado } from '../aprendizado.ts';
 import { faltamNaRodada, gravarInspecao, lerCobertura, lerRodada, partesDoEscopo, percentualConferido, registrarOlhadas, type ItemOlhado, type RodadaAberta } from '../cobertura.ts';
 import { writeFileAtomic } from '../lock.ts';
 import { estadoDaRegra } from '../negocio.ts';
@@ -147,11 +147,9 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
       const naoTestadas = negocio?.regras.filter((g) => estadoDaRegra(g, (id) => porId.get(id)) === 'nao-testada' && (!g.areas?.length || g.areas.some((a) => r.areas.includes(a)))) ?? [];
       const hojeTxt = hoje(agora);
       const aprendeuHoje = lerAprendizado(p.arquivos.aprendizado).some((x) => x.data === hojeTxt);
-      const propostasHoje = lerPropostas(p.arquivos.propostas).filter((x) => x.criada === hojeTxt && !x.enviada).length;
       out('Para fechar a rodada:');
       out(`  - as regras do negócio: ${naoTestadas.length ? `${plural(naoTestadas.length, 'regra destas áreas ainda não foi testada', 'regras destas áreas ainda não foram testadas')} (${naoTestadas.map((g) => g.id).join(', ')}); atualize o negocio.json com o que a rodada testou` : 'todas as destas áreas têm estado'}.`);
       out(`  - o que o Ronda aprendeu deste projeto: ${aprendeuHoje ? 'já registrado hoje' : 'registre com "aprendi" (ator novo, regra, onde a vulnerabilidade costuma morar, alarme falso que não deve voltar)'}.`);
-      out(`  - o que é geral ("faria sentido num sistema de outro negócio e de outra tecnologia?"): ${propostasHoje ? `${plural(propostasHoje, 'proposta escrita', 'propostas escritas')}; mostre o texto à pessoa e só envie com o sim dela` : 'se houver, "proposta nova"; senão, nada'}.`);
       out('  - o painel: "situacao".');
       return 0;
     }

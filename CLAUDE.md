@@ -8,8 +8,8 @@ sistema só, e precisa servir para qualquer projeto.
 
 ## Onde estamos
 
-Versão 1.0 (o núcleo): o negócio no centro, a cobertura agnóstica, a comprovação com um sim só e a automelhoria.
-Não há mais modos nem níveis. O desenho está no documento do dono (link na memória da sessão, não aqui).
+Versão 1.0 (o núcleo): o negócio no centro, a cobertura agnóstica, a comprovação com um sim só e o aprendizado do
+projeto. Não há mais modos nem níveis. O desenho está no documento do dono (link na memória da sessão, não aqui).
 
 ## Regras
 
@@ -19,9 +19,9 @@ Não há mais modos nem níveis. O desenho está no documento do dono (link na m
 2. **O código do Ronda só fala com fora da máquina em um caso:** o `git fetch` da branch de produção no remoto do
    próprio repositório (`src/producao.ts`: só leitura, pelo git e pelas credenciais da pessoa, sem pedir senha). A
    comprovação é do Claude, não do código: só no sistema da própria pessoa, só com contas que ele mesmo criar,
-   nada que apague, nunca dado de cliente real, e só com o sim gravado (`autorizar`). A proposta para o Ronda só
-   sai com o sim da pessoa, anônima (`src/guard.ts`, `problemasDeAnonimato`). Nunca peça nem guarde chave de
-   produção, e todo texto gravado passa por `mascarar`.
+   nada que apague, nunca dado de cliente real, e só com o sim gravado (`autorizar`). Nada do projeto da pessoa sai
+   do computador: o aprendizado fica em `.ronda/`. Nunca peça nem guarde chave de produção, e todo texto gravado
+   passa por `mascarar`.
 3. **O gabarito é fechado.** A sessão que inspeciona um sistema-exemplo (`exemplo/`, `exemplo-api/`) nunca lê
    `test/gabarito/`, nem cita uma vulnerabilidade plantada num prompt. Os comentários dos exemplos nunca dizem onde
    ela está.
@@ -37,4 +37,4 @@ Não há mais modos nem níveis. O desenho está no documento do dono (link na m
    funcionalidade nova. O plugin é instalado pelo GitHub, e o `claude plugin update` só entrega versão nova.
 9. **O painel reflete o que está no ar.** A inspeção lê o código de `<remoto>/<branch de produção>`, nunca a pasta de
    trabalho (`src/producao.ts`), e o Claude da pessoa nunca faz pergunta técnica: decide e diz no painel. As únicas
-   perguntas são o sim das comprovações e o sim para uma proposta sair.
+   perguntas são o sim das comprovações e, no conserto, o sim para a correção que muda o comportamento.

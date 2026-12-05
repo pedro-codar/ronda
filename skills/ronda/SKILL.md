@@ -23,9 +23,8 @@ do comando do Ronda, diga à pessoa numa linha o que aprovar e por quê.
 
 - **Nunca pergunte nada técnico à pessoa.** Ela pode não ser técnica: não sabe qual branch está no ar, qual tabela
   é de quê, se a função confere o papel. Você decide e diz, em palavras simples, o que considerou. As únicas
-  perguntas do Ronda são o sim das comprovações (uma vez só), o sim para uma proposta sair do computador e, no
-  conserto, o sim para a correção que muda o que alguém com direito faz ou pode quebrar algo (em linguagem de
-  negócio, sempre com a sua recomendação).
+  perguntas do Ronda são o sim das comprovações (uma vez só) e, no conserto, o sim para a correção que muda o que
+  alguém com direito faz ou pode quebrar algo (em linguagem de negócio, sempre com a sua recomendação).
 - **Escolha o caminho mais simples** que dá uma resposta confiável: o código que já está aqui, o ambiente que já
   está de pé, o sistema publicado da própria pessoa. Não monte infraestrutura para inspecionar.
 - **Use o que você já sabe do projeto.** O que você leu nesta conversa, o CLAUDE.md, o `.ronda/` das rodadas
@@ -45,7 +44,6 @@ do comando do Ronda, diga à pessoa numa linha o que aprovar e por quê.
 | `.ronda/negocio.json` | O mapa do negócio: atores, o que cada um pode e não pode, o que vale dinheiro, as regras que nunca podem quebrar e o estado de cada uma. É o centro do Ronda. |
 | `.ronda/partes.json` | As áreas (as telas do sistema, com o nome que a pessoa vê, quem as usa) e as partes do sistema (tabelas, coleções, rotas, funções, filas, buckets). |
 | `.ronda/aprendizado.json` | O que o Ronda aprendeu deste projeto, por data. |
-| `.ronda/propostas-para-o-ronda/` | O que é geral, anônimo, esperando o sim da pessoa para ir ao Ronda. |
 | `.ronda/dados/` (fora do git) | Os achados, as evidências das comprovações, a cobertura, a rodada aberta, a autorização, as pendências, os briefs de conserto e o painel. |
 
 Os formatos, com exemplos, estão em [`FORMATOS.md`](FORMATOS.md). `.ronda/` vai para o git do projeto (o git
@@ -198,11 +196,11 @@ que fechou.
 
 ## O que espera a pessoa
 
-Só três coisas param à espera da pessoa: o sim das comprovações, o sim para uma proposta sair e, no conserto que
-ela pediu, o sim para a correção que muda o comportamento ou pode quebrar algo (sempre com a sua recomendação;
-"segue a tua recomendação" basta). Na inspeção, uma decisão de negócio que só ela pode tomar (fechar a
-vulnerabilidade muda o que alguém com direito faz; uma tela some para um papel) não para a rodada: guarde na
-caixa, numa frase de negócio, com as opções e a sua recomendação, e siga.
+Só duas coisas param à espera da pessoa: o sim das comprovações e, no conserto que ela pediu, o sim para a
+correção que muda o comportamento ou pode quebrar algo (sempre com a sua recomendação; "segue a tua recomendação"
+basta). Na inspeção, uma decisão de negócio que só ela pode tomar (fechar a vulnerabilidade muda o que alguém com
+direito faz; uma tela some para um papel) não para a rodada: guarde na caixa, numa frase de negócio, com as opções
+e a sua recomendação, e siga.
 `ronda pendencia nova --tipo decisao --titulo "..." --opcao "..." --opcao "..." [--achado F-NNN]`. Na rodada
 seguinte, `ronda pendencia lista` mostra o que ela respondeu; aja e resolva (`ronda pendencia resolver P-NNN --nota
 "..."`). Nunca guarde ali pergunta técnica.
@@ -216,12 +214,7 @@ O `rodada fechar` lista o que falta. Em toda rodada:
 2. **O que o Ronda aprendeu deste projeto** entra sem pedir aprovação (o git desfaz): `ronda aprendi --tipo
    <negocio|sistema|inspecao|falso-alarme> --texto "..."`. Onde a vulnerabilidade costuma morar aqui, o padrão que
    o projeto usa para conferir o papel, o alarme falso que não deve voltar.
-3. **O que é geral** passa por um teste: "isto faria sentido num sistema de outro negócio e de outra tecnologia?".
-   Se sim, `ronda proposta nova --titulo "..." --texto "..."`, só com o conceito: sem código, sem nome de tabela,
-   sem URL, sem dado (o Ronda recusa o que não for anônimo). A proposta só sai do computador com o sim da pessoa:
-   mostre o texto (`ronda proposta texto <arquivo>`), pergunte se pode enviar ao Ronda e, com o sim, envie como diz
-   o comando e registre (`ronda proposta enviada <arquivo> --por "..."`). Nunca automático.
-4. **O painel:** `ronda painel`, e diga à pessoa em poucas linhas, em linguagem de negócio, o que achou, o que
+3. **O painel:** `ronda painel`, e diga à pessoa em poucas linhas, em linguagem de negócio, o que achou, o que
    ficou como suspeita e por quê, e o que vem depois. Nunca diga "tudo certo": diga até onde olhou.
 
 ## Quando a pessoa corrige o negócio

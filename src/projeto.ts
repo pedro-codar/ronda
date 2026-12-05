@@ -5,7 +5,6 @@
 //     partes.json                           as áreas e as partes do sistema (tabelas, rotas, funções, telas...)
 //     aprendizado.json                      o que o Ronda aprendeu deste projeto, por data
 //     producao.json                         de onde sai o que está no ar (src/producao.ts)
-//     propostas-para-o-ronda/*.md           o que é geral: propostas anônimas, que só saem com o sim da pessoa
 //   <projeto>/.ronda/dados/                 fica nesta máquina (o .gitignore do .ronda o deixa fora do git)
 //     achados.json, inspecoes/, cobertura.json, rodada.json, autorizacao.json, situacao.html, producao/, travas/,
 //     agenda.json e agenda/ (a atualização automática, src/agenda.ts)
@@ -40,7 +39,6 @@ export function caminhos(p: Pick<Pasta, 'rondaDir' | 'dadosDir'>) {
     negocio: join(p.rondaDir, 'negocio.json'),
     partes: join(p.rondaDir, 'partes.json'),
     aprendizado: join(p.rondaDir, 'aprendizado.json'),
-    propostas: join(p.rondaDir, 'propostas-para-o-ronda'),
     achados: join(p.dadosDir, 'achados.json'),
     inspecoes: join(p.dadosDir, 'inspecoes'),
     travas: join(p.dadosDir, 'travas'),
