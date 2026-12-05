@@ -26,12 +26,19 @@ export const PROVAS_DA_PAGINA = ['leitura', 'diferencial', 'enumeracao', 'limite
 export type Camada = 'ronda' | 'projeto';
 export const ROTULO_DA_CAMADA: Record<Camada, string> = { ronda: 'catálogo do Ronda', projeto: 'catálogo do projeto' };
 
+/**
+ * A pasta da camada de plataforma (`catalogo/plataformas/<plataforma>.md`): o saber de uma plataforma (o
+ * Supabase, o Firebase) que aponta para as classes. Não são classes, e ficam fora da lista.
+ */
+export const PASTA_DAS_PLATAFORMAS = 'plataformas';
+
 function arquivosMd(dir: string): string[] {
   const out: string[] = [];
   for (const nome of readdirSync(dir)) {
     const full = join(dir, nome);
-    if (statSync(full).isDirectory()) out.push(...arquivosMd(full));
-    else if (nome.endsWith('.md') && !nome.startsWith('_') && nome.toLowerCase() !== 'readme.md') out.push(full);
+    if (statSync(full).isDirectory()) {
+      if (nome !== PASTA_DAS_PLATAFORMAS) out.push(...arquivosMd(full));
+    } else if (nome.endsWith('.md') && !nome.startsWith('_') && nome.toLowerCase() !== 'readme.md') out.push(full);
   }
   return out;
 }

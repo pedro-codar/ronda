@@ -96,6 +96,29 @@ isso algumas classes têm id com nome de ferramenta (`rls-`, `definer-`, `edge-`
 e título pelo conceito: vale o título. Página nova segue o [`_MODELO.md`](_MODELO.md) e entra nesta tabela;
 o teste `test/catalogo.test.ts` confere as duas coisas.
 
+## A camada de plataforma
+
+As classes são gerais de propósito: o exemplo de Supabase numa classe é um entre três. Mas cada plataforma
+tem os seus jeitos próprios de cair numa classe (o RLS desligado, a view que roda como o dono, o bucket
+público, a função que nasce chamável pela API), e os comandos para conferir. Esse saber fica numa página
+por plataforma, em [`plataformas/`](plataformas/), que o Claude lê **só quando o projeto usa aquela
+plataforma**:
+
+- [Supabase](plataformas/supabase.md): o projeto tem `supabase/config.toml`, `supabase/migrations/` ou
+  `@supabase/supabase-js` no front.
+
+A ligação é sempre da plataforma para a classe. Cada armadilha da página da plataforma é um `###` com a
+linha `**Classe:**`, que aponta pelo id para a classe (ou as classes) em que ela se encaixa, e, quando
+existe, o nome do aviso da própria plataforma. A armadilha diz como reconhecer e conferir naquela
+plataforma; a classe continua dizendo como comprovar, consertar e provar que fechou. Por isso a página de
+plataforma não tem as cinco seções de uma classe, não entra na tabela acima nem na cobertura da rodada, e
+não ganha id: o achado é sempre de uma classe.
+
+Plataforma nova (por exemplo `plataformas/firebase.md`) segue a forma da do Supabase: título, "Como ler
+esta página", "As armadilhas" (cada uma com a sua linha `**Classe:**`) e, se a plataforma tem, a tabela
+dos avisos dela mapeados para as classes. Ela entra na lista acima, e o teste confere que cada
+`**Classe:**` aponta para uma classe que existe.
+
 ## As contas de teste e a notação dos exemplos
 
 As páginas escrevem a comprovação numa notação curta, a mesma em todas, para mostrar a ordem dos pedidos e quem faz
@@ -146,6 +169,7 @@ regra ou a função pode ter sido trocada depois. Leia sempre sem escrever:
     -c "set default_transaction_read_only = on" -c "<consulta>"
   ```
 
+  As consultas que reconhecem cada armadilha estão em [`plataformas/supabase.md`](plataformas/supabase.md).
 - **Firebase:** as regras que o emulador carregou (`firestore.rules`, `storage.rules`, o `firebase.json`
   diz quais), e as Cloud Functions do repositório.
 - **API própria:** o código da rota e do middleware que a atende, e o esquema do banco que ela usa.

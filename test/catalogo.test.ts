@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { classesDoCatalogo } from '../src/catalogo.ts';
 
 /**
  * O catálogo é o conhecimento que a inspeção e o conserto leem: toda classe de falha precisa ter as mesmas
@@ -110,8 +111,44 @@ test('o índice do _COMO-USAR lista toda classe, e só elas', () => {
   assert.deepEqual(listadas, classes);
 });
 
+/** A camada de plataforma: `catalogo/plataformas/<plataforma>.md`, o saber de uma plataforma que aponta para as classes. */
+const PLATAFORMAS = join(CATALOGO, 'plataformas');
+const plataformas = existsSync(PLATAFORMAS) ? readdirSync(PLATAFORMAS).filter((nome) => nome.endsWith('.md')).sort() : [];
+
 test('nenhuma página usa os nomes do sistema-exemplo', () => {
   const nomes = new RegExp(`\\b(${NOMES_DO_EXEMPLO.join('|')})\\b`, 'i');
-  const problemas = arquivos.filter((arquivo) => nomes.test(readFileSync(join(CATALOGO, arquivo), 'utf8')));
+  const todas = [...arquivos.map((a) => join(CATALOGO, a)), ...plataformas.map((p) => join(PLATAFORMAS, p))];
+  const problemas = todas.filter((arquivo) => nomes.test(readFileSync(arquivo, 'utf8')));
   assert.deepEqual(problemas, []);
+});
+
+test('a pasta das plataformas não entra como classe', () => {
+  assert.ok(plataformas.includes('supabase.md'), 'falta catalogo/plataformas/supabase.md');
+  const ids = classesDoCatalogo(CATALOGO);
+  assert.deepEqual(ids, classes.map((c) => c.replace(/\.md$/, '')));
+});
+
+for (const plataforma of plataformas) {
+  test(`plataformas/${plataforma}: cada armadilha aponta para uma classe que existe`, () => {
+    const texto = readFileSync(join(PLATAFORMAS, plataforma), 'utf8').replaceAll('\r\n', '\n');
+    assert.match(plataforma, /^[a-z0-9]+(-[a-z0-9]+)*\.md$/);
+    assert.match(texto, /^# \S/, 'falta o título (# ...) na primeira linha');
+    const armadilhas = texto.split(/^## As armadilhas$/m)[1]?.split(/^## /m)[0] ?? '';
+    const blocos = armadilhas.split(/^### /m).slice(1);
+    assert.ok(blocos.length > 0, 'falta a seção "## As armadilhas" com as armadilhas em ###');
+    for (const bloco of blocos) {
+      const nome = bloco.split('\n')[0];
+      const classe = /^\*\*Classe:\*\*(.*)$/m.exec(bloco);
+      assert.ok(classe, `"${nome}": falta a linha "**Classe:**"`);
+      const citadas = [...(classe[1] ?? '').matchAll(/\]\(\.\.\/([a-z0-9-]+)\.md\)/g)].map((m) => `${m[1]}.md`);
+      assert.ok(citadas.length > 0, `"${nome}": a linha "**Classe:**" não aponta para nenhuma classe`);
+      for (const c of citadas) assert.ok(classes.includes(c), `"${nome}": a classe ${c} não existe`);
+    }
+    for (const m of texto.matchAll(/\]\(\.\.\/([a-z0-9-]+\.md)\)/g)) assert.ok(classes.includes(m[1] ?? ''), `link para ${m[1]}, que não existe`);
+  });
+}
+
+test('o _COMO-USAR lista toda plataforma', () => {
+  const indice = readFileSync(join(CATALOGO, INDICE), 'utf8');
+  for (const p of plataformas) assert.ok(indice.includes(`(plataformas/${p})`), `o _COMO-USAR não cita plataformas/${p}`);
 });
