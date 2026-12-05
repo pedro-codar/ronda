@@ -90,6 +90,8 @@ e se comprova pelas mesmas regras.
 | [storage-sem-separacao](storage-sem-separacao.md) | O arquivo de um cliente fica ao alcance de outro | `leitura`, `escrita` |
 | [realtime-sem-autorizacao](realtime-sem-autorizacao.md) | O canal de tempo real entrega o que é de outro cliente | `leitura`, `escrita` |
 | [plano-so-na-tela](plano-so-na-tela.md) | O limite do plano ou da assinatura só existe na tela | `escrita` |
+| [acesso-revogado-continua](acesso-revogado-continua.md) | Desligar o acesso não desliga o que já foi entregue (token, sessão, link) | `leitura`, `escrita` |
+| [rota-de-maquina-aberta](rota-de-maquina-aberta.md) | A rota que só máquinas deviam chamar (aviso, robô do agendador) aceita qualquer um | `leitura`, `escrita` |
 
 O nome do arquivo é o id da classe: o código do Ronda e o `.ronda/` de cada projeto apontam para ele. Por
 isso algumas classes têm id com nome de ferramenta (`rls-`, `definer-`, `edge-`, `storage-`, `realtime-`)
@@ -214,30 +216,47 @@ servidor grava) que as regras leem com `get()`.
 
 ## O método do conserto
 
-Vale para toda classe, e cada página só diz o que é dela:
+Vale para toda classe, e cada página só diz o que é dela. O Ronda não impõe processo: o conserto segue o jeito
+que o projeto já trabalha (a branch, os testes, a revisão); estas são as regras de cuidado, em qualquer caminho.
 
-1. **Mapear quem chama antes de mudar.** O que vai ser fechado tem caminhos legítimos: as telas, as rotas e
+1. **Agrupar e ordenar.** Junte por causa e por área: uma causa usada em vários lugares (a mesma função de
+   conferência, a mesma regra de acesso copiada) é corrigida uma vez. Vá das críticas para as baixas, em
+   mudanças pequenas, cada uma testável sozinha.
+2. **Mapear quem chama antes de mudar.** O que vai ser fechado tem caminhos legítimos: as telas, as rotas e
    funções do servidor, as outras funções e gatilhos do banco, o agendador e os webhooks. Cada um vira um
-   controle do reteste.
-2. **O conserto mínimo.** Feche o caminho de quem não tem direito e só ele. Não aproveite para reescrever a
+   controle do teste.
+3. **O plano e o risco.** Antes de mexer, por vulnerabilidade ou por grupo: o que muda, quem pode ser afetado (a
+   lista do passo 2) e o risco. **Seguro** (só fecha o caminho de quem não tem direito): o Claude faz direto.
+   **Muda o comportamento** (alguém com direito vai perceber: uma tela some para um papel, um recurso passa a ser
+   de outro plano) ou **pode quebrar algo** (um uso legítimo passa pelo que vai fechar e não dá para testar tudo):
+   o Claude diz à pessoa, em linguagem de negócio, o que muda e para quem, com a recomendação dele, e pergunta; se
+   ela disser "segue a tua recomendação", ou não souber, ele segue a recomendação. É a única pausa do conserto.
+4. **O conserto mínimo.** Feche o caminho de quem não tem direito e só ele. Não aproveite para reescrever a
    função, renomear coluna nem mudar regra de negócio: isso é outra mudança, com outro teste.
-3. **Mudança nova, versionada.** No banco, uma migration nova; nunca a edição de uma que já rodou. Para
-   mudar uma função, parta da definição que está rodando agora, não do arquivo antigo: outra mudança pode
-   tê-la trocado depois, e reaplicar um corpo velho desfaz o que veio depois.
-4. **Compatível com o app que está no ar.** A versão publicada do app continua chamando o que chamava até
+5. **Mudança nova, versionada, com o caminho de volta.** No banco, uma migration nova; nunca a edição de uma que
+   já rodou. Para mudar uma função, parta da definição que está rodando agora, não do arquivo antigo: outra
+   mudança pode tê-la trocado depois, e reaplicar um corpo velho desfaz o que veio depois. Toda correção diz como
+   desfazer (a migration inversa, que devolve a definição de antes; o commit a reverter; a configuração anterior),
+   caso algo dê errado depois de publicada.
+6. **Compatível com o app que está no ar.** A versão publicada do app continua chamando o que chamava até
    a nova chegar a todos (e o app de celular demora). Mantenha a assinatura das funções e das rotas, os
    nomes dos campos e o formato das respostas; quando o conserto pede mudar um contrato, expanda antes de
    contrair: primeiro o caminho novo ao lado do velho, depois o app passa a usá-lo, e só numa mudança
    seguinte o velho sai.
-5. **Se fechar exige mudar o que alguém com direito faz** (uma tela some para um papel, um recurso passa a
-   ser de outro plano), não decida sozinho: o achado diz as opções e quem decide é a pessoa.
-6. **Provar que fechou**, pela página da classe: a mesma comprovação recusada, o controle ainda passando, e
-   cada caminho do passo 1 ainda funcionando para quem tem direito. Quando a comprovação original foi sem
-   login, ou quando o conserto tira o acesso de quem não fez login, o reteste é feito também com uma conta
-   LOGADA sem direito ao dado: a de outra empresa (`empresa-b`) e, se o projeto tiver, a de um papel externo
-   (o cliente final, como o `paciente-a`). O conserto que só fecha a porta para quem não fez login costuma
-   deixar a mesma operação aberta para qualquer conta logada. "Fechou" só vale com as duas recusas (a sem
-   login e a logada) e o controle passando.
+7. **Testar antes de publicar, numa cópia, nunca na produção:** a mesma comprovação, agora recusada; cada caminho
+   do passo 2 ainda funcionando para quem tem direito; os testes e o build do próprio projeto passando. A cópia é
+   a que o projeto já tem (o ambiente local, o preview, o banco de teste ou uma branch do banco), com as regras da
+   comprovação: contas de teste criadas pelo Claude, nada de dado real. Sem como testar antes, o Claude diz isso
+   claramente à pessoa, com o risco e o que conferir logo depois de publicar.
+8. **Publicar é da pessoa.** Nada vai ao ar, nenhuma migração roda no banco do ar e nenhuma configuração do ar
+   muda sem ela. Com o commit, `ronda achado correcao F-NNN --commit <hash>`.
+9. **Provar que fechou, depois de publicado**, pela página da classe: a mesma comprovação recusada, o controle
+   ainda passando, e cada caminho do passo 2 ainda funcionando para quem tem direito. Quando a comprovação
+   original foi sem login, ou quando o conserto tira o acesso de quem não fez login, o reteste é feito também com
+   uma conta LOGADA sem direito ao dado: a de outra empresa (`empresa-b`) e, se o projeto tiver, a de um papel
+   externo (o cliente final, como o `paciente-a`). O conserto que só fecha a porta para quem não fez login costuma
+   deixar a mesma operação aberta para qualquer conta logada. "Fechou" só vale com as duas recusas (a sem login e
+   a logada) e o controle passando.
 
 ## O que está no ar
 

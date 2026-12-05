@@ -15,7 +15,9 @@ explora aqui é quase sempre alguém legítimo: o ganho é o efeito a mais.
 
 O aviso de outro sistema (o webhook do meio de pagamento, do provedor de mensagens) é o caso que mais
 engana: o provedor reenvia de propósito até receber resposta de sucesso, então a repetição acontece mesmo
-sem ninguém mal-intencionado. A assinatura do aviso prova de onde ele veio, não que é a primeira vez.
+sem ninguém mal-intencionado. A assinatura do aviso prova de onde ele veio, não que é a primeira vez. O aviso
+cuja assinatura nem é conferida (ou passa quando o segredo falta) é outra porta, a de
+[rota-de-maquina-aberta](rota-de-maquina-aberta.md).
 
 ### A regra de negócio que ela costuma quebrar
 
