@@ -68,7 +68,9 @@ desfaz qualquer engano); `.ronda/dados/` nunca.
    (comece pelo `_COMO-USAR.md`): cada classe diz onde costuma morar, como provar e como consertar. Para cada
    parte do escopo, pergunte: que regra do negócio passa por aqui, quem não devia conseguir e conseguiria, e que
    classes do catálogo valem para esta parte? Leia o código de verdade: a política, o filtro, a função, a rota, o
-   que a tela manda. O que não estiver em classe nenhuma também conta.
+   que a tela manda. O que não estiver em classe nenhuma também conta. Onde uma classe escreve a comprovação como
+   `req --area ...`, leia como a sequência de requisições (o controle, depois a tentativa) e faça pelo caminho
+   que você escolher; o comando `req` não existe mais.
 6. **Registre.** Cada vulnerabilidade ou suspeita forte vira achado na hora (`ronda achado novo`, abaixo). Cada parte
    olhada vira uma linha em `ronda rodada olhei` (em lote, com `--arquivo`): `sem-vulnerabilidade` (com o que você
    olhou), `vulneravel` ou `suspeita` (com o achado), ou `pulada` (com o motivo). Nada de "olhei uma amostra": o
