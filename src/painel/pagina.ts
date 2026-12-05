@@ -39,6 +39,10 @@ export const plural = (n: number, um: string, varios: string): string => `${n} $
 export const GRAVIDADE: Record<string, string> = { critico: 'Crítica', alto: 'Alta', medio: 'Média', baixo: 'Baixa' };
 const GRAVIDADE_PLURAL: Record<string, string> = { critico: 'Críticas', alto: 'Altas', medio: 'Médias', baixo: 'Baixas' };
 export const COMO_FOI: Record<string, string> = { comprovada: 'comprovada', 'confirmada pelo código': 'confirmada pela leitura do código', 'suspeita forte': 'suspeita forte' };
+/** O limite do que o Ronda diz, no rodapé: uma área sem achados quer dizer que nada foi encontrado. */
+export const AVISO_DO_LIMITE =
+  'O Ronda aponta as vulnerabilidades que encontrou nas partes que inspecionou, com base no que sabe do seu negócio. Ele não garante que o sistema esteja livre de vulnerabilidades: uma área sem achados quer dizer que nada foi encontrado, não que nada exista. Mudanças novas, configurações feitas fora do código e serviços de terceiros podem trazer riscos que ele não viu.';
+
 export const CLASSE_DO_STATUS: Record<string, string> = { vulneravel: 'st-vulneravel', suspeitas: 'st-suspeitas', limpa: 'st-limpa', 'em-inspecao': 'st-andamento', nunca: 'st-nunca' };
 const MARCA_DA_REGRA = { 'de-pe': '✓', quebrada: '✕', 'nao-testada': '○' } as const;
 
@@ -281,7 +285,7 @@ const CSS = `
   ul.regras { list-style:none; padding:0; margin:0; display:grid; gap:6px; } ul.regras li { display:flex; gap:10px; align-items:flex-start; }
   .marca { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:999px; font-size:12px; font-weight:800; flex:none; margin-top:1px; }
   .r-de-pe .marca { background:var(--verde-f); color:var(--verde-t); } .r-quebrada .marca { background:var(--verm-f); color:var(--verm-t); } .r-nao-testada .marca { background:var(--cinza-f); color:var(--cinza-t); }
-  footer { margin-top:20px; }
+  footer { margin-top:20px; } .limite { font-size:12px; margin:0 0 6px; max-width:760px; }
 `;
 
 /** Ao vivo: o endereço do script (relativo à página, servido pelo próprio servidor). */
@@ -339,7 +343,7 @@ export function conteudoDoPainel(s: Situacao, versao = '', aoVivo = false): stri
     }
   </section>
   <p class="pequeno negocio">Algo errado sobre o seu negócio? É só dizer ao Claude.</p>
-  <footer class="pequeno">Gerado pelo Ronda${versao ? ` ${esc(versao.replace(/^ronda /, ''))}` : ''} em ${esc(dataBr(s.geradoEm))}. Esta página fica só nesta máquina.</footer>`;
+  <footer class="pequeno"><p class="limite">${esc(AVISO_DO_LIMITE)}</p>Gerado pelo Ronda${versao ? ` ${esc(versao.replace(/^ronda /, ''))}` : ''} em ${esc(dataBr(s.geradoEm))}. Esta página fica só nesta máquina.</footer>`;
 }
 
 /** A página inteira: a foto (sem `aoVivo`) ou a página ao vivo, com a linha, o botão e o script. */

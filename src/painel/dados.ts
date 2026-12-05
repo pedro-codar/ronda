@@ -22,7 +22,7 @@ export type StatusDaArea = 'vulneravel' | 'suspeitas' | 'limpa' | 'em-inspecao' 
 export const ROTULO_DO_STATUS: Record<StatusDaArea, string> = {
   vulneravel: 'Vulnerável',
   suspeitas: 'Com suspeitas',
-  limpa: 'Sem vulnerabilidades',
+  limpa: 'Nenhuma vulnerabilidade encontrada',
   'em-inspecao': 'Em inspeção',
   nunca: 'Não inspecionada',
 };
