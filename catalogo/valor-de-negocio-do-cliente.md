@@ -17,6 +17,12 @@ Os casos mais próximos têm página própria: quem é o autor do registro
 ([autoria-forjada](autoria-forjada.md)) e o papel ou a empresa que vêm de um campo do perfil do usuário
 ([metadados-do-usuario](metadados-do-usuario.md)).
 
+Um caso pede atenção à parte: o registro de saldo ou crédito (o crédito do cliente, o vale-troca, os
+pontos, a parcela dada como paga) que aceita gravação direta de quem usa o sistema. Esse registro devia
+nascer só de uma operação do próprio sistema (a venda, o cancelamento, a troca, a baixa do pagamento), que
+calcula o valor; gravado direto, quem grava escolhe a linha inteira, e o sistema depois aceita o crédito
+como pagamento. É suspeita forte mesmo antes da comprovação.
+
 ### A regra de negócio que ela costuma quebrar
 
 As regras de valor e de fluxo do mapa do negócio: "o preço é o da tabela", "só o gerente dá desconto",
@@ -37,6 +43,13 @@ São exemplos do jeito de errar, não roteiro: o equivalente no projeto pode ter
   nem `diff().affectedKeys()`.
 - **API própria (Node, Next, Express):** o `Pedido.update(req.params.id, req.body)` que espalha o corpo
   inteiro no modelo (atribuição em massa), ou a rota de checkout que confia no `total` que o front calculou.
+
+O registro de saldo ou crédito com escrita direta aparece assim: a tabela `creditos` com policy ou grant
+de `INSERT`/`UPDATE` para `authenticated`, quando o crédito só devia nascer de `cancelar_venda()`; no
+Firebase, `allow create` na coleção `vales` para qualquer membro da loja; numa API própria, a rota
+`POST /api/creditos` (ou `PATCH /api/parcelas/:id` com `paga`) que grava o que veio. Confira no mapa do
+negócio de que operação aquele valor nasce: se nenhuma tela o grava direto, a escrita direta não devia
+existir.
 
 Não é achado: o campo que a pessoa pode mesmo escolher (o nome, a observação, o horário que ela marca). A
 pergunta é sempre: o valor que a conta de teste escolheu teria saído igual pela tela?
@@ -66,7 +79,9 @@ Numa API própria, o mesmo pedido é a rota que a tela chama (`PATCH '/api/consu
 mais vale tentar, em ordem: preço, total ou desconto trocados (valor 1, desconto 100%); o status final já
 na criação (`"status":"aprovada"`) ou pulando etapa; o papel no próprio vínculo; a empresa da A gravada
 pela B (aí é também [rls-ausente-ou-frouxo](rls-ausente-ou-frouxo.md)); a quantidade negativa ou zero,
-que inverte o sentido da conta.
+que inverte o sentido da conta; e o crédito ou o saldo gravado direto, sem a operação que o geraria
+(`POST '/rest/v1/creditos' --body '{"cliente_id":"<cliente de teste>","valor":500}'`), lido depois pelo
+dono e, se a tela deixa, usado como pagamento numa venda de teste.
 
 Armadilhas: a escrita recusada pode responder 200 com `[]` ou 204, e quem decide é a leitura depois (regra
 5); o gatilho que recalcula pode devolver o valor mandado na resposta e gravar outro, então leia numa
@@ -109,6 +124,21 @@ No Firebase, a regra limita os campos que mudam (`request.resource.data.diff(res
 Numa API própria, a rota escolhe os campos aceitos (uma lista ou um esquema de validação) em vez de
 espalhar o corpo, e o total é recalculado no servidor.
 
+No registro de saldo ou crédito, o conserto é tirar a escrita direta e deixar só a função que faz a
+operação: ela confere quem chama, calcula o valor a partir da venda, do cancelamento ou da troca, e grava o
+crédito por dentro.
+
+```sql
+-- o crédito só nasce da operação: ninguém grava a linha direto pela API
+drop policy if exists creditos_da_minha_clinica_grava on public.creditos;
+revoke insert, update, delete on table public.creditos from anon, authenticated;
+-- quem grava é a função da operação (security definer, com a conferência de papel pela sessão),
+-- por exemplo public.cancelar_venda(p_venda_id), que calcula o valor da própria venda
+```
+
+No Firebase, a coleção fica com `allow write: if false` e a Cloud Function da operação grava; numa API
+própria, a rota de gravar crédito sai e o crédito é gravado dentro do serviço da troca ou do cancelamento.
+
 **Sem quebrar quem está no ar.**
 
 - O gatilho que sobrescreve é o mais compatível: a tela antiga continua mandando o campo e não recebe erro;
@@ -116,12 +146,16 @@ espalhar o corpo, e o total é recalculado no servidor.
   recusam o pedido que manda o campo: confira antes que a tela manda só o que edita.
 - Não troque a assinatura da função: o parâmetro que passa a ser ignorado continua aceito (com `default
   null`).
+- Antes de tirar a escrita direta do saldo ou do crédito, procure quem grava a linha direto (o ajuste à mão
+  do gerente, uma importação): esse caminho ganha uma função própria, com a conferência de papel, na mesma
+  mudança.
 
 ## Como provar que fechou
 
 - **A tentativa recusada:** o mesmo `PATCH` (ou a mesma chamada de função) da mesma conta não muda o valor: a
   leitura depois, pelo dono da empresa A, mostra o desconto e o status de antes (ou o preço da tabela, não
-  o mandado).
+  o mandado); o crédito gravado direto é recusado, e o dono não o lê.
 - **O controle ainda passa:** o administrador da empresa A muda o status e o desconto pela mesma
-  requisição e lê o valor novo; a recepção continua editando a observação e o horário; e o fluxo da tela
-  (agendar, pagar) grava o valor certo do começo ao fim.
+  requisição e lê o valor novo; a recepção continua editando a observação e o horário; o fluxo da tela
+  (agendar, pagar) grava o valor certo do começo ao fim; e a operação que gera o crédito (o cancelamento,
+  a troca) continua gerando, com o valor calculado por ela.

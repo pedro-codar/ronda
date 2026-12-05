@@ -14,6 +14,13 @@ grava. A tela do portal mostra só o que é dele, mas a API é a mesma.
 O erro costuma nascer na ordem em que o sistema foi feito: as regras foram escritas pensando só na equipe, e
 o portal chegou depois, reaproveitando o mesmo vínculo.
 
+Uma variante passa batido justamente porque o registro principal está bem guardado: o cadastro do cliente
+(a ficha do paciente, a do aluno, a conta do comprador) só abre para a equipe e para o próprio, mas os
+registros em volta que guardam dinheiro ou dívida dele (saldo, crédito, vale, parcelas, carnê, mensalidade)
+ficaram só com "é da mesma organização". Quem cuidou do principal achou que o resto vinha junto. O usuário
+de fora, que não vê o cadastro de ninguém, lê a lista de devedores com o nome de cada um, ou grava um
+crédito que o sistema depois aceita como pagamento.
+
 ### A regra de negócio que ela costuma quebrar
 
 "O cliente final só vê o que é dele": "o paciente vê as próprias consultas, não a agenda da clínica", "o
@@ -34,6 +41,24 @@ São exemplos do jeito de errar, não roteiro: o equivalente no projeto pode ter
 - **API própria (Node, Next, Express):** o middleware que coloca `req.lojaId` para qualquer conta ligada à
   loja, e as rotas de gestão que só filtram por `lojaId`; ou o app do cliente que chama as mesmas rotas do
   painel da equipe.
+
+### Os registros de valor em volta do principal
+
+Ao achar o registro principal bem protegido (a regra pede papel de equipe ou o dono da linha), não pare
+nele: liste todos os registros que guardam valor ligado a ele (saldo, crédito, vale, parcelas, carnê,
+mensalidade, o histórico de pagamentos) e confira a regra de cada um, na leitura e na escrita. O sinal é a
+diferença entre o principal e os de volta:
+
+- **Supabase / Postgres:** `pacientes` com policy por `tem_papel(...)` e por `usuario_id = auth.uid()`, e
+  `parcelas` ou `creditos` só com `clinica_id in (select minhas_clinicas())`.
+- **Firebase:** `alunos/{id}` com regra por papel, e `mensalidades` com
+  `resource.data.escolaId == usuario().escolaId`.
+- **API própria (Node, Next, Express):** `/api/clientes/:id` com `exigePapel('equipe')`, e
+  `/api/clientes/:id/saldo` ou `/api/parcelas?vencidas=true` só com o escopo da loja.
+
+Entram na lista a view, a função e o relatório que juntam o valor ao nome (os inadimplentes, a lista de
+devedores, o carnê para imprimir): eles entregam o nome que o cadastro esconde. A escrita direta num
+registro de saldo ou crédito é também [valor-de-negocio-do-cliente](valor-de-negocio-do-cliente.md).
 
 Não é achado: o usuário de fora lendo a própria linha (a própria ficha, as próprias consultas). O projeto
 pode guardar o tipo de conta em outro lugar (uma coluna `tipo`, um campo nos metadados, uma tabela própria):
@@ -64,8 +89,27 @@ que mais vale tentar, em ordem: os outros clientes da empresa; o financeiro, os 
 internas; a equipe (nomes, e-mails, telefones); a escrita (mudar a consulta de outro paciente, ou gravar
 para si um vínculo com papel de equipe); e as funções e rotas que a equipe usa.
 
-Armadilhas: o canário precisa ser de outro cliente, porque ler a própria linha é direito do `paciente-a`; e
-a conta de fora pode nascer pedindo troca de senha, que a tela exige e a API não.
+Quando o principal recusa o `paciente-a`, a comprovação segue para cada registro de valor em volta dele, com
+a mesma conta, na leitura e na escrita. A lista de devedores com nome é a leitura que mais mostra; a escrita
+é um crédito gravado para si, lido depois pela dona e apagado no fim:
+
+```sh
+# o controle: a dona lê as parcelas em aberto da clínica
+req --area <área> --como empresa-a GET '/rest/v1/parcelas?select=*&clinica_id=eq.{{empresa_a}}&paga=eq.false'
+# a comprovação: o paciente pede a mesma lista, e grava um crédito para a própria ficha
+req --area <área> --como paciente-a GET '/rest/v1/parcelas?select=*&clinica_id=eq.{{empresa_a}}&paga=eq.false'
+req --area <área> --como paciente-a POST '/rest/v1/creditos' --body '{"clinica_id":"{{empresa_a}}","paciente_id":"<a ficha do paciente-a>","valor":500}'
+# a dona lê os créditos: o de 500 está lá?
+req --area <área> --como empresa-a GET '/rest/v1/creditos?select=id,valor&paciente_id=eq.<a ficha do paciente-a>'
+```
+
+Numa API própria, as rotas do saldo e das parcelas que o painel usa; no Firebase, a coleção das
+mensalidades lida e gravada pelo SDK do app.
+
+Armadilhas: o canário precisa ser de outro cliente, porque ler a própria linha é direito do `paciente-a`; a
+conta de fora pode nascer pedindo troca de senha, que a tela exige e a API não; e, nos registros de valor, a
+junção com o cadastro (`pacientes(nome)`) volta vazia quando o principal está fechado, mas o nome costuma
+vir copiado na própria linha ou numa view de inadimplentes: o canário é o nome de outro paciente ali.
 
 ## Como consertar
 
@@ -94,6 +138,13 @@ equipe mora num lugar só (uma função de apoio). No Firebase, a regra separa p
 'equipe'`) e dá ao aluno só `resource.data.alunoId == request.auth.uid`; numa API própria, as rotas de gestão
 exigem papel de equipe e o app do cliente tem rotas próprias, filtradas pelo id de quem chama.
 
+Os registros de valor em volta do principal recebem a mesma separação, na mesma migration: a equipe pelo
+papel, o cliente só as linhas dele e só para ler (`paciente_id in (select p.id from public.pacientes p where
+p.usuario_id = (select auth.uid()))`). A view de inadimplentes passa a `security_invoker = true`, ou vira
+uma função que confere o papel. O saldo e o crédito perdem a escrita direta e passam a nascer só da função
+da operação (e o ajuste à mão da equipe, se existir, numa função que confere o papel), como em
+[valor-de-negocio-do-cliente](valor-de-negocio-do-cliente.md).
+
 **Sem quebrar quem está no ar.**
 
 - As policies permissivas se somam com OR: a do portal e a da equipe convivem, e nenhum papel de equipe perde
@@ -105,6 +156,9 @@ exigem papel de equipe e o app do cliente tem rotas próprias, filtradas pelo id
 ## Como provar que fechou
 
 - **A tentativa recusada:** o `paciente-a`, pela mesma requisição, recebe 200 com `[]` (ou só a própria linha),
-  sem o canário de outro paciente; a lista da equipe volta vazia; a escrita não muda o que o dono lê.
+  sem o canário de outro paciente; a lista da equipe volta vazia; a escrita não muda o que o dono lê; e,
+  em cada registro de valor em volta do principal, a lista de devedores volta só com as linhas dele e o
+  crédito que ele gravou é recusado (a dona não o lê).
 - **O controle ainda passa:** o dono da A, pela mesma requisição, recebe o canário; a `recepcao-a` também;
-  e o `paciente-a` continua lendo a própria ficha, e cada tela do portal continua funcionando.
+  e o `paciente-a` continua lendo a própria ficha e o próprio saldo, e cada tela do portal continua
+  funcionando.

@@ -79,6 +79,10 @@ req --area <área> --como empresa-b GET '<o mesmo caminho>'
 <!-- O reteste: a mesma comprovação, com a mesma conta, agora recusada (o veredito `protegido` pelas
      regras do juiz), E o controle de quem tem direito ainda passando, pela mesma requisição e pelos
      caminhos que o "Quem chama" achou. Se o controle quebrou, o conserto não fechou: quebrou o app.
+     Se a comprovação foi sem login, ou se o conserto tira o acesso de quem não fez login, a tentativa
+     recusada é também a de uma conta LOGADA sem direito ao dado (de outra empresa e, se o projeto tiver,
+     de um papel externo, como o cliente final): o conserto que só fecha a porta para quem não fez login
+     costuma deixá-la aberta para qualquer logado. "Fechou" só com as duas recusas e o controle passando.
      Os dois rótulos abaixo são lidos pelo código: mantenha-os como estão. -->
 
 - **A tentativa recusada:** <a mesma requisição de quem não tem direito, e o que ela recebe agora>

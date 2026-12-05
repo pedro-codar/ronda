@@ -78,7 +78,7 @@ export function montarBrief(e: EntradaDoBrief): string {
     '## Como provar que fechou',
     '',
     ...(classe?.fechou ? [classe.fechou, ''] : []),
-    `Refaça a mesma prova${vazou[0] ? ` (${vazou[0].id})` : ''}: a mesma tentativa, agora recusada, e o controle ainda conseguindo. Grave o resultado no Ronda (\`evidencia grava\`, veredito "protegido") e feche: \`achado muda ${f.id} --estado fechado --evidencia E-NNN --nota "..."\`. Com o commit do conserto, antes: \`achado correcao ${f.id} --commit <hash>\`.`,
+    `Refaça a mesma prova${vazou[0] ? ` (${vazou[0].id})` : ''}: a mesma tentativa, agora recusada, e o controle ainda conseguindo. Se a tentativa foi sem login, ou se o conserto tira o acesso de quem não fez login, refaça também com uma conta logada sem direito ao dado (de outra empresa e, se o projeto tiver, de um papel externo): fechado só com as duas recusas. Grave o resultado no Ronda (\`evidencia grava\`, veredito "protegido") e feche: \`achado muda ${f.id} --estado fechado --evidencia E-NNN --nota "..."\`. Com o commit do conserto, antes: \`achado correcao ${f.id} --commit <hash>\`.`,
     '',
   ];
   return mascarar(linhas.join('\n'));

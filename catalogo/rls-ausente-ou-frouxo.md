@@ -47,7 +47,10 @@ São exemplos do jeito de errar, não roteiro: o equivalente no projeto pode ter
   maioria das rotas e falta numa (a de exportar, a de relatório, a nova).
 
 Não é achado: o dado público de propósito, que não é de empresa nenhuma. Confira se ele não tem coluna de
-empresa nem de usuário, e se o mapa do negócio o chama de público.
+empresa nem de usuário, e se o mapa do negócio o chama de público. A regra que só confere a empresa separa
+um cliente do outro, mas não a equipe do cliente final da mesma empresa: o registro de valor (saldo,
+crédito, parcelas) só com ela, ao lado de um cadastro principal com regra por papel, é
+[usuario-externo-como-equipe](usuario-externo-como-equipe.md).
 
 ## Como provar
 
