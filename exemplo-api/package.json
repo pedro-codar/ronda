@@ -1,0 +1,10 @@
+{
+  "name": "ingressos",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Uma bilheteria pequena: o sistema-exemplo do Ronda que não é Supabase.",
+  "type": "module",
+  "scripts": {
+    "start": "node servidor.mjs"
+  }
+}

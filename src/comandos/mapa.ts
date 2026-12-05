@@ -1,74 +1,88 @@
-// `ronda mapa [--area <área>] [--json]`: o que cada área do perfil expõe, por risco (src/mapa.ts). Só leitura:
-// roda o `descobrir` de novo (o banco muda a cada conserto) e, se o banco local não responde, usa a última
-// descoberta gravada, avisando. Sem --area: todas as áreas, o que nenhuma área cobre e as classes do projeto.
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { lerCatalogo } from '../catalogo.ts';
-import { classesDoProjetoNoMapa, mapaDaArea, mapaDoProjeto, mapaEmTexto, marcarClassesDoProjeto, projetoEmTexto, fatos, type ClasseDoProjetoNoMapa } from '../mapa.ts';
-import { carregarPerfil } from '../perfil-projeto.ts';
-import { writeFileAtomic } from '../lock.ts';
-import type { Descoberta } from '../descoberta.ts';
-import type { Contexto } from '../contexto.ts';
-import { ARQUIVO_DA_DESCOBERTA, descobrir } from './descobrir.ts';
-import { UsageError } from './uso.ts';
+// `ronda negocio conferir|ver` e `ronda partes conferir|ver`: o mapa do negócio e a lista das partes.
+//
+// O Claude escreve os dois arquivos (.ronda/negocio.json e .ronda/partes.json) lendo o código, sem perguntar nada à
+// pessoa; estes comandos conferem a forma, ligam as regras aos achados e cobram, na lista das partes, o que o código
+// mostra e nenhuma parte cita.
+import { ehSuspeita, estaAberto } from '../achados.ts';
+import { conferirNegocio, estadoDaRegra, ROTULO_DA_REGRA, SEM_LOGIN } from '../negocio.ts';
+import { candidatosSemParte, conferirPartes, inventario, type Candidato } from '../partes.ts';
+import { pastaDaLeitura } from '../producao.ts';
+import { lerJsonSe } from '../projeto.ts';
+import { achadosDe, plural, projetoDe, UsageError, type Saida } from './comum.ts';
 
-/** A descoberta de agora (e grava); sem banco, a última gravada, com o aviso. */
-export async function descobertaAtual(ctx: Contexto, ronda: string, avisar: (t: string) => void): Promise<Descoberta> {
-  const arquivo = join(ctx.projeto.dadosDir, ARQUIVO_DA_DESCOBERTA);
-  try {
-    const d = await descobrir(ctx, ronda);
-    writeFileAtomic(arquivo, `${JSON.stringify(d, null, 2)}\n`);
-    return d;
-  } catch (err) {
-    if (!existsSync(arquivo)) throw err;
-    const d = JSON.parse(readFileSync(arquivo, 'utf8')) as Descoberta;
-    avisar(`AVISO: ${(err as Error).message}\nUsando a descoberta gravada em ${d.gerada_em} (${arquivo}).\n`);
-    return d;
+/** Código de saída quando a conferência acha problema (o Claude corrige e confere de novo). */
+export const SAIDA_COM_PROBLEMA = 6;
+
+export function runNegocio(pasta: string | undefined, sub: string | undefined, out: Saida): number {
+  if (sub !== 'conferir' && sub !== 'ver') throw new UsageError('use: negocio conferir | negocio ver.');
+  const p = projetoDe(pasta);
+  const raw = lerJsonSe<unknown>(p.arquivos.negocio);
+  if (raw === undefined) {
+    out(`Ainda não há o mapa do negócio (${p.arquivos.negocio}). Monte-o lendo o código: os atores (com "${SEM_LOGIN}"), o que cada um pode e não pode, o que vale dinheiro e as regras que nunca podem quebrar.`);
+    return sub === 'conferir' ? SAIDA_COM_PROBLEMA : 0;
   }
-}
-
-/** As linhas do catálogo do projeto no fim do mapa: cada classe e onde ela vale. */
-function catalogoEmTexto(classes: readonly ClasseDoProjetoNoMapa[], problemas: readonly string[]): string[] {
-  if (!classes.length && !problemas.length) return [];
-  const out = ['', `O catálogo do projeto (.ronda/catalogo/, ${classes.length} classe(s); leia com "catalogo ver <classe>" e teste junto com as do Ronda):`];
-  for (const c of classes) out.push(`   ${c.id}: ${c.titulo}${c.tipos.length ? ` (marcada nos objetos: ${[...new Set(c.tipos)].join(', ')}${c.sinal ? `, com o sinal /${c.sinal.source}/` : ''})` : ' (sem "tipos:": vale olhar em toda área)'}`);
-  for (const p of problemas) out.push(`   AVISO: ${p}`);
-  return out;
-}
-
-export async function runMapa(ctx: Contexto, ronda: string, opts: { area?: string; json?: boolean; catalogo?: string }, out: (t: string) => void = console.log): Promise<number> {
-  const perfil = carregarPerfil(ctx.projeto);
-  const d = await descobertaAtual(ctx, ronda, out);
-  const catalogo = opts.catalogo ? lerCatalogo(opts.catalogo, (ctx.lab?.dev ?? ctx.projeto).rondaDir) : undefined;
-  const doCatalogo = classesDoProjetoNoMapa(catalogo?.classes.filter((c) => c.camada === 'projeto') ?? []);
-  const problemas = [...(catalogo?.problemas ?? []), ...doCatalogo.problemas];
-  const doProjeto = new Set(doCatalogo.classes.map((c) => c.id));
-  if (opts.area) {
-    const area = perfil.areas.find((a) => a.nome === opts.area);
-    if (!area) throw new UsageError(`a área "${opts.area}" não está no perfil. As áreas: ${perfil.areas.map((a) => a.nome).join(', ')}.`);
-    const m = mapaDaArea(area, d, perfil, fatos(d, perfil));
-    marcarClassesDoProjeto(m.itens, doCatalogo.classes, d);
-    if (opts.json) out(JSON.stringify(m, null, 2));
-    else {
-      out('Ronda: mapa (só leitura, triagem: o risco diz por onde começar, nunca o veredito)\n');
-      for (const l of mapaEmTexto(m, doProjeto)) out(l);
-      for (const l of catalogoEmTexto(doCatalogo.classes, problemas)) out(l);
+  const achados = achadosDe(p);
+  const porId = new Map(achados.map((f) => [f.id, { comprovada: !ehSuspeita(f), aberto: estaAberto(f) }]));
+  const { negocio, problemas } = conferirNegocio(raw, porId);
+  if (!negocio) {
+    out(`O mapa do negócio tem ${plural(problemas.length, 'problema', 'problemas')}:`);
+    for (const x of problemas) out(`  - ${x}`);
+    return SAIDA_COM_PROBLEMA;
+  }
+  const estado = (id: string) => porId.get(id);
+  const regras = negocio.regras.map((r) => ({ r, e: estadoDaRegra(r, estado) }));
+  const conta = (e: string) => regras.filter((x) => x.e === e).length;
+  out(`Mapa do negócio${negocio.sistema ? ` de ${negocio.sistema}` : ''}: ${plural(negocio.atores.length, 'ator', 'atores')}, ${plural(negocio.valores.length, 'coisa que vale dinheiro', 'coisas que valem dinheiro')}, ${plural(regras.length, 'regra', 'regras')} (${conta('de-pe')} de pé, ${conta('quebrada')} quebradas, ${conta('nao-testada')} ainda não testadas).`);
+  if (!negocio.atores.some((a) => a.id === SEM_LOGIN)) out(`Aviso: falta o ator "${SEM_LOGIN}" (quem não fez login). Quase todo sistema tem; se este não tem nada aberto na internet, diga na descrição de um ator.`);
+  if (sub === 'ver') {
+    for (const a of negocio.atores) {
+      out(`- ${a.nome} [${a.id}]`);
+      for (const x of a.pode) out(`    pode: ${x}`);
+      for (const x of a.nao_pode) out(`    não pode: ${x}`);
     }
-    return 0;
+    if (negocio.valores.length) out(`O que vale dinheiro: ${negocio.valores.map((v) => v.nome).join('; ')}.`);
+    for (const { r, e } of regras) out(`${e === 'de-pe' ? '✓' : e === 'quebrada' ? '✕' : '○'} ${r.id} ${r.texto} (${ROTULO_DA_REGRA[e]}${r.achados?.length ? `; ${r.achados.join(', ')}` : ''})`);
   }
-  const p = mapaDoProjeto(d, perfil);
-  for (const m of p.areas) marcarClassesDoProjeto(m.itens, doCatalogo.classes, d);
-  marcarClassesDoProjeto(p.sem_area, doCatalogo.classes, d);
-  if (opts.json) {
-    out(JSON.stringify(p, null, 2));
-    return 0;
+  return 0;
+}
+
+export function runPartes(pasta: string | undefined, sub: string | undefined, out: Saida, opcoes: { candidatos?: Candidato[] } = {}): number {
+  if (sub !== 'conferir' && sub !== 'ver') throw new UsageError('use: partes conferir | partes ver.');
+  const p = projetoDe(pasta);
+  const raw = lerJsonSe<unknown>(p.arquivos.partes);
+  const raizDoCodigo = pastaDaLeitura(p);
+  if (raw === undefined) {
+    const cands = opcoes.candidatos ?? inventario(raizDoCodigo);
+    out(`Ainda não há a lista das partes (${p.arquivos.partes}). Monte-a lendo o código: cada tabela, coleção, rota, função, fila, bucket e tela, em áreas que a pessoa reconhece, mais "projeto-inteiro".`);
+    if (cands.length) {
+      out(`Para começar, o código mostra ${plural(cands.length, 'candidato', 'candidatos')} (a lista precisa citar cada um, ou dizer em "fora" por que não é parte):`);
+      for (const c of cands.slice(0, 400)) out(`  ${c.tipo}: ${c.nome}  (${c.arquivo})`);
+      if (cands.length > 400) out(`  ... e mais ${cands.length - 400}.`);
+    }
+    return sub === 'conferir' ? SAIDA_COM_PROBLEMA : 0;
   }
-  out('Ronda: mapa do projeto inteiro (só leitura, triagem: o risco diz por onde começar, nunca o veredito)\n');
-  for (const m of p.areas) {
-    for (const l of mapaEmTexto(m, doProjeto)) out(l);
-    out('');
+  const { partes, problemas } = conferirPartes(raw);
+  if (!partes) {
+    out(`A lista das partes tem ${plural(problemas.length, 'problema', 'problemas')}:`);
+    for (const x of problemas) out(`  - ${x}`);
+    return SAIDA_COM_PROBLEMA;
   }
-  for (const l of projetoEmTexto(p, doProjeto)) out(l);
-  for (const l of catalogoEmTexto(doCatalogo.classes, problemas)) out(l);
+  const cands = opcoes.candidatos ?? inventario(raizDoCodigo);
+  const sem = candidatosSemParte(cands, partes);
+  out(`${plural(partes.partes.length, 'parte', 'partes')} em ${plural(partes.areas.length, 'área', 'áreas')}${partes.fora?.length ? `; ${plural(partes.fora.length, 'nome fica', 'nomes ficam')} fora, com o motivo` : ''}.`);
+  if (sub === 'ver') {
+    for (const a of partes.areas) {
+      const minhas = partes.partes.filter((x) => x.area === a.nome);
+      out(`- ${a.titulo} [${a.nome}]: ${plural(minhas.length, 'parte', 'partes')}`);
+      for (const x of minhas) out(`    ${x.tipo}: ${x.nome}${x.id !== x.nome ? `  (${x.id})` : ''}`);
+    }
+  }
+  if (sem.length) {
+    out(`FALTAM NA LISTA (${sem.length}): o código mostra isto e nenhuma parte cita. Acrescente cada um a uma área, ou ponha em "fora" com o motivo (tabela de teste, rota morta):`);
+    for (const c of sem.slice(0, 200)) out(`  ${c.tipo}: ${c.nome}  (${c.arquivo})`);
+    if (sem.length > 200) out(`  ... e mais ${sem.length - 200}.`);
+    return SAIDA_COM_PROBLEMA;
+  }
+  out(`A lista cita tudo o que o inventário genérico acha no código (${plural(cands.length, 'candidato', 'candidatos')}). O que ele não enxerga (telas, filas, integrações) é com você.`);
   return 0;
 }

@@ -1,84 +1,151 @@
-// `ronda achado novo|muda|ver`: o registro dos achados (F-NNN) com a trava do estado. O Claude não edita o
-// achados.json à mão: duas sessões ao mesmo tempo escolheriam o mesmo número ou uma apagaria a entrada da outra.
-import { addFinding, changeFinding, DANGER_LABELS, loadFindingStates, MOTIVO_DO_BLOQUEIO, type FindingState, type StateFiles, type TextoDoAchado } from '../achados.ts';
+// `ronda achado novo|muda|correcao|ver`: o registro dos achados. Nunca edite o achados.json à mão.
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { addFinding, changeFinding, DANGER_LABELS, nivelDe, registrarCorrecao, type Danger, type FindingState, type Nivel, type TextoDoAchado } from '../achados.ts';
+import { achadosDe, arquivosDoEstado, negocioDe, partesDe, projetoDe, UsageError, type Projeto, type Saida } from './comum.ts';
 
-export interface NewFindingArgs {
-  area: string;
-  target: string;
-  attacker: string;
-  danger: string;
-  note: string;
-  /** O texto do painel (--titulo, --descricao, --risco, --corrigir, --causa, --objeto). */
-  texto?: TextoDoAchado;
-}
-
-export function describeFinding(f: FindingState): string {
-  const noAr = f.live ? `, no ar: ${f.live.verdict === 'vazou' ? `vaza (commit ${f.live.commit}, desde ${f.live.since ?? f.live.commit})` : `recusado (commit ${f.live.commit})`}` : '';
-  return `${f.id} (${f.area}, ${f.target}, quem explora: ${f.attacker}, ${f.status}${f.nivel ? `, ${f.nivel}` : ''}${f.danger ? `, perigo ${DANGER_LABELS[f.danger]}` : ''}${noAr})`;
-}
-
-export function runAchadoNovo(args: NewFindingArgs, files: StateFiles, contas: readonly string[], out: (t: string) => void = console.log): number {
-  const f = addFinding({ area: args.area, target: args.target, attacker: args.attacker, danger: args.danger, note: args.note, ...(args.texto ? { texto: args.texto } : {}) }, files, contas);
-  if (!f.texto?.titulo) out('Sem --titulo: o painel mostra a nota como título. Para o painel ficar claro a quem não é técnico, complete com achado muda ' + f.id + ' --nota "texto do painel" --titulo ... --descricao ... --risco ... --corrigir ...');
-  out(`Registrado: ${describeFinding(f)}.`);
-  return 0;
-}
-
-export interface SuspeitaArgs extends NewFindingArgs {
-  /** Por que a comprovação não foi feita (sem ele: o Claude bloqueou a comprovação). */
+export interface OpcoesDoAchado {
+  parte?: string;
+  area?: string;
+  ator?: string;
+  perigo?: string;
+  nivel?: string;
+  prova?: string;
   motivo?: string;
+  regra?: string;
+  classe?: string;
+  estado?: string;
+  nota?: string;
+  commit?: string;
+  titulo?: string;
+  descricao?: string;
+  risco?: string;
+  corrigir?: string;
+  causa?: string;
+  objeto?: string[];
+  /** A pasta do catálogo do Ronda (para conferir a classe). */
+  catalogo: string;
 }
 
-/**
- * A suspeita forte: o código mostra a vulnerabilidade, e a comprovação não pôde ser feita (o Claude a bloqueou, o
- * modelo trocou). Vira achado com o motivo, para não sumir do painel nem do brief; uma comprovação depois (a leitura
- * de fora ou a rodada completa) a sobe de nível. Funciona sem o perfil e sem o Supabase local.
- */
-export function runAchadoSuspeita(args: SuspeitaArgs, files: StateFiles, contas: readonly string[] | undefined, out: (t: string) => void = console.log): number {
-  const f = addFinding(
-    { area: args.area, target: args.target, attacker: args.attacker, danger: args.danger, note: args.note, nivel: 'suspeita forte', motivo: args.motivo ?? MOTIVO_DO_BLOQUEIO, ...(args.texto ? { texto: args.texto } : {}) },
-    files,
-    contas,
-  );
-  out(`Registrado: ${describeFinding(f)}. Fica como suspeita forte, com o motivo: "${f.history[0]!.note}".`);
-  out('Siga o resto do trabalho. Não tente comprovar de outro jeito; diga à pessoa as saídas (o nível Defesa do Cyber Verification Program, ou o laboratório local, se ela tiver Docker).');
-  return 0;
+/** O nível como se escreve na linha de comando: comprovada, confirmada, suspeita. */
+function nivel(x: string | undefined): Nivel | undefined {
+  if (x === undefined) return undefined;
+  const n = x.trim().toLowerCase();
+  if (n === 'comprovada') return 'comprovada';
+  if (n === 'confirmada' || n === 'confirmada pelo código' || n === 'confirmada-pelo-codigo') return 'confirmada pelo código';
+  if (n === 'suspeita' || n === 'suspeita forte' || n === 'suspeita-forte') return 'suspeita forte';
+  throw new UsageError('--nivel é comprovada, confirmada (o código sozinho prova) ou suspeita (suspeita forte, com --motivo).');
 }
 
-export interface ChangeArgs {
-  id: string;
-  note: string;
-  status?: string;
-  reason?: string;
-  danger?: string;
-  target?: string;
-  attacker?: string;
-  texto?: TextoDoAchado;
+function texto(o: OpcoesDoAchado): TextoDoAchado | undefined {
+  const t: TextoDoAchado = {
+    ...(o.titulo ? { titulo: o.titulo } : {}),
+    ...(o.descricao ? { descricao: o.descricao } : {}),
+    ...(o.risco ? { risco: o.risco } : {}),
+    ...(o.corrigir ? { corrigir: o.corrigir } : {}),
+    ...(o.causa ? { causa: o.causa } : {}),
+    ...(o.objeto?.length ? { objetos: o.objeto } : {}),
+  };
+  return Object.keys(t).length ? t : undefined;
 }
 
-export function runAchadoMuda(args: ChangeArgs, files: StateFiles, contas: readonly string[] | undefined, out: (t: string) => void = console.log): number {
-  const f = changeFinding(args, files, contas);
-  out(`Mudado: ${describeFinding(f)}. Histórico: "${f.history.at(-1)!.note}".`);
-  if (args.target !== undefined || args.attacker !== undefined) out('O alvo ou o atacante mudou: rode o fechar da rodada de novo, para o reteste casar o par novo.');
-  return 0;
+function conferirClasse(classe: string | undefined, catalogo: string): void {
+  if (classe && !existsSync(join(catalogo, `${classe}.md`))) throw new UsageError(`a classe "${classe}" não está no catálogo do Ronda (${catalogo}). Sem classe que sirva, deixe sem --classe.`);
 }
 
-export function runAchadoVer(id: string | undefined, files: StateFiles, out: (t: string) => void = console.log): number {
-  const findings = loadFindingStates(files.findings);
-  if (id) {
-    const f = findings.find((x) => x.id === id);
-    if (!f) {
-      out(`${id} não está no achados.json.`);
-      return 1;
+/** A parte: o id ou o nome de partes.json, quando a lista existe; e a área sai dela, se não veio. */
+function parteEArea(p: Projeto, parte: string, area: string | undefined): { target: string; area: string } {
+  const partes = partesDe(p);
+  const achada = partes?.partes.find((x) => x.id === parte || x.nome.toLowerCase() === parte.toLowerCase());
+  if (partes && !achada) throw new UsageError(`"${parte}" não está em partes.json. Acrescente a parte à lista (e rode "partes conferir"), ou use o id de uma que existe.`);
+  const a = area ?? achada?.area;
+  if (!a) throw new UsageError('diga a área (--area).');
+  return { target: achada?.id ?? parte, area: a };
+}
+
+const linha = (f: FindingState) =>
+  `${f.id} [${f.status}${f.danger ? `, ${DANGER_LABELS[f.danger as Danger]}` : ''}, ${nivelDe(f)}] ${f.texto?.titulo ?? f.target} (${f.area}; ${f.attacker}${f.regra ? `; ${f.regra}` : ''})`;
+
+export function runAchado(pasta: string | undefined, sub: string | undefined, ids: string[], o: OpcoesDoAchado, out: Saida): number {
+  const p = projetoDe(pasta, { criarDados: true });
+  const files = arquivosDoEstado(p);
+  const atores = negocioDe(p)?.atores.map((a) => a.id);
+  switch (sub) {
+    case 'novo': {
+      if (!o.parte || !o.ator || !o.perigo || !o.titulo || !o.nivel) {
+        throw new UsageError('use: achado novo --parte <parte> --ator <ator> --perigo <critico|alto|medio|baixo> --nivel <comprovada|confirmada|suspeita> --titulo "<em linguagem de negócio>" (--prova "..." | --motivo "...") [--regra R-N] [--classe <classe>] [--area] [--descricao --risco --corrigir --causa --objeto].');
+      }
+      conferirClasse(o.classe, o.catalogo);
+      const { target, area } = parteEArea(p, o.parte, o.area);
+      const f = addFinding(
+        {
+          target,
+          area,
+          attacker: o.ator,
+          danger: o.perigo,
+          nivel: nivel(o.nivel)!,
+          ...(o.prova ? { prova: o.prova } : {}),
+          ...(o.motivo ? { motivo: o.motivo } : {}),
+          ...(o.regra ? { regra: o.regra } : {}),
+          ...(o.classe ? { classe: o.classe } : {}),
+          texto: texto(o)!,
+        },
+        files,
+        atores,
+      );
+      out(`Registrado: ${linha(f)}`);
+      if (f.regra && !negocioDe(p)?.regras.some((r) => r.id === f.regra)) out(`Aviso: ${f.regra} não está no mapa do negócio.`);
+      if (nivelDe(f) !== 'suspeita forte' && f.regra) out(`Atualize ${f.regra} no negocio.json: "quebrada", com ${f.id} em "achados".`);
+      return 0;
     }
-    out(describeFinding(f));
-    for (const e of f.history) out(`  ${e.date} ${e.status}: ${e.note}`);
-    return 0;
+    case 'muda': {
+      const id = ids[0];
+      if (!id || !o.nota) throw new UsageError('use: achado muda F-NNN --nota "<o que mudou e por quê>" [--estado aberto|fechado|aceito|descartado] [--nivel ...] [--prova ...] [--motivo ...] [--perigo ...] [--titulo ...].');
+      conferirClasse(o.classe, o.catalogo);
+      const f = changeFinding(
+        {
+          id,
+          note: o.nota,
+          ...(o.estado ? { status: o.estado } : {}),
+          ...(o.nivel ? { nivel: nivel(o.nivel)! } : {}),
+          ...(o.prova ? { prova: o.prova } : {}),
+          ...(o.motivo ? { motivo: o.motivo } : {}),
+          ...(o.perigo ? { danger: o.perigo } : {}),
+          ...(o.parte ? { target: parteEArea(p, o.parte, o.area ?? 'x').target } : {}),
+          ...(o.area ? { area: o.area } : {}),
+          ...(o.ator ? { attacker: o.ator } : {}),
+          ...(o.regra ? { regra: o.regra } : {}),
+          ...(o.classe ? { classe: o.classe } : {}),
+          ...(texto(o) ? { texto: texto(o)! } : {}),
+        },
+        files,
+        atores,
+      );
+      out(`Mudou: ${linha(f)}`);
+      return 0;
+    }
+    case 'correcao': {
+      const id = ids[0];
+      if (!id || !o.commit) throw new UsageError('use: achado correcao F-NNN --commit <hash do commit do conserto>.');
+      const f = registrarCorrecao(id, o.commit, files);
+      out(`${f.id} corrigido no código (commit ${o.commit.slice(0, 7)}): o painel diz "aguardando publicação" até o commit chegar ao que está no ar. Depois, refaça a comprovação e feche com "achado muda ${f.id} --estado fechado --prova ...".`);
+      return 0;
+    }
+    case 'ver': {
+      const todos = achadosDe(p);
+      const lista = ids.length ? todos.filter((f) => ids.includes(f.id)) : todos;
+      if (!lista.length) out(ids.length ? `Não achei ${ids.join(', ')}.` : 'Nenhum achado registrado.');
+      for (const f of lista) {
+        out(linha(f));
+        if (ids.length) {
+          if (f.prova) out(`  Prova: ${f.prova}`);
+          if (f.motivo) out(`  Motivo: ${f.motivo}`);
+          for (const h of f.history) out(`  ${h.date} ${h.status}: ${h.note}`);
+        }
+      }
+      return 0;
+    }
+    default:
+      throw new UsageError('use: achado novo | achado muda F-NNN | achado correcao F-NNN --commit <hash> | achado ver [F-NNN ...].');
   }
-  if (!findings.length) {
-    out('Nenhum achado registrado neste projeto.');
-    return 0;
-  }
-  for (const f of findings) out(describeFinding(f));
-  return 0;
 }

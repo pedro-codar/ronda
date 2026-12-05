@@ -1,8 +1,8 @@
 {
   "name": "ronda",
-  "version": "0.3.0",
+  "version": "1.0.0",
   "private": true,
-  "description": "Inspeção de segurança de projetos Supabase no Claude Code: prova cada furo no ambiente local, propõe o conserto no código do projeto e prova de novo que fechou.",
+  "description": "Inspeção de segurança de qualquer projeto, pelo Claude Code: aprende o negócio do sistema, percorre cada parte com o catálogo de vulnerabilidades, comprova com o sim da pessoa, propõe o conserto e mostra tudo num painel em linguagem de negócio.",
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -16,14 +16,11 @@
     "test": "node --test \"test/**/*.test.ts\"",
     "check": "npm run typecheck && npm test",
     "exemplo:subir": "supabase start --workdir exemplo -x vector,logflare,imgproxy",
-    "exemplo:descer": "supabase stop --workdir exemplo"
+    "exemplo:descer": "supabase stop --workdir exemplo",
+    "exemplo-api": "node exemplo-api/servidor.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
-    "@types/pg": "^8.23.1",
     "typescript": "^5.9.3"
-  },
-  "dependencies": {
-    "pg": "^8.23.1"
   }
 }
