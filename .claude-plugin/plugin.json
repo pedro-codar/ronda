@@ -1,6 +1,6 @@
 {
   "name": "ronda",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Inspeção de segurança de projetos Supabase. Sem preparação, lê o código e prova sem login o que qualquer um lê no seu projeto; com Docker, prova cada furo no ambiente local, propõe o conserto e prova de novo que fechou.",
   "author": { "name": "Pedro Codar" }
 }
