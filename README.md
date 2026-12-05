@@ -18,8 +18,10 @@ Numa rodada, o Claude:
 5. **comprova** o que achou, com um sim só da pessoa: poucas requisições no sistema dela, com contas que o próprio
    Claude criar, sem apagar nem estragar nada e sem tocar em dado de cliente real. Cada comprovação fica gravada
    como evidência (o que quem tem direito vê e o que a outra conta conseguiu, sem segredo): "comprovada" só com ela;
-6. propõe o **conserto** no código (nunca aplica em produção sem a pessoa) e, depois de publicado, comprova de novo
-   que fechou;
+6. propõe o **conserto** no código, do jeito que o projeto já trabalha: agrupa por causa, das críticas para as
+   baixas, faz o plano antes de mexer (o que muda, quem pode ser afetado, o risco), testa numa cópia antes de
+   publicar, diz como desfazer, nunca aplica em produção sem a pessoa e, depois de publicado, comprova de novo que
+   fechou;
 7. **aprende**: o que é deste projeto fica em `.ronda/`; o que é geral vira uma proposta anônima para melhorar o
    Ronda, que só sai do computador com o sim da pessoa.
 
@@ -47,7 +49,8 @@ Sem `npm install`, sem Docker, sem conta de teste. Para atualizar: `claude plugi
 Abra o Claude Code na pasta do projeto e peça **`/ronda`** (ou "o meu projeto está seguro?"). O Claude não faz
 pergunta técnica: decide e diz, em palavras simples, o que considerou. As únicas perguntas são o sim para as
 comprovações (uma vez só: "Posso fazer requisições no seu sistema, com contas que eu mesmo criar, para comprovar o
-que encontrei?") e o sim para uma proposta de melhoria sair para o Ronda.
+que encontrei?"), o sim para uma proposta de melhoria sair para o Ronda e, no conserto, o sim para a correção que
+muda o que alguém com direito faz ou pode quebrar algo (sempre com a recomendação do Claude).
 
 Depois, pelo painel ou na conversa:
 

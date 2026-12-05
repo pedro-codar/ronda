@@ -60,7 +60,10 @@ req --area <área> --como empresa-b GET '<o mesmo caminho>'
 ## Como consertar
 
 <!-- O padrão do conserto, com código concreto (SQL, TypeScript ou toml) em pelo menos uma stack, e uma
-     frase sobre como o mesmo conserto fica nas outras. Nesta ordem:
+     frase sobre como o mesmo conserto fica nas outras. O método geral (agrupar por causa, o plano e o
+     risco, testar numa cópia antes de publicar, como desfazer) está no `_COMO-USAR.md`, "O método do
+     conserto": não repita; diga só o que é desta classe, inclusive o risco típico do conserto (o que
+     alguém com direito pode perceber) e como desfazê-lo, quando não for óbvio. Nesta ordem:
      1. **Quem chama.** Como mapear, antes de mexer, todo caminho legítimo que passa pelo que vai mudar
         (telas, rotas, funções, gatilhos, o agendador, os webhooks).
      2. **O conserto mínimo.** A primeira frase é o conserto numa linha (o painel mostra só ela). Depois,
