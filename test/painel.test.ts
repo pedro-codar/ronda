@@ -8,7 +8,8 @@ import { addFinding, registrarCorrecao } from '../src/achados.ts';
 import { registrarOlhadas } from '../src/cobertura.ts';
 import { runSituacao } from '../src/comandos/situacao.ts';
 import { lerSituacao } from '../src/painel/dados.ts';
-import { paginaDaSituacao } from '../src/painel/pagina.ts';
+import { FRASES, paginaDaSituacao } from '../src/painel/pagina.ts';
+import { aprender, autorizar, marcarEnviada, proporAoRonda } from '../src/automelhoria.ts';
 import { abrirPasta } from '../src/projeto.ts';
 
 const agora = new Date('2026-12-04T12:00:00Z');
@@ -122,4 +123,64 @@ test('arquivo estragado vira aviso no painel, não erro', () => {
   const s = lerSituacao(abrirPasta(p.raiz), { agora, semGit: true });
   assert.equal(s.avisos.length, 2);
   assert.match(paginaDaSituacao(s), /O registro de achados/);
+});
+
+test('o painel novo: o ar no topo, o sim que falta, a evolução, as abas sem script, o negócio e o que o Ronda aprendeu', () => {
+  const p = projeto();
+  // Sem nada: o painel diz o que fazer.
+  const vazio = paginaDaSituacao(lerSituacao(abrirPasta(p.raiz), { agora, semGit: true }));
+  assert.match(vazio, /O Ronda ainda não inspecionou este sistema/);
+  assert.match(vazio, /O Ronda ainda não conhece o seu negócio/);
+
+  writeFileSync(
+    join(p.ronda, 'negocio.json'),
+    JSON.stringify({
+      versao: 1,
+      resumo: 'Uma escola on-line.',
+      atores: [
+        { id: 'sem-login', nome: 'Visitante', pode: ['ver os cursos'], nao_pode: ['ver notas'] },
+        { id: 'aluno', nome: 'Aluno', pode: ['ver as próprias notas'], nao_pode: ['ver a nota de outro aluno'] },
+      ],
+      valores: [{ nome: 'a mensalidade', porque: 'é a receita da escola' }],
+      regras: [
+        { id: 'R-1', texto: 'Um aluno nunca vê a nota de outro aluno.', estado: 'nao-testada' },
+        { id: 'R-2', texto: 'A matrícula só vale com o pagamento.', estado: 'de-pe', testada_em: '2026-12-02' },
+      ],
+    }),
+  );
+  writeFileSync(join(p.ronda, 'partes.json'), JSON.stringify({ versao: 1, areas: [{ nome: 'notas', titulo: 'Notas' }], partes: [{ id: 'notas', tipo: 'rota', nome: 'GET /notas/:id', area: 'notas' }] }));
+  addFinding({ target: 'notas', area: 'notas', attacker: 'aluno', danger: 'alto', nivel: 'suspeita forte', motivo: 'falta o sim para comprovar', texto: { titulo: 'Um aluno pode estar vendo a nota de outro aluno' } }, p.files);
+  aprender(join(p.ronda, 'aprendizado.json'), 'inspecao', 'A lista filtra pelo aluno; o detalhe, não.', agora);
+  const prop = proporAoRonda(join(p.ronda, 'propostas-para-o-ronda'), 'Detalhe pelo número', 'Testar o detalhe além da lista.', [], agora);
+
+  const s = lerSituacao(abrirPasta(p.raiz), { agora, semGit: true });
+  const html = paginaDaSituacao({ ...s, ar: { frase: 'Reflete o que está no ar: a branch main.', codigo: { origem: 'producao' } as never, publicadoEm: '2026-12-03' } });
+  assert.match(html, /Reflete o que está no ar \(publicado em 03\/12\/2026\)/);
+  // O sim que falta, com a frase pronta.
+  assert.match(html, /Autorize as comprovações para transformar 1 suspeita em certeza\./);
+  assert.ok(html.includes(FRASES.autorizar));
+  // A evolução.
+  for (const t of ['Sistema conferido', 'Negócio conhecido', 'Vulnerabilidades fechadas', '2 tipos de usuário e 2 regras; 1 testada', 'nenhuma vulnerabilidade comprovada até agora']) assert.ok(html.includes(t), t);
+  assert.match(html, /<div class="cheio" style="width:50%">/);
+  // As abas são rádio, sem script.
+  assert.match(html, /<input type="radio" name="aba" id="aba-areas" checked>/);
+  assert.match(html, /<label for="aba-negocio">Seu negócio<\/label>/);
+  assert.doesNotMatch(html, /<script|onclick|javascript:/i);
+  // Seu negócio.
+  for (const t of ['Visitante', 'quem não entrou no sistema', 'ver a nota de outro aluno', 'a mensalidade', 'Está errado?']) assert.ok(html.includes(t), t);
+  assert.match(html, /<li class="regra r-nao-testada"><span class="marca">○<\/span>/);
+  assert.match(html, /<li class="regra r-de-pe"><span class="marca">✓<\/span><span>A matrícula só vale com o pagamento\. <span class="pequeno">\(testada e de pé, testada em 02\/12\/2026\)/);
+  // O que o Ronda aprendeu e a sugestão que espera o sim.
+  assert.match(html, /O que o Ronda aprendeu/);
+  assert.match(html, /A lista filtra pelo aluno; o detalhe, não\./);
+  assert.match(html, /1 sugestão para melhorar o Ronda<\/b>/);
+  assert.doesNotMatch(html, /\bfuros?\b|\bataques?\b|n[íi]vel [12]\b/i);
+
+  // Com o sim gravado e a sugestão enviada, a linha da autorização some e a sugestão vira histórico.
+  autorizar(p.dados, 'a pessoa, na conversa');
+  marcarEnviada(join(p.ronda, 'propostas-para-o-ronda'), prop.arquivo, 'a pessoa', [], agora);
+  const depois = paginaDaSituacao(lerSituacao(abrirPasta(p.raiz), { agora, semGit: true }));
+  assert.doesNotMatch(depois, /Autorize as comprovações/);
+  assert.doesNotMatch(depois, /sugestão para melhorar/);
+  assert.match(depois, /1 sugestão já foi enviada ao Ronda, com o seu sim\./);
 });
