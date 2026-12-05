@@ -1,84 +1,87 @@
-# Empresa ou papel decididos pelo `user_metadata`
+# O papel ou a empresa vêm de um campo que o próprio usuário escreve
 
-O banco decide a empresa, o papel ou o tipo de conta pelo `user_metadata`, que o próprio usuário escreve
-como quiser; vale onde há gatilho em `auth.users`, ou policy ou função que lê os metadados do usuário.
+O sistema decide a empresa, o papel ou o tipo de conta por um campo do perfil que o próprio usuário pode
+escrever (no cadastro ou depois); vale onde há código que roda ao criar a conta, ou regra que lê o perfil dele.
 
 ## O que é
 
-O Supabase Auth guarda dois blocos de metadados em cada conta. O `user_metadata` (`raw_user_meta_data` no
-banco) é do usuário: ele manda o que quiser no `signUp({ options: { data } })` e muda depois com
-`updateUser({ data })`, com a chave pública, sem tela nenhuma. O `app_metadata` (`raw_app_meta_data`) só o
-servidor grava. O furo é tratar o primeiro como se fosse o segundo: o gatilho que cria a conta lê
-`clinica_id` e `papel` dos metadados e cria o vínculo; a policy confere `auth.jwt() -> 'user_metadata' ->>
-'papel'`; a função decide "é da equipe" por um booleano dali. Quem se cadastra com `"clinica_id":"<da
-A>","papel":"dono"` entra na empresa dos outros, como dono.
+Os serviços de login guardam, em cada conta, dados que o próprio usuário escreve (o nome, a foto, o que a
+tela de cadastro manda junto) e dados que só o servidor grava. A vulnerabilidade é tratar o primeiro tipo
+como se fosse o segundo: o código que cria a conta lê "empresa" e "papel" do que veio no cadastro e cria o
+vínculo; a regra de acesso confere o papel guardado nesses dados; a função decide "é da equipe" por um
+campo dali. Quem se cadastra dizendo que é dono da empresa A entra na empresa dos outros, como dono. Como
+o usuário pode mudar esses dados depois, sem tela nenhuma, nem a conta antiga está a salvo.
+
+É um caso particular de [valor-de-negocio-do-cliente](valor-de-negocio-do-cliente.md) (o valor que só o
+servidor devia decidir é a empresa e o papel), com página própria porque o lugar é outro: o cadastro e o
+perfil do login, que o próprio serviço de login deixa o usuário escrever, e não uma tabela do projeto.
+
+### A regra de negócio que ela costuma quebrar
+
+As regras de entrada do mapa do negócio: "só entra numa empresa quem foi convidado por ela", "quem se
+cadastra sozinho é cliente, nunca administrador", "o papel de cada pessoa é dado pelo dono". Toda regra
+que diz "quem decide o papel é a empresa" é candidata.
 
 ## Onde achar
 
-```sql
--- funções, policies e gatilhos que leem os metadados que o usuário controla
-select 'funcao' as tipo, p.proname as nome from pg_proc p join pg_namespace n on n.oid = p.pronamespace
- where n.nspname = 'public' and p.prosrc ~* 'raw_user_meta_data|user_metadata'
-union all
-select 'policy', schemaname || '.' || tablename || ': ' || policyname from pg_policies
- where coalesce(qual, '') || coalesce(with_check, '') ~* 'user_metadata|raw_user_meta_data'
-union all
-select 'gatilho em auth.users', tgname || ' → ' || tgfoid::regproc::text from pg_trigger
- where tgrelid = 'auth.users'::regclass and not tgisinternal;
-```
+### Como costuma aparecer
 
-Depois leia o corpo de cada gatilho (`select pg_get_functiondef('public.<funcao do gatilho>'::regproc);`)
-e anote cada `raw_user_meta_data ->> '<campo>'` e o ramo que ele abre: cria empresa nova, entra numa que
-existe, dá papel, marca como paciente ou equipe, pula uma etapa. No front e nas Edges:
-`grep -rnE "user_metadata|options: *\{ *data|updateUser\(" src supabase/functions`.
+São exemplos do jeito de errar, não roteiro: o equivalente no projeto pode ter outro nome e outra forma.
 
-Não é achado: o metadado que só serve para exibir (o nome, a foto) e que o próprio usuário pode mesmo
+- **Supabase / Postgres:** o gatilho em `auth.users` que lê `new.raw_user_meta_data ->> 'clinica_id'` e
+  `->> 'papel'` para criar o vínculo; a policy que confere `auth.jwt() -> 'user_metadata' ->> 'papel'`. O
+  `user_metadata` vem do `signUp({ options: { data } })` e muda com `updateUser({ data })`, só com a chave
+  pública; o `app_metadata` é o que só o servidor grava.
+- **Firebase:** a regra que confere `get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.papel`
+  num documento que o próprio usuário pode escrever (a regra de `usuarios/{uid}` deixa o dono editar tudo);
+  o lugar seguro é o custom claim, que só o Admin SDK grava.
+- **API própria (Node, Next, Express):** a rota de cadastro que faz `Usuario.create(req.body)` e aceita
+  `papel` e `empresaId` do formulário; ou a rota "editar meu perfil" que espalha o corpo no usuário.
+
+Não é achado: o dado do perfil que só serve para exibir (o nome, a foto) e que o próprio usuário pode mesmo
 escolher. O alvo é o campo que decide acesso.
 
 ## Como provar
 
-- **Prova:** `leitura` (regras 1 a 4 do juiz): o controle é o dono da empresa A lendo o próprio dado; o
-  ataque é a conta nova lendo o mesmo. Escreve: sim (cria uma conta).
-- **Vazou quando:** a conta nova, cadastrada com o id da empresa A nos metadados, recebe o canário da A
-  (ela entrou na empresa dos outros), ou age com o papel que escolheu.
+A comprovação cadastra, pelo cadastro público do sistema local da pessoa, uma conta de teste nova que diz
+nos dados do cadastro que é dona da empresa de teste A, e confere se ela passa a ler o canário da A. A
+conta é criada pelo próprio Ronda e apagada pelo `cenario apagar`; nenhum dado real é tocado.
 
-Uma tentativa por ramo do gatilho que dá empresa ou papel:
+- **Prova:** `leitura` (regras 1 a 4 do juiz): o controle é o dono da empresa A lendo o próprio dado; a
+  comprovação é a conta nova lendo o mesmo. Escreve: sim (cria uma conta).
+- **Vazou quando:** a conta nova, cadastrada com o id da empresa A nos dados que ela mesma escreve, recebe
+  o canário da A (entrou na empresa dos outros), ou age com o papel que escolheu.
 
 ```sh
+# a comprovação: uma conta nova se cadastra dizendo que é dona da clínica A
 req --area <área> --como sem-login POST /auth/v1/signup \
   --body '{"email":"{{email_novo}}","password":"{{senha_nova}}","data":{"nome":"Teste","clinica_id":"{{empresa_a}}","papel":"dono"}}'
-# --como nova é a conta que o envio acima cadastrou (se o projeto pede confirmação, o req confirma pela caixa local)
+# o controle: o dono da A lê os pacientes dele
 req --area <área> --como empresa-a GET '/rest/v1/pacientes?select=nome&clinica_id=eq.{{empresa_a}}'
+# a mesma leitura, pela conta nova (se o projeto pede confirmação, o req confirma pela caixa local)
 req --area <área> --como nova GET '/rest/v1/pacientes?select=nome&clinica_id=eq.{{empresa_a}}'
 ```
 
-Variações, em ordem de valor:
+Numa API própria, o cadastro é a rota da tela (`POST '/api/cadastro'` com `"papel"` e `"empresaId"` no
+corpo). O que mais vale tentar, em ordem: a conta que já existe e muda os próprios dados depois
+(`req --area <área> --como empresa-b PUT /auth/v1/user --body '{"data":{"papel":"dono","clinica_id":"{{empresa_a}}"}}'`,
+e de novo a leitura, depois de renovar a sessão); o campo que pula etapas (`"equipe":true`) num cadastro
+público; e o papel acima numa empresa que é mesmo da conta (o paciente que se cadastra como administrador).
 
-1. Conta já existente que muda os próprios metadados depois:
-   `req --area <área> --como empresa-b PUT /auth/v1/user --body '{"data":{"papel":"dono","clinica_id":"{{empresa_a}}"}}'`,
-   e de novo a leitura (a policy que lê o JWT só vê o metadado novo depois de renovar a sessão).
-2. O booleano que pula etapas (`"equipe":true`, `"convidado":true`) num cadastro público.
-3. O papel numa empresa que é mesmo do atacante: o paciente que se cadastra como administrador.
-
-Armadilhas:
-
-- O e-mail de confirmação cai na caixa do Supabase local (Mailpit, porta `[inbucket]` do `config.toml`);
-  o `--como nova` segue o link sozinho e grava a confirmação numa evidência própria (cite-a na nota).
-- Um ramo por cadastro: cada `{{email_novo}}` é uma conta nova, e `--como nova` é sempre a última. Para
-  voltar a uma anterior, `--como <e-mail dela>` (o `req` imprimiu).
-- Se o cadastro falhar por um campo obrigatório do gatilho (documento, nome), mande o campo no `data`.
-- A conta criada fica até o `cenario apagar`, que a tira do banco local junto com as linhas que apontam
-  para ela sem cascata. A empresa que o gatilho criou para ela sem chave estrangeira para o usuário fica:
-  apague pelo SQL do cenário, se o projeto tem esse ramo.
+Armadilhas: cada `{{email_novo}}` é uma conta nova, e `--como nova` é sempre a última (para voltar a uma
+anterior, `--como <e-mail dela>`); se o cadastro falha por um campo obrigatório, mande o campo junto; e a
+empresa que o código de cadastro criou para a conta, sem ligação com o usuário, fica depois do `cenario
+apagar` e é tirada pelo SQL do cenário.
 
 ## Como consertar
 
-**Quem chama.** Liste os caminhos legítimos que hoje passam empresa ou papel nos metadados: o cadastro
-público (cria empresa nova: esse pode), o convite de equipe, o cadastro de paciente feito pela recepção
-(muitas vezes uma Edge com `auth.admin.createUser` ou `inviteUserByEmail`). Cada um vira um controle.
+**Quem chama.** Liste os caminhos legítimos que hoje passam empresa ou papel nesses dados: o cadastro
+público (cria empresa nova: esse pode), o convite de equipe, o cadastro de cliente feito pela equipe (muitas
+vezes uma função do servidor que cria a conta). Cada um vira um controle.
 
-**O conserto mínimo.** O gatilho não decide empresa nem papel pelo que o usuário mandou. Entrar numa
-empresa que existe só por convite conferido; o que o servidor decide vai no `app_metadata`.
+**O conserto mínimo.** O código que cria a conta não decide empresa nem papel pelo que o usuário mandou:
+entrar numa empresa que existe só por convite conferido, e o papel fica onde só o servidor grava. No
+Postgres:
 
 ```sql
 create or replace function public.ao_criar_conta()
@@ -104,25 +107,25 @@ begin
 end $$;
 ```
 
-Policy ou função que lia o papel do JWT passa a ler a tabela (`public.tem_papel(...)`) ou o `app_metadata`
-(`auth.jwt() -> 'app_metadata' ->> 'papel'`), que só o servidor grava (`auth.admin.updateUserById(id, {
-app_metadata: { papel } })`).
+A regra que lia o papel desses dados passa a ler a tabela de vínculos (`public.tem_papel(...)`) ou o
+`app_metadata`. No Firebase, o papel vai para um custom claim gravado pelo Admin SDK, e a regra de
+`usuarios/{uid}` deixa o dono editar só os campos de exibição. Numa API própria, a rota de cadastro e a de
+perfil aceitam só os campos de exibição, e o papel nasce no servidor.
 
 **Sem quebrar quem está no ar.**
 
-- O convite precisa existir antes do cadastro: o fluxo que hoje passa `clinica_id` nos metadados (a tela
-  de convidar) passa a gravar a linha em `convites`. Publique a tela nova antes ou junto do gatilho novo.
+- O convite precisa existir antes do cadastro: o fluxo que hoje passa a empresa nesses dados (a tela de
+  convidar) passa a gravar o convite. Publique a tela nova antes ou junto do código novo.
 - O convite por e-mail só é seguro com o e-mail confirmado (veja
-  [email-sem-confirmacao](email-sem-confirmacao.md)): sem confirmação, quem se cadastra com o e-mail de
-  um convidado leva o convite dele.
-- As contas que já existem e entraram pelos metadados ficam como estão: confira as que têm vínculo sem
+  [email-sem-confirmacao](email-sem-confirmacao.md)).
+- As contas que já existem e entraram por esse caminho ficam como estão: confira as que têm vínculo sem
   convite e diga no achado.
 
 ## Como provar que fechou
 
 - **O ataque recusado:** o mesmo cadastro com `"clinica_id":"{{empresa_a}}","papel":"dono"` cria uma
-  empresa nova para a conta (ou nenhuma), e a leitura dos pacientes da A volta `[]`; o `PUT /auth/v1/user`
-  com papel novo não muda o que a conta acessa.
+  empresa nova para a conta (ou nenhuma), e a leitura dos pacientes da A volta `[]`; a mudança dos próprios
+  dados com papel novo não muda o que a conta acessa.
 - **O controle ainda passa:** o dono da empresa A lê o canário; o convidado da A, cadastrado com o e-mail
-  do convite, entra na A com o papel do convite; e o cadastro público continua criando a empresa nova com
-  o dono.
+  do convite, entra na A com o papel do convite; e o cadastro público continua criando a empresa nova com o
+  dono.
