@@ -22,6 +22,7 @@ import { carregarPerfil, PerfilInvalido, temPerfil, type Area } from '../perfil-
 import type { Projeto } from '../projeto.ts';
 import { ConfigError } from '../projeto.ts';
 import { OUTSIDE_CATALOG } from '../rodada.ts';
+import { areasDesatualizadas, correcaoPublicada, fraseDoAr, gitDe, lerCodigoLido, type CodigoLido } from '../producao.ts';
 import type { FichaDaClasse } from './catalogo.ts';
 
 export type EstadoDoPerfil =
@@ -65,6 +66,11 @@ export interface AchadoNoPainel {
   onde?: string;
   /** Ainda expõe alguém: aberto ou corrigido no código, ou fechado no código mas ainda no ar. */
   exposto: boolean;
+  /**
+   * A correção (a prova do conserto, ou a registrada com `achado correcao`) já chegou à branch de produção? Só quando
+   * o Ronda lê a produção e o achado tem o commit da correção.
+   */
+  publicacao?: { estado: 'aguardando' | 'publicada'; commit: string; branch?: string };
   /** Até onde foi provado: de fora (leitura sem login do projeto hospedado) ou completo (Supabase local). */
   nivel: Nivel;
   /** Só na suspeita forte: o que o código mostra e, se houve, por que a comprovação não pôde ser feita. */
@@ -140,6 +146,8 @@ export interface AreaNoPainel {
   ultimaRodada?: { data: string; relatorio?: string; caminhoDoRelatorio?: string; escopo: string };
   /** A área está sendo inspecionada agora, nesta pista (uma pista aberta com ela). */
   emInspecao?: number;
+  /** A produção andou depois que a área foi olhada, e o código dela mudou: os arquivos que mudaram. */
+  desatualizada?: string[];
 }
 
 /** O que corre agora: as pistas abertas, quem está com o exclusivo e a rodada automática em curso. */
@@ -175,6 +183,12 @@ export interface Situacao {
    * sem login gravada, ou o perfil do completo, com as contas de teste, conferido). `desde`: a data da autorização.
    */
   nivel: { n: 1 | 2; desde?: string };
+  /**
+   * O que o painel reflete: a frase em palavras simples ("Reflete o que está no ar: a branch main, que ...") e, quando
+   * a produção andou, de que versão para qual. As migrations da produção que o projeto no ar ainda não tem, se o
+   * Supabase CLI ligado disse.
+   */
+  ar?: { frase: string; origem?: CodigoLido['origem']; branch?: string; curto?: string; anterior?: string; migrationsForaDoAr?: string[] };
 }
 
 /** O nível do Ronda, pelo que existe em .ronda/dados (a autorização do rápido, o perfil do completo). */
@@ -193,6 +207,24 @@ export function nivelDoProjeto(rondaDir: string, perfil: Pick<EstadoDoPerfil, 'e
 export const ehSuspeita = (a: Pick<AchadoNoPainel, 'nivel'>) => a.nivel === 'suspeita forte';
 
 const ABERTO = (s: FindingState['status']) => s === 'aberto' || s === 'corrigido';
+
+/** O commit da correção: a prova do conserto (corrigido ou fechado) ou a correção registrada à mão (aberto). */
+export function commitDaCorrecao(f: Pick<FindingState, 'status' | 'fix' | 'correcao'>): string | undefined {
+  if (f.status === 'aceito') return undefined;
+  if (f.fix?.commit && (f.status === 'corrigido' || f.status === 'fechado')) return f.fix.commit;
+  return f.correcao?.commit;
+}
+
+/**
+ * Ainda expõe, olhando a produção: a correção que não chegou à branch de produção deixa o achado exposto (mesmo
+ * fechado no código); a que chegou o tira, a não ser que o laboratório do ar tenha visto vazar.
+ */
+export function expostoNoAr(f: Pick<FindingState, 'status' | 'live'>, publicacao?: AchadoNoPainel['publicacao']): boolean {
+  if (f.status === 'aceito') return false;
+  if (publicacao?.estado === 'aguardando') return true;
+  if (publicacao?.estado === 'publicada') return f.live?.verdict === 'vazou';
+  return EXPOSTO(f.status, f.live);
+}
 /** Ainda expõe: aberto ou corrigido no código, ou fechado no código e ainda no ar. Aceito fica de fora. */
 const EXPOSTO = (s: FindingState['status'], live?: FindingState['live']) => ABERTO(s) || (s === 'fechado' && live?.verdict === 'vazou');
 
@@ -375,7 +407,16 @@ function riscoPadrao(f: Pick<FindingState, 'attacker' | 'danger'>): string {
   return `${quemExplora}${f.danger ? ` ${RISCO_DO_PERIGO[f.danger]}` : ''}`;
 }
 
-function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalogo: ReadonlyMap<string, FichaDaClasse>, dados: string, evidencias: string, usaLab: boolean): AchadoNoPainel {
+function montarAchado(
+  f: FindingState,
+  inspecoes: readonly Inspection[],
+  catalogo: ReadonlyMap<string, FichaDaClasse>,
+  dados: string,
+  evidencias: string,
+  usaLab: boolean,
+  publicada?: (commit: string) => boolean | undefined,
+  branch?: string,
+): AchadoNoPainel {
   const evidenciasDoAr = join(dados, 'laboratorio', 'evidencias');
   const registro = separarNota(f.history[0]?.note ?? '');
   // Conserto: o mais novo da história que diz "Conserto:" (um `achado muda` pode ter ajustado).
@@ -481,6 +522,9 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
         : 'Provada no ambiente local, com uma conta que tem direito (o controle) e uma que não tem (o ataque); as evidências estão nos arquivos abaixo.');
   const conserto = consertoDoAchado ?? daClasse;
   const brief = ABERTO(f.status) ? briefDoAchado(dados, f.id) : undefined;
+  const cc = commitDaCorrecao(f);
+  const noAr = cc && publicada ? publicada(cc) : undefined;
+  const publicacao: AchadoNoPainel['publicacao'] = cc && noAr !== undefined ? { estado: noAr ? 'publicada' : 'aguardando', commit: cc.slice(0, 7), ...(branch ? { branch } : {}) } : undefined;
   const desde = [...f.history].reverse().find((e) => e.status === f.status)?.date ?? f.history[0]?.date ?? '';
   return {
     id: f.id,
@@ -499,7 +543,8 @@ function montarAchado(f: FindingState, inspecoes: readonly Inspection[], catalog
     ...(provaDoConserto ? { prova: provaDoConserto } : {}),
     ...(f.live ? { noAr: { estado: f.live.verdict, commit: f.live.commit, ...(f.live.since ? { desde: f.live.since } : {}), data: f.live.date } } : {}),
     ...(onde ? { onde } : {}),
-    exposto: EXPOSTO(f.status, f.live),
+    exposto: expostoNoAr(f, publicacao),
+    ...(publicacao ? { publicacao } : {}),
     nivel,
     ...(suspeita ? { suspeita } : {}),
     ...(brief ? { brief: rel(dados, brief) } : {}),
@@ -579,8 +624,12 @@ export function lerSituacao(
   }
   const usa = Boolean(usaLab) || inspecoes.some((i) => i.live);
 
+  // A produção: o que o Ronda leu da última vez e, com ela, se cada correção já foi publicada.
+  const codigo = lerCodigoLido(dados);
+  const gitDoProjeto = codigo?.origem === 'producao' && codigo.commit ? gitDe(p.raiz) : undefined;
+  const publicada = gitDoProjeto && codigo?.commit ? (c: string) => correcaoPublicada(gitDoProjeto, c, codigo.commit!) : undefined;
   const achados = estados
-    .map((f) => montarAchado(f, inspecoes, catalogo, dados, evidencias, usa))
+    .map((f) => montarAchado(f, inspecoes, catalogo, dados, evidencias, usa, publicada, codigo?.branch))
     .sort((a, b) => ordemDoPerigo(a.perigo) - ordemDoPerigo(b.perigo) || a.id.localeCompare(b.id, 'pt-BR', { numeric: true }));
 
   // O mapa das áreas (o primeiro passo do Ronda); sem ele, as áreas do perfil e as que aparecem nos dados.
@@ -608,6 +657,15 @@ export function lerSituacao(
   if (mapa && (pistasDe.get('')?.length ?? 0) > 0) extras.push('');
   if (!mapa && pendentes.length) extras.push(SEM_MAPA);
   const pistas = reservas(dados, geradoEm.getTime());
+  // As áreas olhadas numa versão da produção que não é a de agora e cujo código mudou depois.
+  let desatualizadas = new Map<string, string[]>();
+  if (mapa && gitDoProjeto) {
+    try {
+      desatualizadas = areasDesatualizadas(p.raiz, mapa.areas, julgamentos, codigo, { git: gitDoProjeto });
+    } catch {
+      desatualizadas = new Map();
+    }
+  }
   const areas: AreaNoPainel[] = [...nomes, ...deFora, ...extras.filter((x) => !deFora.includes(x))].map((nome, ordem) => {
     const emInspecao = pistas.find((r) => r.areas.includes(nome))?.pista;
     const daArea = estados.filter((f) => achados.find((a) => a.id === f.id)?.areaNoPainel === nome);
@@ -639,6 +697,7 @@ export function lerSituacao(
       fechados: daArea.filter((f) => f.status === 'fechado' && !EXPOSTO(f.status, f.live)).length,
       aceitos: daArea.filter((f) => f.status === 'aceito').length,
       ...(emInspecao !== undefined ? { emInspecao } : {}),
+      ...(desatualizadas.has(nome) ? { desatualizada: desatualizadas.get(nome)! } : {}),
       ...(ultima
         ? {
             ultimaRodada: {
@@ -691,6 +750,14 @@ export function lerSituacao(
     ...(agora ? { agora } : {}),
     ...(mapa ? { mapa: { ...(mapa.aprovado ? { aprovado: mapa.aprovado } : {}) } } : erroDoMapa ? { mapa: { erro: erroDoMapa } } : {}),
     nivel: nivelDoProjeto(p.rondaDir, perfil),
+    ar: {
+      frase: fraseDoAr(codigo),
+      ...(codigo ? { origem: codigo.origem } : {}),
+      ...(codigo?.branch ? { branch: codigo.branch } : {}),
+      ...(codigo?.curto ? { curto: codigo.curto } : {}),
+      ...(codigo?.anterior ? { anterior: codigo.anterior.curto } : {}),
+      ...(codigo?.migrations_fora_do_ar?.faltam.length ? { migrationsForaDoAr: codigo.migrations_fora_do_ar.faltam } : {}),
+    },
   };
 }
 

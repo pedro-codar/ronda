@@ -299,7 +299,9 @@ test('o primeiro /ronda: propor, gravar, aprovar; depois área por área, sempre
   assert.match(html, /<b>1 de 3<\/b><span>áreas inspecionadas<\/span>/);
   assert.match(html, /<b>1<\/b><span>vulnerabilidade aberta<\/span>/);
   // A área: Vulnerável (a confirmada pelo código), com o chip tracejado da suspeita, aberta por ser a primeira.
-  assert.match(html, /<details class="area st-vulneravel barra-medio" open>\s*<summary><span class="status st-vulneravel">Vulnerável<\/span><span class="nome">Clientes<\/span><span class="contagens"><span class="selo s-medio">1 média<\/span><span class="chip-susp">1 suspeita<\/span><span class="rodape">inspecionada em 04\/12\/2026<\/span>/);
+  // O `areas fechar` grava a hora de agora (o relógio de verdade): o rodapé diz o dia dela.
+  const [ano, mes, diaDoFim] = new Date().toISOString().slice(0, 10).split('-');
+  assert.match(html, new RegExp(`<details class="area st-vulneravel barra-medio" open>\\s*<summary><span class="status st-vulneravel">Vulnerável</span><span class="nome">Clientes</span><span class="contagens"><span class="selo s-medio">1 média</span><span class="chip-susp">1 suspeita</span><span class="rodape">inspecionada em ${diaDoFim}/${mes}/${ano}</span>`));
   assert.match(html, /<span class="titulo">O canal de clientes avisa contas de outras lojas<\/span><span class="como">confirmada pela leitura do código<\/span><span class="fid">F-002<\/span>/);
   // A suspeita forte fica nas suspeitas da área: tracejada, gravidade provável, o que falta e o pedido do nível 2.
   assert.match(html, /<h3>Suspeitas \(1\)<\/h3>\s*<p class="pequeno">Pontos que a leitura do código indica, mas que ainda não foram comprovados\. Não entram na contagem de vulnerabilidades\.<\/p>/);

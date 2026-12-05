@@ -5,6 +5,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import type { Danger } from '../achados.ts';
 import { arquivosDeCodigo, chamadasDoSupabase, fatosDoConfig, lerEdges, schemasDoBanco, type Edge } from '../descoberta.ts';
+import type { ResumoDoCodigo } from '../producao.ts';
 import { acharFonte, escolherProjeto, type Candidato, type SegredoExposto } from './fonte.ts';
 import { confereQuemChama } from './quem-chama.ts';
 import { lerSchema, type FuncaoLida, type PolicyLida, type SchemaLido, type TabelaLida } from './sql.ts';
@@ -52,6 +53,8 @@ export interface Leitura {
   rpcs_de_leitura: string[];
   suspeitas: Suspeita[];
   avisos: string[];
+  /** De onde veio o código lido: a branch e a versão da produção, ou a pasta (sem git ou sem remoto). */
+  codigo?: ResumoDoCodigo;
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -394,6 +397,13 @@ export interface OpcoesDaLeitura {
   ronda: string;
   url?: string;
   agora?: Date;
+  /**
+   * A pasta do projeto, quando `raiz` é a árvore da produção: o .env (que não vai ao git) vem dela. A chave pública
+   * é lida de novo na hora de usar, na árvore e depois na pasta.
+   */
+  pastaDoEnv?: string;
+  /** De onde veio o código lido (a branch e a versão da produção, ou a pasta). */
+  codigo?: ResumoDoCodigo;
 }
 
 export function lerProjeto(raiz: string, opcoes: OpcoesDaLeitura): Leitura {
@@ -406,10 +416,10 @@ export function lerProjeto(raiz: string, opcoes: OpcoesDaLeitura): Leitura {
   const schema = lerSchema(sql);
   // "Pergunta quem chamou", para a leitura, é também a guarda no ../_shared/, o JWT validado, o webhook assinado.
   const edges = lerEdges(raiz, cfg?.verifyJwt ?? {}).map((e) => (e.pergunta_quem_chamou || e.compartilhada ? e : { ...e, pergunta_quem_chamou: confereQuemChama(raiz, e.arquivos) }));
-  const fonte = acharFonte(raiz);
+  const fonte = acharFonte(raiz, opcoes.pastaDoEnv);
   let projeto: Leitura['projeto'];
   try {
-    const p = escolherProjeto(raiz, fonte, opcoes.url);
+    const p = escolherProjeto(opcoes.pastaDoEnv ? [raiz, opcoes.pastaDoEnv] : raiz, fonte, opcoes.url);
     projeto = { url: p.projeto.origem, host: p.projeto.host, url_de: p.url_de, chave_de: p.chave_de, tipo_da_chave: p.tipo_da_chave };
   } catch (err) {
     projeto = { erro: (err as Error).message };
@@ -451,6 +461,7 @@ export function lerProjeto(raiz: string, opcoes: OpcoesDaLeitura): Leitura {
     rpcs_de_leitura: [...new Set(rpcsDeLeitura)].sort(),
     suspeitas,
     avisos: [...avisos, ...fonte.avisos],
+    ...(opcoes.codigo ? { codigo: opcoes.codigo } : {}),
   };
 }
 

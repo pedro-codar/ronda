@@ -208,7 +208,7 @@ export function commitDe(raiz: string, ref: string, git: Git = gitDe(raiz)): Omi
 export function commitDoAr(
   raiz: string,
   noAr: Perfil['no_ar'],
-  opts: { commit?: string; rodar?: (comando: string) => string; git?: Git } = {},
+  opts: { commit?: string; origem?: string; rodar?: (comando: string) => string; git?: Git } = {},
 ): CommitDoAr {
   const git = opts.git ?? gitDe(raiz);
   if (tenta(git, ['rev-parse', '--is-inside-work-tree']) !== 'true') {
@@ -219,7 +219,7 @@ export function commitDoAr(
     if (!c) throw new ConfigError(`não achei o commit de "${ref}" no git local (${origem}). Se o ar está num remoto, a pessoa faz o fetch antes.`);
     return { ...c, origem };
   };
-  if (opts.commit) return achou(opts.commit, '--commit');
+  if (opts.commit) return achou(opts.commit, opts.origem ?? '--commit');
   switch (noAr.fonte) {
     case 'branch':
       return achou(noAr.ref!, `a branch ${noAr.ref}`);

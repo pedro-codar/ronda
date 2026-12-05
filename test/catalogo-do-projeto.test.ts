@@ -8,7 +8,7 @@ import { idsDoCatalogo, lerCatalogo, problemasDaPagina } from '../src/catalogo.t
 import { aprendizadosDaRodada, aprender, CatalogoError, proporClasse, tiposDeFuro, tiposParaPropor, type DirsDoCatalogo } from '../src/catalogo-do-projeto.ts';
 import { RONDA_DIR, rodar, SAIDA } from '../src/cli.ts';
 import { closeRound } from '../src/comandos/fechar.ts';
-import { writeEvidence, type Evidence } from '../src/evidencia.ts';
+import { localDate, writeEvidence, type Evidence } from '../src/evidencia.ts';
 import { classesDoProjetoNoMapa, mapaDaArea, marcarClassesDoProjeto } from '../src/mapa.ts';
 import { fichasDoCatalogo } from '../src/painel/catalogo.ts';
 import { lerPendencias } from '../src/pendencias.ts';
@@ -85,7 +85,7 @@ function rodada(
   const evRoot = join(p.dados, 'evidencias');
   const reports = join(p.dados, 'relatorios');
   const date = (r.date ?? new Date(2026, 11, 2, 10)).toISOString();
-  const dia = date.slice(0, 10);
+  const dia = localDate(new Date(date));
   const ev = (como: string): Omit<Evidence, 'id'> => ({
     area, date, como, rotulo: como, writes: false,
     request: { method: 'POST', path: `/rest/v1/rpc/${r.target}`, pathSent: `/rest/v1/rpc/${r.target}` },

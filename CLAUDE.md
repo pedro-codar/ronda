@@ -14,10 +14,14 @@ Etapa 0 (fundação) de 8. O desenho, com as camadas, o perfil do projeto e as e
 1. **Nada do sistema de origem entra aqui.** Nem nome, nem tabela, nem dado de teste, nem gente. O teste
    `test/sem-rastro.test.ts` recusa; ao copiar código de lá, reescreva com exemplos genéricos. Isso vale
    também para as mensagens de commit.
-2. **Só local, com uma exceção.** Nenhum comando do Ronda fala com endereço fora da máquina, exceto a leitura sem
-   login do próprio projeto da pessoa no modo rápido: um host só (o que o repositório declara), só a chave pública,
-   só leitura, com teto de pedidos e só com o sim gravado (`src/guard.ts`, `assertPedidoDeFora`). Nunca peça nem
-   guarde chave de produção, e nunca grave um valor lido de fora.
+2. **Só local, com três exceções.** Nenhum comando do Ronda fala com endereço fora da máquina, exceto: o `git fetch` da
+   branch de produção no remoto do próprio repositório (`src/producao.ts`: só leitura, pelo git e pelas credenciais
+   da pessoa, sem pedir senha); o `supabase migration list --linked`, só se o CLI já está ligado ao projeto; e a
+   leitura sem login do próprio projeto da pessoa no modo rápido: um host só (o que o repositório declara), só a
+   chave pública, só leitura, com teto de pedidos e só com o sim gravado (`src/guard.ts`, `assertPedidoDeFora`).
+   Nunca peça nem guarde chave de produção, e nunca grave um valor lido de fora.
+8. **O painel reflete o que está no ar.** A inspeção lê o código de `<remoto>/<branch de produção>`, nunca a pasta de
+   trabalho (`src/producao.ts`), e o Claude da pessoa nunca faz pergunta técnica: decide e diz no painel.
 3. **O gabarito é fechado.** A sessão que inspeciona o `exemplo/` nunca lê `test/gabarito/`, nem cita um furo
    plantado num prompt. Os comentários do `exemplo/` nunca dizem onde está o furo.
 4. **O fixo fica no código, o resto no perfil.** Antes de escrever um `if` para um tipo de projeto, pergunte se

@@ -81,7 +81,8 @@ export function resposta(s: Situacao): { tom: Tom; titulo: string; detalhe: stri
   const faltam = contadas.length - feitas.length;
   const porPerigo = abertosPorPerigo(s);
   const abertos = porPerigo.reduce((n, x) => n + x.n, 0);
-  const faltaReteste = s.achados.filter((a) => a.status === 'corrigido').length;
+  const faltaReteste = s.achados.filter((a) => a.status === 'corrigido' && !a.publicacao).length;
+  const aguardando = s.achados.filter((a) => a.publicacao?.estado === 'aguardando').length;
   const soNoAr = s.achados.filter(aindaNoAr).length;
   const pontos = s.areas.reduce((n, a) => n + a.pontosSuspeitos, 0);
   const faltamTxt = faltam ? ` ${plural(faltam, 'área ainda não foi inspecionada', 'áreas ainda não foram inspecionadas')}.` : '';
@@ -94,7 +95,7 @@ export function resposta(s: Situacao): { tom: Tom; titulo: string; detalhe: stri
     return {
       tom: grave ? 'perigo' : 'atencao',
       titulo: `Não. ${abertos === 1 ? 'Há 1 vulnerabilidade aberta' : `Há ${abertos} vulnerabilidades abertas`}: ${listaPorGravidade(porPerigo)}.`,
-      detalhe: `${soNoAr ? `${plural(soNoAr, 'já está corrigida no código, mas ainda está no ar', 'já estão corrigidas no código, mas ainda estão no ar')}: falta publicar. ` : ''}${faltaReteste ? `${plural(faltaReteste, 'já tem a correção comprovada numa branch e espera', 'já têm a correção comprovada numa branch e esperam')} entrar no ar. ` : ''}Comece pela área do topo: cada vulnerabilidade traz como corrigir.${fortesTxt}${faltamTxt}${pontosTxt}`,
+      detalhe: `${aguardando ? `${plural(aguardando, 'já está corrigida no código e aguarda', 'já estão corrigidas no código e aguardam')} a publicação: enquanto não for ao ar, ${aguardando === 1 ? 'continua aberta' : 'continuam abertas'}. ` : ''}${soNoAr ? `${plural(soNoAr, 'já está corrigida no código, mas ainda está no ar', 'já estão corrigidas no código, mas ainda estão no ar')}: falta publicar. ` : ''}${faltaReteste ? `${plural(faltaReteste, 'já tem a correção comprovada numa branch e espera', 'já têm a correção comprovada numa branch e esperam')} entrar no ar. ` : ''}Comece pela área do topo: cada vulnerabilidade traz como corrigir.${fortesTxt}${faltamTxt}${pontosTxt}`,
     };
   }
   if (fortes) {
@@ -132,6 +133,19 @@ function avisos(s: Situacao): string {
     out.push(aviso('Ainda não há o mapa das áreas.', 'No primeiro uso, o Ronda lê o projeto e propõe as áreas do sistema, com os nomes das telas e módulos, para você aprovar. Peça ao Claude "/ronda".'));
   } else if (!s.mapa.aprovado) {
     out.push(aviso('O mapa das áreas espera a sua aprovação.', 'Nenhuma área é inspecionada antes disso. Peça ao Claude para mostrar o mapa: você pode renomear, juntar ou dividir áreas.'));
+  }
+  const velhas = s.areas.filter((a) => a.desatualizada?.length);
+  if (velhas.length) {
+    out.push(
+      aviso(
+        'O que está no ar mudou desde a última inspeção.',
+        `${s.ar?.anterior && s.ar.curto ? `A versão no ar passou de <code>${esc(s.ar.anterior)}</code> para <code>${esc(s.ar.curto)}</code>. ` : ''}${plural(velhas.length, 'área teve o código mudado e está marcada como desatualizada', 'áreas tiveram o código mudado e estão marcadas como desatualizadas')}: ${velhas.map((a) => texto(a.titulo)).join(', ')}. Peça ao Claude para inspecioná-${velhas.length === 1 ? 'la' : 'las'} de novo.`,
+      ),
+    );
+  }
+  if (s.ar?.migrationsForaDoAr?.length) {
+    const m = s.ar.migrationsForaDoAr;
+    out.push(aviso(`${plural(m.length, 'mudança no banco da branch de produção ainda não foi aplicada', 'mudanças no banco da branch de produção ainda não foram aplicadas')} no projeto no ar.`, `O código da branch ${esc(s.ar.branch ?? '')} tem ${m.length === 1 ? 'a migration' : 'as migrations'} ${m.slice(0, 6).map((x) => `<code>${esc(x)}</code>`).join(', ')}${m.length > 6 ? ', ...' : ''}, que o Supabase do ar ainda não tem (o Supabase CLI ligado ao projeto disse). Enquanto não forem aplicadas, o banco no ar está atrás do código.`));
   }
   if (s.perfil.estado === 'invalido') {
     out.push(
@@ -252,6 +266,8 @@ export function antesEDepois(a: AchadoNoPainel): string {
 
 /** O estado da vulnerabilidade, só quando não está simplesmente aberta (o painel nunca escreve "Aberta"). */
 function estadoDaVulnerabilidade(a: AchadoNoPainel): string {
+  if (a.publicacao?.estado === 'aguardando') return 'Corrigida no código, aguardando publicação';
+  if (a.publicacao?.estado === 'publicada' && !a.exposto) return a.status !== 'fechado' && a.nivel === 'provado de fora' ? 'Corrigida; o reteste no ar confirma' : 'Corrigida';
   if (aindaNoAr(a)) return 'Corrigida no código, ainda no ar';
   if (a.status === 'corrigido') return 'Corrigida numa branch, falta publicar';
   if (a.status === 'fechado') return 'Corrigida';
@@ -408,12 +424,16 @@ function proximoDaArea(a: AreaNoPainel, st: StatusDaArea, nivel: 1 | 2): { texto
 function blocoDaArea(a: AreaNoPainel, achados: readonly AchadoNoPainel[], aberta: boolean, nivel: 1 | 2): string {
   const { daArea, confirmadas, suspeitas } = oQueAAreaTem(a, achados);
   const st = statusDaArea(a, confirmadas.length, suspeitas.length);
-  const corrigidas = daArea.filter((x) => x.status === 'fechado' && !x.exposto);
+  const corrigidas = daArea.filter((x) => x.status !== 'aceito' && !x.exposto && (x.status === 'fechado' || x.publicacao?.estado === 'publicada'));
   const aceitas = daArea.filter((x) => x.status === 'aceito');
   const grupos = ORDEM_DA_GRAVIDADE.map((g) => ({ g, itens: confirmadas.filter((x) => (x.perigo ?? 'sem') === g) })).filter((x) => x.itens.length);
   const topo = grupos[0]?.g;
   const contagens = grupos.map((x) => `<span class="selo s-${x.g}">${x.itens.length} ${esc(x.itens.length === 1 ? GRAVIDADE[x.g].um : GRAVIDADE[x.g].varios)}</span>`).join('');
   const chipDasSuspeitas = suspeitas.length ? `<span class="chip-susp">${plural(suspeitas.length, 'suspeita', 'suspeitas')}</span>` : '';
+  const chipDesatualizada = a.desatualizada?.length ? '<span class="chip-velha">desatualizada</span>' : '';
+  const desatualizada = a.desatualizada?.length
+    ? `<div class="aviso"><b>Desatualizada.</b> O código desta área mudou no que está no ar depois da última inspeção (${plural(a.desatualizada.length, 'arquivo', 'arquivos')}: ${a.desatualizada.slice(0, 5).map((f) => `<code>${esc(f)}</code>`).join(', ')}${a.desatualizada.length > 5 ? ', ...' : ''}). O que está abaixo pode não valer mais.</div>`
+    : '';
   const rodape = rodapeDaArea(a);
   const explica = [a.descricao ? texto(a.descricao.replace(/\.?$/, '.')) : '', a.telas?.length ? `Telas: ${a.telas.map((t) => texto(t)).join(', ')}.` : '', a.foraDoPerfil && a.nome !== '' ? '<span class="pequeno">(fora do mapa das áreas)</span>' : ''].filter(Boolean).join(' ');
   const relatorio = a.ultimaRodada?.caminhoDoRelatorio ? ` <a href="${href(a.ultimaRodada.caminhoDoRelatorio)}">Relatório da inspeção</a>.` : '';
@@ -429,16 +449,17 @@ function blocoDaArea(a: AreaNoPainel, achados: readonly AchadoNoPainel[], aberta
         </div>`
     : '';
   return `<details class="area st-${st}${topo ? ` barra-${topo}` : ''}"${aberta ? ' open' : ''}>
-      <summary><span class="status st-${st}">${esc(STATUS_DA_AREA[st])}</span><span class="nome">${texto(a.titulo)}</span><span class="contagens">${contagens}${chipDasSuspeitas}${rodape ? `<span class="rodape">${esc(rodape)}</span>` : ''}</span></summary>
+      <summary><span class="status st-${st}">${esc(STATUS_DA_AREA[st])}</span><span class="nome">${texto(a.titulo)}</span><span class="contagens">${contagens}${chipDasSuspeitas}${chipDesatualizada}${rodape ? `<span class="rodape">${esc(rodape)}</span>` : ''}</span></summary>
       <div class="area-corpo">
         ${explica || relatorio ? `<p class="explica">${explica}${relatorio}</p>` : ''}
+        ${desatualizada}
         ${grupos.map((x) => `<h3>${esc(GRAVIDADE[x.g].grupo)} (${x.itens.length})</h3>\n        ${x.itens.map(vulnerabilidade).join('\n        ')}`).join('\n        ')}
         ${secaoDasSuspeitas}
         ${corrigidas.length ? `<p class="pequeno">Já corrigidas nesta área: ${corrigidas.map((x) => `<code>${esc(x.id)}</code> (${texto(x.titulo.charAt(0).toLowerCase() + x.titulo.slice(1))})`).join('; ')}.</p>` : ''}
         ${aceitas.length ? `<p class="pequeno">Aceitas de propósito, por decisão de quem cuida do projeto: ${aceitas.map((x) => `<code>${esc(x.id)}</code> (${texto(x.titulo.charAt(0).toLowerCase() + x.titulo.slice(1))})${x.motivo ? `: ${texto(x.motivo)}` : ''}`).join('; ')}.</p>` : ''}
         ${descartadas}
         <p class="pequeno">${esc(prox.texto)}</p>
-        ${prox.pedido ? pedido(prox.pedido, 'da-area') : ''}
+        ${a.desatualizada?.length && st !== 'nunca' ? pedido(`Ronda, inspecione de novo a área ${a.titulo}.`, 'da-area') : prox.pedido ? pedido(prox.pedido, 'da-area') : ''}
       </div>
     </details>`;
 }
@@ -658,6 +679,8 @@ const CSS = `
   .status.st-andamento { background: var(--azul-f); color: var(--azul-t); }
   .status.st-nunca { background: var(--cinza-f); color: var(--cinza-t); }
   details.area > summary .contagens { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .chip-velha { white-space: nowrap; font-size: 12px; font-weight: 600; border-radius: 6px; padding: 0 7px; background: var(--amarelo-f); border: 1px solid var(--aviso-borda); }
+  .ar { margin: 4px 0 8px; font-size: 14px; }
   .chip-susp, .selo-susp { white-space: nowrap; font-size: 12px; font-weight: 600; border-radius: 6px; padding: 0 7px; border: 1px dashed #7a848f; color: var(--cinza-t); }
   .suspeitas { display: grid; gap: 8px; } .suspeitas > p { margin: 0; }
   details.susp { background: var(--cartao); border: 1px dashed var(--selo-borda); border-radius: 8px; }
@@ -705,6 +728,7 @@ export function paginaDaSituacao(s: Situacao, versao = ''): string {
     <div class="cabecalho-texto">
       <h1>Segurança do sistema</h1>
       <p class="meta">${esc(nomeDoProjeto)} · Atualizado em ${esc(quando)} · Este painel é apenas de consulta: as correções e as novas inspeções são feitas pelo Claude Code.</p>
+      ${s.ar ? `<p class="ar${s.ar.origem === 'producao' ? '' : ' pequeno'}">${esc(s.ar.frase)}</p>` : ''}
     </div>
     ${seloDoNivel(s)}
   </header>

@@ -29,6 +29,19 @@ bloquear uma comprovação, não insista nem contorne: a vulnerabilidade fica co
 (`achado suspeita`), o resto do trabalho segue, e a pessoa ouve as duas saídas (o nível Defesa do Cyber
 Verification Program, ou o laboratório local com Docker). Com a pessoa, diga "comprovação" e "vulnerabilidade".
 
+**O que está no ar, sempre.** Todo `/ronda` começa por `ronda producao`: o Ronda inspeciona o que está publicado,
+não a pasta de trabalho da pessoa (com as mudanças não enviadas e a branch em que ela está). Na primeira vez, ele
+descobre sozinho de onde sai o que está no ar (os workflows que publicam, a config de deploy, o Lovable; sem pista,
+a branch padrão do remoto) e grava em `.ronda/producao.json` com a evidência. **Nunca pergunte à pessoa qual branch
+está no ar** nem nada técnico sobre como o sistema é publicado: quem não é técnico não sabe responder. O Ronda
+decide e diz no painel, em palavras simples, o que considerou ("Reflete o que está no ar: a branch main, que a
+Vercel publica, versão abc1234, de 03/12/2026"). Se achar que errou (a pessoa diz que publica de outra branch), corrija
+`remoto` e `branch` em `.ronda/producao.json` e rode `ronda producao`. Depois do `git fetch` daquela branch, o código
+de `<remoto>/<branch>` fica em `.ronda/dados/producao/codigo/`, e é dali que a leitura lê: **as pistas citam arquivos
+dessa pasta; abra-os lá**, nunca na pasta de trabalho. Sem git ou sem remoto, a leitura cai na pasta, e o painel diz.
+Se o `producao` disser que a produção andou e listar ÁREAS DESATUALIZADAS, conte à pessoa numa linha e ofereça olhar
+de novo; se listar MIGRATIONS FORA DO AR, diga que o banco no ar está atrás do código da branch.
+
 **Primeiro uso** (`/ronda` num projeto sem `.ronda/perfil.json`, "o meu projeto está seguro?", "/ronda rapido"):
 siga `${CLAUDE_PLUGIN_ROOT}/skills/ronda/RAPIDO.md` do começo ao fim. É como todo mundo começa: sem Docker, sem
 pergunta além do necessário. O primeiro passo é o **mapa das áreas** (as telas e módulos que a pessoa reconhece),
@@ -93,6 +106,13 @@ repositório do Ronda por conta dela.
 
 ## O que já funciona
 
+- O que está no ar (o primeiro comando de todo `/ronda`): `producao` (descobre a branch de produção sem perguntar, faz
+  o `git fetch` dela, tira o código de `<remoto>/<branch>` para `.ronda/dados/producao/codigo/`, lê de novo se a
+  produção andou e diz as áreas desatualizadas e, com o Supabase CLI já ligado ao projeto, as migrations da branch
+  que o ar ainda não tem), `producao ver` e `producao descobrir` (refaz a descoberta). `rapido ler`, `areas
+  propor` e `rapido provar` também leem pela produção. `achado correcao F-NNN --commit <commit>` registra o commit da
+  correção: o painel mostra "corrigida no código, aguardando publicação" até ele chegar à branch de produção (por
+  merge ou squash), e "corrigida" depois.
 - Mapa por áreas (o primeiro passo, no `RAPIDO.md`): `areas propor` (lê o repositório e grava o rascunho das
   áreas pelos módulos do app, mais o `projeto-inteiro`), `areas gravar` (confere o rascunho que você ajustou com
   os nomes das telas e grava o mapa, na ordem sugerida pelo risco), `areas ver`, `areas aprovar --por <quem>`,
@@ -207,8 +227,11 @@ Precisa do Node 24 ou mais novo. Se o comando falhar por versão, diga isso à p
 
 ## Regras que já valem
 
-- O Ronda só fala com o que está na máquina (banco, API e e-mail locais), com UMA exceção: no modo rápido, com a
-  autorização da pessoa, a leitura sem login do próprio projeto hospedado que o repositório declara, só com a chave
-  pública, só leitura e com um teto pequeno de pedidos. Nunca escreva, cadastre ou faça login na produção.
+- O Ronda só fala com o que está na máquina (banco, API e e-mail locais), com três exceções: o `git fetch` da
+  branch de produção no remoto do próprio repositório (só leitura, pelo git e pelas credenciais que a pessoa já
+  usa, sem pedir senha); o `supabase migration list --linked`, só se o Supabase CLI já está ligado ao projeto; e,
+  no modo rápido, com a autorização da pessoa, a leitura sem login do próprio projeto hospedado que o repositório
+  declara, só com a chave pública, só leitura e com um teto pequeno de pedidos. Nunca escreva, cadastre ou faça
+  login na produção.
 - Teste de invasão, exploit, varredura de sistema de terceiros, carga e adivinhar senha ficam fora do Ronda.
 - Nunca peça chave de produção. A chave pública vem do repositório; a secreta e a service_role nunca.

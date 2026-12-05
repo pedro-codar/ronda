@@ -3,7 +3,7 @@
 // a grava: grava só de onde ela veio, e a lê de novo a cada rodada. Variável com a chave secreta é ignorada
 // (nunca lida para uso, nunca impressa), e, se ela está num lugar que vai para o navegador, vira suspeita.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { arquivosDeCodigo } from '../descoberta.ts';
 import { checarChavePublica, isLoopbackHost, NotLocalError, projetoDeFora, RefusedError, type ChavePublica, type ProjetoDeFora } from '../guard.ts';
 
@@ -111,15 +111,24 @@ const ehPlaceholder = (v: string) => !v || /^<|your[-_]|seu[-_]|example|exemplo|
  * .env, a chamada `createClient("<url>", "<chave>")` no código. Endereço desta máquina fica por último (é o do
  * desenvolvimento), a não ser que seja o único.
  */
-export function acharFonte(raiz: string): Fonte {
+export function acharFonte(raiz: string, pastaDoEnv?: string): Fonte {
   const candidatos: Candidato[] = [];
   const segredos: SegredoExposto[] = [];
   const avisos: string[] = [];
   const rel = (f: string) => relative(raiz, f).replaceAll('\\', '/');
-  const envs = arquivosEnv(raiz).sort((a, b) => pesoDoEnv(a) - pesoDoEnv(b));
-  for (const arq of envs) {
+  // O código lido pode ser a árvore da produção, que não traz o .env (ele quase nunca vai para o git): os .env da
+  // pasta do projeto entram também, depois dos da árvore e sem repetir o mesmo caminho.
+  const daArvore = arquivosEnv(raiz).map((f) => ({ f, onde: rel(f) }));
+  const ja = new Set(daArvore.map((x) => x.onde));
+  const daPasta =
+    pastaDoEnv && resolve(pastaDoEnv) !== resolve(raiz)
+      ? arquivosEnv(pastaDoEnv)
+          .map((f) => ({ f, onde: relative(pastaDoEnv, f).replaceAll('\\', '/') }))
+          .filter((x) => !ja.has(x.onde))
+      : [];
+  const envs = [...daArvore, ...daPasta].sort((a, b) => pesoDoEnv(a.f) - pesoDoEnv(b.f));
+  for (const { f: arq, onde: ondeArq } of envs) {
     const vars = lerEnv(readFileSync(arq, 'utf8'));
-    const ondeArq = rel(arq);
     let url: [string, string] | undefined;
     let chave: string | undefined;
     for (const [nome, valor] of vars) {
@@ -208,10 +217,11 @@ export interface ProjetoEscolhido {
 }
 
 /** Lê de novo a chave pública do lugar de onde ela veio ("arquivo: VARIAVEL" ou "arquivo: createClient"). */
-export function lerChave(raiz: string, chaveDe: string): string {
+export function lerChave(raiz: string | readonly string[], chaveDe: string): string {
   const [arquivo, nome] = chaveDe.split(/:\s(?=[^:]*$)/);
-  const full = join(raiz, arquivo!);
-  if (!arquivo || !nome || !existsSync(full)) throw new NotLocalError(`não achei mais a chave pública em ${chaveDe}.`);
+  // Na ordem: a árvore lida (a produção) e, para o .env que não vai ao git, a pasta do projeto.
+  const full = arquivo ? (typeof raiz === 'string' ? [raiz] : raiz).map((r) => join(r, arquivo)).find((f) => existsSync(f)) : undefined;
+  if (!arquivo || !nome || !full) throw new NotLocalError(`não achei mais a chave pública em ${chaveDe}.`);
   const texto = readFileSync(full, 'utf8');
   if (nome === 'createClient') {
     const m = /createClient\s*(?:<[^>]*>)?\(\s*(['"`])https?:\/\/[^'"`\s]+\1\s*,\s*(['"`])([A-Za-z0-9_.-]{20,})\2/.exec(texto);
@@ -227,7 +237,7 @@ export function lerChave(raiz: string, chaveDe: string): string {
  * Escolhe o projeto: o `--url` da pessoa (tem de ser um dos que o repositório declara) ou o primeiro candidato.
  * Confere a URL pela trava de fora e a chave como pública.
  */
-export function escolherProjeto(raiz: string, fonte: Fonte, url?: string): ProjetoEscolhido {
+export function escolherProjeto(raiz: string | readonly string[], fonte: Fonte, url?: string): ProjetoEscolhido {
   if (!fonte.candidatos.length) {
     throw new NotLocalError('não achei a URL do projeto Supabase no repositório (um .env com SUPABASE_URL, ou createClient("https://...") no código).');
   }

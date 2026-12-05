@@ -132,8 +132,10 @@ Sempre estas três:
    (`"desconhecido"`). E se o projeto usa o **laboratório do ar** (um 2º Supabase local com o código do commit
    publicado e só os dados de teste, para provar o que está no ar sem tocar na produção; veja `LABORATORIO.md`):
    `"laboratorio": { "usar": true, "deslocamento": 1000 }`, com as portas do `config.toml` mais o deslocamento.
-   Deduza antes de perguntar: com `git.tags.quantas` > 0 e as tags com cara de versão, proponha `"tag"` com o
-   padrão delas; senão, com `git.branch_padrao`, a branch padrão; sem nenhum dos dois, `"desconhecido"`. O
+   Deduza, sem perguntar: o `.ronda/producao.json` (o `ronda producao`) já diz a branch de produção e como o Ronda
+   sabe; proponha `"fonte": "branch"` com `"ref": "<remoto>/<branch>"` dele. Sem ele, com `git.tags.quantas` > 0 e as
+   tags com cara de versão, `"tag"` com o padrão delas; senão, `"desconhecido"` (o laboratório usa então a branch de
+   produção descoberta). O
    padrão do laboratório é **sim** quando o no_ar é branch, tag ou comando, e **não** quando é manual ou
    desconhecido (sem saber o commit, o laboratório pede o `--commit` toda vez). Se a pessoa já pediu o
    laboratório no pedido, a resposta é dela: `"laboratorio": "pessoa"` em `origem`.

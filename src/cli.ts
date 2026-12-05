@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
-import { FindingError, loadInspections, type TextoDoAchado } from './achados.ts';
+import { FindingError, loadInspections, registrarCorrecao, type TextoDoAchado } from './achados.ts';
 import { idsDoCatalogo, lerCatalogo, type Catalogo } from './catalogo.ts';
 import { aprendizadosDaRodada, CatalogoError } from './catalogo-do-projeto.ts';
 import { avisosDoCatalogo, responderComCatalogo, runCatalogoAprender, runCatalogoLista, runCatalogoPropor, runCatalogoVer } from './comandos/catalogo.ts';
@@ -29,12 +29,13 @@ import { runSituacao } from './comandos/situacao.ts';
 import { abrirRaiz, AREA_DE_FORA, objetosDoReteste, runAmbiente, runRapidoAprovar, runRapidoLer, runRapidoPlano, runRapidoProvar, runRapidoPublico } from './comandos/rapido.ts';
 import { parseBody, parseCampo, runReq, undoGitBashPath } from './comandos/req.ts';
 import { runToken } from './comandos/token.ts';
+import { runProducao } from './comandos/producao.ts';
 import { runPistaAbrir, runPistaEsperar, runPistaFechar, runPistaLista } from './comandos/pista.ts';
 import { conferirReserva, MAX_PISTA, parsePista, PistaNaoReservada } from './pista.ts';
 import { runLabParar, runLabReteste, runLabSituacao, runLabSubir } from './comandos/laboratorio.ts';
 import { UsageError } from './comandos/uso.ts';
 import { abrirContexto, type Contexto } from './contexto.ts';
-import { codigoNaBase, isMergedInto } from './git.ts';
+import { codigoNaBase, isMergedInto, revParse } from './git.ts';
 import { carregarPerfil, temPerfil } from './perfil-projeto.ts';
 import { SEM_LOGIN } from './perfil.ts';
 import { NotLocalError, RefusedError } from './guard.ts';
@@ -70,6 +71,13 @@ A pasta do projeto vem de --projeto ou é a pasta atual (o completo precisa do s
 config.toml, as chaves do "supabase status", e tudo o que o Ronda grava fica em <projeto>/.ronda/dados/.
 
 Comandos:
+  O QUE ESTÁ NO AR (todo /ronda começa aqui)
+  producao [atualizar] | ver | descobrir
+             descobre sozinho a branch de produção (workflows, config de deploy, a branch padrão do remoto; grava
+             em .ronda/producao.json com a evidência), faz o git fetch dela e tira o código de <remoto>/<branch>
+             para .ronda/dados/producao/codigo: a inspeção lê dali, nunca da pasta de trabalho. Diz se a
+             produção andou e quais áreas ficaram desatualizadas. "descobrir" refaz a descoberta
+
   O MAPA POR ÁREAS, o primeiro passo (só o Node)
   areas propor [--url <endereço>]
              lê o repositório e grava o rascunho do mapa (.ronda/dados/areas/rascunho.json): uma área por
@@ -168,6 +176,9 @@ Comandos:
              [--titulo ...] [--descricao ...] [--risco ...] [--corrigir ...] [--causa ...] [--objeto ...]...
              o título, a descrição, o risco e como corrigir são a camada do painel para quem não é técnico;
              a causa e os objetos, a camada técnica
+  achado correcao F-NNN [--commit <commit>]
+             o commit da correção feita no código (sem --commit, o atual da pasta). O estado não muda: o painel
+             diz "corrigida no código, aguardando publicação" até o commit chegar à branch de produção
   achado ver [F-NNN]
              o registro dos achados, com trava entre processos
   fechar --area <área> [--dia AAAA-MM-DD] [--reteste]
@@ -468,6 +479,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
         corrigir: { type: 'string' },
         causa: { type: 'string' },
         objeto: { type: 'string', multiple: true },
+        commit: { type: 'string' },
       });
       const [sub, id] = positionals;
       const texto = textoDoAchado(values);
@@ -503,6 +515,15 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
         );
       }
       if (sub === 'ver') return runAchadoVer(id, files, escrever);
+      if (sub === 'correcao') {
+        if (!id || !/^F-\d{3,}$/.test(id)) throw new UsageError('use: achado correcao F-NNN [--commit <commit>] (sem --commit, o commit atual da pasta).');
+        const repo = ctx ? ctx.projeto.raiz : raiz!.raiz;
+        const commit = revParse(repo, values.commit ?? 'HEAD');
+        if (!commit) throw new UsageError(`não achei o commit ${values.commit ?? 'HEAD'} no git do projeto: a correção precisa estar commitada.`);
+        const f = registrarCorrecao(id, commit, files);
+        escrever(`${f.id}: correção registrada no commit ${commit.slice(0, 7)}. O painel a mostra como "corrigida no código, aguardando publicação" até ela chegar à branch de produção; depois, "corrigida".${f.nivel === 'provado de fora' ? ` Publicada, o reteste sem login confirma: rapido reteste ${f.id}.` : ''}`);
+        return SAIDA.ok;
+      }
       if (sub === 'muda') {
         if (!id || !/^F-\d{3,}$/.test(id)) throw new UsageError('use: achado muda F-NNN --nota <texto> [...].');
         return runAchadoMuda(
@@ -538,7 +559,7 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
           escrever,
         );
       }
-      throw new UsageError('use: achado novo | achado suspeita | achado muda F-NNN | achado ver [F-NNN].');
+      throw new UsageError('use: achado novo | achado suspeita | achado muda F-NNN | achado correcao F-NNN [--commit <commit>] | achado ver [F-NNN].');
     }
     case 'fechar': {
       const { values } = opcoes(resto, { area: { type: 'string' }, dia: { type: 'string' }, reteste: { type: 'boolean' } });
@@ -738,6 +759,12 @@ async function executar(args: string[], escrever: (texto: string) => void): Prom
       }
       if (sub === 'publico') return runRapidoPublico(values.projeto, { ...(args[0] ? { objeto: args[0] } : {}), ...(values.motivo ? { motivo: values.motivo } : {}), ...(values.por ? { por: values.por } : {}) }, escrever);
       throw new UsageError('use: rapido ler | plano | aprovar --por <quem> | provar | reteste [F-NNN ...] | publico <objeto> --motivo <por quê> --por <quem>.');
+    }
+    case 'producao': {
+      const { values, positionals } = opcoes(resto, {});
+      semLab(values, 'producao', 'a produção é a do repositório.');
+      semPista(values, 'producao', 'a produção é uma só.');
+      return runProducao(values.projeto, positionals[0], { ronda: versao() }, escrever);
     }
     case 'areas': {
       const { values, positionals } = opcoes(resto, { url: { type: 'string' }, json: { type: 'boolean' }, arquivo: { type: 'string' }, por: { type: 'string' }, todas: { type: 'boolean' } });

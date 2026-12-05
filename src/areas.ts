@@ -498,6 +498,8 @@ export interface InspecaoDaArea {
   por: string;
   /** Todas as pistas julgadas e a área fechada: "olhada pelo código". */
   fim?: string;
+  /** A versão do código da produção que foi julgada (o commit inteiro); sem isto, a pasta (sem git ou sem remoto). */
+  commit?: string;
   julgamentos: Julgamento[];
 }
 
