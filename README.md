@@ -25,7 +25,9 @@ Numa rodada, o Claude:
 
 Tudo aparece num **painel** em linguagem de negócio: as vulnerabilidades comprovadas, as suspeitas (cada uma com o
 motivo), o que foi corrigido e espera a publicação, o quanto do sistema foi conferido e as regras do negócio, cada
-uma de pé, quebrada ou ainda não testada.
+uma de pé, quebrada ou ainda não testada. São duas abas, **Áreas** e **Seu negócio**, e no fim o que o Ronda
+aprendeu. Cada vulnerabilidade e cada suspeita traz a frase pronta para pedir ao Claude Code. O painel é uma página
+local, sem script e sem nada da internet.
 
 ## Instalar
 
