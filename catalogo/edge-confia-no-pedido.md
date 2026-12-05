@@ -39,7 +39,9 @@ São exemplos do jeito de errar, não roteiro: o equivalente no projeto pode ter
 
 O candidato forte tem as três coisas: acesso total, id de empresa ou registro vindo do pedido, e nenhuma
 comparação desse id com o vínculo de quem chama. Não é achado: a função pública de propósito (o
-formulário de contato, a página de agendamento aberta) que só lê o que é público.
+formulário de contato, a página de agendamento aberta) que só lê o que é público. A função que confere o
+papel e depois chama uma operação que o usuário também alcança direto é outra porta, a de trás, em
+[papel-so-na-tela](papel-so-na-tela.md).
 
 ## Como provar
 
