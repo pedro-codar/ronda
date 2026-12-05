@@ -231,8 +231,8 @@ test('com achados: o topo responde, o crítico vem primeiro, cada um com classe,
 
   const html = paginaDaSituacao(s);
   assert.ok(html.indexOf('F-002') < html.indexOf('F-001'), 'o crítico vem antes do alto');
-  assert.match(html, /<a href="file:\/\/[^"]*catalogo\/rls-ausente-ou-frouxo\.md">Tabela ou view que não separa as empresas/);
-  assert.match(html, /Tabela ou view que não separa as empresas \(RLS ausente ou frouxo\)<\/a> <span class="pequeno">\(do catálogo do Ronda\)<\/span>/, 'o achado diz de qual catálogo veio a classe');
+  assert.match(html, /<a href="file:\/\/[^"]*catalogo\/rls-ausente-ou-frouxo\.md">A regra de acesso não separa um cliente do outro/);
+  assert.match(html, /A regra de acesso não separa um cliente do outro<\/a> <span class="pequeno">\(do catálogo do Ronda\)<\/span>/, 'o achado diz de qual catálogo veio a classe');
   assert.match(html, /<a href="evidencias\/tarefas\/2026-12-02\/002-ataque\.json"><code>2026-12-02\/002<\/code><\/a>/);
   assert.match(html, /<a href="relatorios\/2026-12-02-tarefas\.md">Relatório da inspeção<\/a>/);
   assert.match(html, /Já corrigidas nesta área: <code>F-004<\/code> \(projetos de outra organização aparecem na lista\)/);

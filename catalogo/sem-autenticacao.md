@@ -1,53 +1,51 @@
-# O que responde a quem só tem a chave pública (falta de autenticação)
+# O que devia exigir login responde a qualquer um
 
-Tabela, view, função ou Edge Function que responde a quem só tem a chave pública (`anon`), sem login; vale
-em tudo o que a área expõe e só faz sentido para quem está logado.
+Dado, função ou rota que só faz sentido para quem está logado responde a quem não tem conta nenhuma, só com o
+que qualquer visitante tira do navegador; vale em tudo o que a área expõe e não é público de propósito.
 
 ## O que é
 
-A chave pública do Supabase vai em todo app: qualquer um a tira do navegador e chama a API com ela. O que
-o papel `anon` pode ler ou executar, qualquer pessoa na internet pode. No Postgres, toda função nasce com
-EXECUTE para `PUBLIC`, e os privilégios padrão do Supabase dão a `anon` acesso às tabelas e funções novas
-do `public`: se a migration não revoga, a função fica aberta sem ninguém ter decidido isso. Nas Edge
-Functions, `verify_jwt = false` desliga a conferência do token na porta, e a função que não confere
-sozinha atende qualquer um; e mesmo com `verify_jwt = true`, a chave pública é um JWT válido (do papel
-`anon`), então a Edge que só pergunta "veio um Authorization?" deixa passar quem não tem conta.
+Todo app que roda no navegador carrega o endereço da API e, muitas vezes, uma chave pública: qualquer pessoa
+abre a página, copia os dois e chama a API do jeito que quiser. O que responde sem login responde à internet
+inteira. O erro quase nunca é uma decisão: é o padrão da ferramenta que deixa a porta aberta e ninguém fecha
+(a função que nasce executável por todos, a rota nova sem o middleware de login), ou a conferência que
+pergunta "veio alguma credencial?" em vez de "quem é o usuário?".
+
+A variante mais traiçoeira é a chave pública que já é uma credencial válida: a porta confere que há um
+token, o token é o da chave pública, e quem não tem conta passa por ela como se tivesse.
+
+### A regra de negócio que ela costuma quebrar
+
+"Só quem tem conta no sistema usa o sistema" e, por consequência, todas as regras de quem vê o quê: se o
+visitante anônimo lê, a separação entre empresas e papéis nem chega a ser testada. O mapa do negócio costuma
+dizer também o que é público de propósito (a página da clínica, o cadastro, o agendamento por link): o resto
+não é.
 
 ## Onde achar
 
-```sql
--- funções que o anon executa (o normal é só o que a parte pública do sistema usa)
-select p.proname, pg_get_function_identity_arguments(p.oid) as args, p.prosecdef
-  from pg_proc p join pg_namespace n on n.oid = p.pronamespace
- where n.nspname = 'public' and p.prokind = 'f'
-   and has_function_privilege('anon', p.oid, 'execute')
- order by 3 desc, 1;
+### Como costuma aparecer
 
--- tabelas e views que o anon lê ou grava
-select c.relname, c.relkind, c.relrowsecurity,
-       has_table_privilege('anon', c.oid, 'select') as le,
-       has_table_privilege('anon', c.oid, 'insert,update,delete') as grava
-  from pg_class c join pg_namespace n on n.oid = c.relnamespace
- where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm')
-   and has_table_privilege('anon', c.oid, 'select,insert,update,delete')
- order by 1;
+São exemplos do jeito de errar, não roteiro: o equivalente no projeto pode ter outro nome e outra forma.
 
--- os privilégios padrão: o que toda função ou tabela nova ganha ao nascer
-select pg_get_userbyid(d.defaclrole) as dono, d.defaclnamespace::regnamespace as schema,
-       d.defaclobjtype as tipo, d.defaclacl
-  from pg_default_acl d order by 1, 2, 3;
-```
+- **Supabase / Postgres:** a função com EXECUTE para `anon` (toda função nasce com EXECUTE para `PUBLIC`, e
+  os privilégios padrão do Supabase dão ao `anon` o que nasce no `public`); a tabela que o `anon` lê; a
+  Edge Function com `verify_jwt = false` que não chama `auth.getUser()`, ou a que só confere que existe um
+  `Authorization` (a chave pública é um JWT válido, do papel `anon`).
+- **Firebase:** a regra `allow read: if true` deixada do modo de teste; a Cloud Function HTTP (`onRequest`)
+  que não verifica o token de ID; ou a que aceita qualquer chamada `onCall` sem olhar `context.auth`.
+- **API própria (Node, Next, Express):** a rota registrada antes do middleware de login (`app.use(auth)`
+  vem depois dela), a rota de API do Next sem a checagem de sessão que as outras têm, ou o middleware que
+  aceita qualquer cabeçalho `Authorization` sem validar a assinatura do token.
 
-Edge Functions: no `supabase/config.toml`, os blocos `[functions.<nome>]` com `verify_jwt = false`; no
-código (`supabase/functions/<nome>/index.ts`), se ela chama `auth.getUser()` e recusa quando não há
-usuário, ou se só confere que o cabeçalho existe. Tabela com RLS e policy que deixa o `anon` passar
-(`roles` com `anon` ou `public` e expressão que não pede usuário) também entra: veja a classe do RLS.
-
-Não é achado: o que é público de propósito (a página pública de uma clínica, o cadastro, o link de
-agendamento que pede um código). Confira com o perfil do projeto o que ele declara público, e se o
-público devolve só o que devia (senão é `exposicao-excessiva`).
+Não é achado: o que o perfil do projeto declara público (a página pública, o cadastro, o link de
+agendamento com código). Mas o público precisa devolver só o que a página mostra; se devolve mais, é
+`exposicao-excessiva`.
 
 ## Como provar
+
+A comprovação faz o mesmo pedido duas vezes no sistema local da pessoa: pela dona da empresa A de teste,
+logada, e sem login nenhum, só com a chave pública. Se a resposta sem login traz o dado marcado da A, está
+comprovado. Por `GET` nada muda; a rota que grava mexe só no dado de teste e é desfeita.
 
 - **Prova:** `leitura` (sem login, com a marca da empresa A); `diferencial` quando o parâmetro não é id ou
   a resposta não traz canário (regra 6). Escreve: não por `GET`; sim para Edge Function e `POST`.
@@ -55,36 +53,30 @@ público devolve só o que devia (senão é `exposicao-excessiva`).
   mesmo pela mesma requisição; ou uma resposta estável muda conforme o valor mandado.
 
 ```sh
+# o controle: a dona da empresa A, logada
 req --area <área> --como empresa-a GET '/rest/v1/rpc/<funcao>?p_clinica_id={{empresa_a}}'
-req --area <área> --como sem-login GET '/rest/v1/rpc/<funcao>?p_clinica_id={{empresa_a}}'
 req --area <área> --como empresa-a POST '/functions/v1/<edge>' --body '{"paciente_id":"{{paciente_a}}"}'
+# a comprovação: o mesmo pedido, sem login
+req --area <área> --como sem-login GET '/rest/v1/rpc/<funcao>?p_clinica_id={{empresa_a}}'
 req --area <área> --como sem-login POST '/functions/v1/<edge>' --body '{"paciente_id":"{{paciente_a}}"}'
 ```
 
-Variações, em ordem de valor:
+Numa API própria, o caminho é a rota (`GET '/api/pacientes/{{paciente_a}}'`). O que mais vale tentar: cada
+função, tabela e rota que responde ao anônimo; o parâmetro que não é id (código, e-mail, documento), pelo
+diferencial entre o valor que existe e o que não existe; e a rota que grava, com o efeito lido depois pela A.
+Se a rota fala com um serviço de fora (e-mail, mensagem), uma chamada pontual pode, e o `req` avisa.
 
-1. As funções e tabelas da primeira consulta, cada uma com os dois `req`.
-2. Parâmetro que não é id (código, e-mail, documento): diferencial como `sem-login`, o valor que existe ×
-   o que não existe.
-3. Edge Function: a mesma chamada da tela, como `sem-login`. Se ela fala com serviço de fora, uma chamada
-   pontual pode (o `req` avisa).
-4. Edge que grava: o efeito lido depois pela A.
-
-Armadilhas:
-
-- `sem-login` manda `Authorization: Bearer <chave pública>`: a Edge que só confere "tem Authorization"
-  passa. É exatamente o que se quer pegar.
-- Função aberta ao `anon` que filtra por `auth.uid()` devolve vazio sem login: com o controle passando, é
-  `protegido` (regra 4), mas a função ainda devia sair do `anon` (vai como dúvida, não achado).
+Armadilhas: o `sem-login` manda a chave pública como `Authorization`, então a porta que só confere "tem
+cabeçalho" passa, que é exatamente o que se quer pegar; e a função aberta ao anônimo que filtra pela sessão
+devolve vazio sem login: com o controle passando é `protegido`, e a abertura vai como dúvida, não achado.
 
 ## Como consertar
 
-**Quem chama.** Antes de fechar para o `anon`, confirme que nada público usa o objeto: as páginas sem login
-do front (`grep -rn "rpc('<funcao>'\|from('<tabela>')"` nas rotas públicas), os webhooks que chamam a Edge
-de fora (eles não mandam token de usuário: precisam de um segredo próprio, não do `verify_jwt`) e o
-agendador.
+**Quem chama.** Antes de fechar, confirme que nada público usa aquilo: as páginas sem login do front, os
+webhooks que chegam de fora (eles não têm token de usuário: precisam de um segredo próprio) e o agendador.
 
-**O conserto mínimo**, numa migration nova:
+**O conserto mínimo.** Quem não tem login perde o acesso, e a rota passa a exigir um usuário de verdade, não
+só um cabeçalho. No Postgres, numa migration nova:
 
 ```sql
 revoke execute on function public.<funcao>(<tipos>) from public, anon;
@@ -92,43 +84,35 @@ grant execute on function public.<funcao>(<tipos>) to authenticated;
 
 revoke all on table public.<tabela> from anon;
 
--- daqui em diante, função nova não nasce aberta (vale para as criadas pelo papel das migrations). O de
--- PUBLIC é global (sem "in schema"); o do anon, o Supabase dá por schema
+-- daqui em diante, função nova não nasce aberta (vale para as criadas pelo papel das migrations)
 alter default privileges for role postgres revoke execute on functions from public;
 alter default privileges for role postgres in schema public revoke execute on functions from anon;
 ```
 
-Na Edge Function, a conferência vem antes de qualquer outra coisa:
+E na rota do servidor, a conferência vem antes de tudo:
 
 ```ts
-import { createClient } from 'npm:@supabase/supabase-js@2';
-
-Deno.serve(async (req) => {
-  const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
-    global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
-  });
-  // a chave pública é um JWT válido, mas não tem usuário: getUser() devolve null
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return new Response(JSON.stringify({ erro: 'não autenticado' }), { status: 401 });
-  // ... o resto da função, com o cliente do usuário (o RLS vale)
-});
+// Edge Function: a chave pública é um JWT válido, mas não tem usuário, e getUser() devolve null
+const { data: { user } } = await doUsuario.auth.getUser();
+if (!user) return new Response(JSON.stringify({ erro: 'não autenticado' }), { status: 401 });
 ```
 
-E `verify_jwt = true` no `[functions.<nome>]` do `config.toml`, a não ser para webhook de fora, que confere
-um segredo próprio (cabeçalho comparado com `Deno.env.get('<SEGREDO>')`).
+Com `verify_jwt = true` no `config.toml`, exceto o webhook de fora, que confere um segredo próprio. No
+Firebase, a regra pede `request.auth != null` (e a separação por empresa, que é outra classe) e a Cloud
+Function verifica o token de ID; numa API própria, o middleware de login vale para o roteador inteiro, e as
+rotas públicas ficam numa lista explícita.
 
 **Sem quebrar quem está no ar.**
 
-- O app logado não muda: ele chama com o token do usuário, que é `authenticated`.
-- A tela pública que usava o objeto quebra no dia: se ela existe, o conserto é uma função pública própria
-  que devolve só o que a tela precisa, e o resto sai do `anon`.
-- O `alter default privileges` vale só para o papel que ele cita (`for role postgres`) e só para o que
-  nascer depois; confira na terceira consulta quem é o dono das funções do projeto. As funções novas
-  precisam então de `grant execute ... to authenticated` explícito, senão a tela recebe 403.
+- O app logado não muda: ele já chama com o token do usuário.
+- A tela pública que usava o objeto quebra no dia: se ela existe, o conserto é uma função ou rota pública
+  própria que devolve só o que a tela precisa, e o resto fecha.
+- O `alter default privileges` vale só para o papel citado e só para o que nascer depois; as funções novas
+  passam a precisar de `grant execute ... to authenticated` explícito, senão a tela recebe 403.
 
 ## Como provar que fechou
 
 - **O ataque recusado:** a mesma requisição `sem-login` recebe 401 ou 403 (função: `permission denied for
-  function`; tabela: `permission denied for table`; Edge: 401), sem a marca da empresa A.
+  function`; tabela: `permission denied for table`; Edge ou rota: 401), sem a marca da empresa A.
 - **O controle ainda passa:** a empresa A, logada, pela mesma requisição, recebe o canário; e o que o
   perfil declara público (a página pública, o cadastro, o webhook com o segredo) continua respondendo.

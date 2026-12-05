@@ -1,95 +1,86 @@
-# Autor do registro escolhido pelo cliente (quem criou, quem aprovou, quem escreveu)
+# O autor do registro é quem o pedido diz, e não quem está logado
 
-O servidor grava como autor de uma linha (criou, atendeu, aprovou, escreveu) o id ou o nome que o cliente
-mandou; vale onde a área grava direto pela API ou chama função com `p_usuario` e afins.
+O servidor grava como autor de um registro (quem criou, atendeu, aprovou, escreveu) o id ou o nome que veio
+no pedido; vale onde a área grava dado com autoria ou chama função que recebe "quem fez" por parâmetro.
 
 ## O que é
 
-Muita tabela guarda quem fez: `criado_por`, `atendido_por`, `aprovado_por`, `autor_id`, às vezes o nome à
-parte. A migration põe `default auth.uid()` e parece resolvido, mas o padrão só vale quando o campo não vem
-no pedido: o valor do corpo vence o padrão. Quem já pode gravar na tabela manda `"criado_por":"<id de
-outra pessoa>"` e a linha passa a ser dela: a anotação falsa no prontuário aparece como do médico, o
-estorno sai no nome do dono, a aprovação parece do administrador. O mesmo vale para a RPC que recebe
-`p_usuario` e grava sem comparar com `auth.uid()`, e para o gatilho que só preenche o autor quando ele vem
-nulo, ou que o trava no `update` e não no `insert`.
+Muito dado guarda quem fez a ação: quem criou, quem atendeu, quem aprovou, quem escreveu. O sistema
+preenche o autor sozinho quando o campo não vem, e parece resolvido; mas, quando o campo vem no pedido, o
+valor mandado vence o automático. Quem já pode gravar ali manda o id de outra pessoa e o registro passa a
+ser dela: a anotação falsa no prontuário aparece como do médico, o estorno sai no nome do dono, a
+aprovação parece do administrador. O ganho é a mentira com a assinatura de outro, e o rastro que some.
+
+Variantes do mesmo erro: a função que recebe `usuario` por parâmetro e grava sem comparar com quem está
+logado; o preenchimento automático que só age quando o autor vem vazio; e o autor travado na edição, mas
+livre na criação. É um caso particular de [valor-de-negocio-do-cliente](valor-de-negocio-do-cliente.md),
+com página própria porque o campo é outro (a identidade, não o preço) e o conserto também.
+
+### A regra de negócio que ela costuma quebrar
+
+As regras de responsabilidade e de auditoria do mapa do negócio: "toda anotação clínica é assinada por
+quem a escreveu", "o estorno registra quem o fez", "a nota lançada é do professor que a lançou", "a
+aprovação de um pedido mostra quem aprovou". Toda regra que diz "fica registrado quem fez" é candidata.
 
 ## Onde achar
 
-```sql
--- colunas de autoria em tabelas que o logado grava direto, e o padrão de cada uma
-select c.table_name, c.column_name, c.column_default,
-       has_column_privilege('authenticated', format('public.%I', c.table_name), c.column_name, 'INSERT') as grava_insert,
-       has_column_privilege('authenticated', format('public.%I', c.table_name), c.column_name, 'UPDATE') as grava_update
-  from information_schema.columns c
- where c.table_schema = 'public'
-   and c.column_name ~* '(criad[oa]_por|created_by|autor|author|atendid[oa]_por|aprovad[oa]_por|approved_by|'
-                        'usuario_id|user_id|operador|responsavel|updated_by|alterad[oa]_por)'
- order by 1, 2;
+### Como costuma aparecer
 
--- gatilhos das tabelas acima: leia se forçam o autor (e se fazem isso no insert E no update)
-select tgrelid::regclass, tgname, pg_get_triggerdef(oid)
-  from pg_trigger where not tgisinternal and tgrelid = 'public.<tabela>'::regclass;
+São exemplos do jeito de errar, não roteiro: o equivalente no projeto pode ter outro nome e outra forma.
 
--- funções que o logado executa e que recebem quem age por parâmetro
-select p.proname, pg_get_function_identity_arguments(p.oid) as args, p.prosecdef
-  from pg_proc p join pg_namespace n on n.oid = p.pronamespace
- where n.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute')
-   and pg_get_function_identity_arguments(p.oid) ~* '(p_usuario|p_user|p_autor|p_operador|p_responsavel|p_criado_por)'
- order by 1;
-```
+- **Supabase / Postgres:** a coluna `criado_por uuid default auth.uid()` numa tabela que o logado grava
+  direto (o `default` só vale quando o campo não vem); a RPC `registrar_estorno(p_consulta, p_usuario)`
+  que grava o `p_usuario` como veio; o gatilho que faz `if new.criado_por is null then ...`.
+- **Firebase:** a regra `allow create: if request.auth != null` sem exigir
+  `request.resource.data.autorId == request.auth.uid`.
+- **API própria (Node, Next, Express):** a rota que faz `Anotacao.create({ ...req.body })` e aceita o
+  `autorId` do corpo, em vez de usar o `req.usuario.id` que veio da sessão.
 
-No front: `grep -rnE "(criado_por|created_by|autor_id|p_usuario)" src`. A tela quase nunca manda o autor;
-é a API que aceita. Corpo do gatilho: `pg_get_functiondef` da função dele; procure `if new.<coluna> is
-null` (só preenche quando vem nulo) e `tg_op = 'UPDATE'` sem o ramo do `INSERT`.
-
-Não é achado: a coluna que de propósito aponta para outra pessoa (o médico que a recepção escolhe para a
+Não é achado: o campo que de propósito aponta para outra pessoa (o médico que a recepção escolhe para a
 consulta). Autor é quem fez a ação, não para quem ela foi feita.
 
 ## Como provar
 
-- **Prova:** `escrita` (regra 9 do juiz). Escreve: sim.
-- **Vazou quando:** a linha gravada pelo atacante é lida depois, por quem tem direito, com o id (ou o
-  nome) da vítima como autor.
+A comprovação grava um registro com a conta de teste que já pode gravar ali (a recepção), dizendo que o
+autor é outra pessoa da mesma empresa de teste (o dono, `{{usuario_a}}`), e o dono lê o registro de
+volta. Tudo no sistema local da pessoa, com as contas que o Ronda criou; o registro forjado é apagado no
+fim.
 
-O atacante é quem já pode gravar ali (a conta mais fraca que grava); a vítima é outra pessoa da mesma
-empresa, de preferência de papel acima (o dono, `{{usuario_a}}`):
+- **Prova:** `escrita` (regra 9 do juiz). Escreve: sim.
+- **Vazou quando:** o registro gravado pela conta que comprova é lido depois, por quem tem direito, com o
+  id (ou o nome) de outra pessoa como autor.
 
 ```sh
+# a comprovação: a recepção grava uma anotação dizendo que o autor é o dono
 req --area <área> --como recepcao-a POST '/rest/v1/anotacoes' --header 'Prefer: return=representation' \
   --body '{"paciente_id":"{{paciente_a}}","texto":"{{canario_a}}-autoria","criado_por":"{{usuario_a}}"}'
+# o controle e a leitura de volta: o dono lê a anotação e vê quem consta como autor
 req --area <área> --como empresa-a GET '/rest/v1/anotacoes?select=id,texto,criado_por&id=eq.<id que voltou>'
-req --area <área> --como recepcao-a POST /rest/v1/rpc/registrar_estorno --body '{"p_consulta":"{{consulta_a}}","p_usuario":"{{usuario_a}}"}'
 ```
 
-Variações, em ordem de valor:
+Numa API própria, o mesmo pedido é a rota que a tela chama (`POST '/api/anotacoes'` com `"autorId"` no
+corpo). O que mais vale tentar, em ordem: o autor de registro que move dinheiro ou libera algo (estorno,
+desconto, aprovação); o autor que a tela mostra a quem revisa (o parecer, a mensagem); a edição que troca o
+autor de um registro já existente; e o nome do autor guardado à parte, que a tela mostra e ninguém confere.
 
-1. Autor de registro que move dinheiro ou libera algo (estorno, desconto, aprovação).
-2. Autor que a tela mostra a quem revisa (anotação clínica, mensagem, parecer): engana uma pessoa.
-3. O `update` que troca o autor de uma linha já existente do próprio atacante.
-4. O nome do autor guardado à parte (`criado_por_nome`), que a tela mostra e ninguém confere.
-
-Armadilhas:
-
-- A resposta do `return=representation` já mostra o autor gravado, mas a prova é a leitura separada de
-  quem tem direito (regra 9).
-- Apague a linha forjada no fim (como quem criou, ou pelo banco local) e cite em `undo`.
+Armadilhas: a resposta da criação já mostra o autor gravado, mas a prova é a leitura separada de quem tem
+direito (regra 9); e o registro forjado é apagado no fim e citado em `undo`.
 
 ## Como consertar
 
-**Quem chama.** Liste quem grava a tabela: a tela (`grep -rn "from('anotacoes')" src`), as Edge Functions
-(as com chave de serviço gravam o autor de propósito: o `auth.uid()` delas é nulo) e as RPCs e gatilhos que
-inserem nela. Anote qual caminho manda o autor de outra pessoa com direito (a Edge que registra em nome de
-quem chamou).
+**Quem chama.** Liste quem grava aquele dado: a tela, as rotas e funções do servidor, os gatilhos. Anote
+qual caminho grava, com direito, em nome de outra pessoa (a função do servidor que registra em nome de
+quem a chamou): ela continua podendo.
 
-**O conserto mínimo**, numa migration nova: um gatilho que decide o autor pela sessão, no `insert`, e o
-mantém no `update`.
+**O conserto mínimo.** O autor sai da sessão na criação e não muda depois, qualquer que seja o que veio no
+pedido. No Postgres, numa migration nova:
 
 ```sql
 create or replace function public.autor_da_sessao()
 returns trigger language plpgsql set search_path = '' as $$
 begin
   if (select auth.role()) = 'service_role' then
-    return new;                            -- a Edge com chave de serviço diz em nome de quem grava
+    return new;                            -- o servidor diz em nome de quem grava
   end if;
   if tg_op = 'INSERT' then
     new.criado_por := (select auth.uid());
@@ -103,27 +94,24 @@ create trigger anotacoes_autor_da_sessao before insert or update on public.anota
   for each row execute function public.autor_da_sessao();
 ```
 
-O nome à parte sai da mesma fonte: `new.criado_por_nome := (select nome from public.perfis where id =
-new.criado_por);`. Na RPC com `p_usuario`, compare antes de gravar:
-
-```sql
-if p_usuario is distinct from (select auth.uid()) then
-  raise exception 'p_usuario precisa ser quem chama' using errcode = '42501';
-end if;
-```
+A função que recebe o usuário por parâmetro compara antes de gravar (`if p_usuario is distinct from
+(select auth.uid()) then raise exception ...`), e o nome à parte sai da mesma fonte que o id. No Firebase,
+a regra exige `request.resource.data.autorId == request.auth.uid` na criação e
+`request.resource.data.autorId == resource.data.autorId` na edição. Numa API própria, a rota ignora o
+autor do corpo e grava `req.usuario.id`.
 
 **Sem quebrar quem está no ar.**
 
-- O gatilho sobrescreve sem erro: a tela antiga que manda `criado_por` (com o próprio id) continua
-  funcionando. A RPC que passa a recusar só recusa o pedido forjado, porque a tela legítima manda o id de
-  quem está logado; confira no front antes.
-- Não mude o `default` nem tire a coluna: o gatilho decide, e o resto do esquema fica igual.
+- O gatilho sobrescreve sem erro: a tela antiga que manda o autor (com o próprio id) continua funcionando.
+  A função que passa a recusar só recusa o pedido forjado, porque a tela legítima manda o id de quem está
+  logado; confira no front antes.
+- Não mude o padrão da coluna nem a tire: o gatilho decide, e o resto do esquema fica igual.
 
 ## Como provar que fechou
 
-- **O ataque recusado:** o mesmo `POST` da recepção com `"criado_por":"{{usuario_a}}"` grava a linha com o
-  id da própria recepção, lido pelo dono da empresa A; a RPC com `p_usuario` de outra pessoa responde erro e
-  nada é gravado.
+- **O ataque recusado:** o mesmo `POST` da recepção com `"criado_por":"{{usuario_a}}"` grava o registro com
+  o id da própria recepção, lido pelo dono da empresa A; a função com o usuário de outra pessoa responde
+  erro e nada é gravado.
 - **O controle ainda passa:** a recepção grava a anotação pela tela e o autor lido é ela; o dono lê as
-  anotações com os autores de antes intactos; e a Edge com chave de serviço que registra em nome de quem a
-  chamou continua gravando o autor que ela decide.
+  anotações com os autores de antes intactos; e o caminho do servidor que registra em nome de quem o chamou
+  continua gravando o autor que ele decide.

@@ -142,7 +142,7 @@ test('o brief traz o furo, onde está, a prova, quem continua conseguindo, o con
   assert.match(t, /`dono-a` lê `itens` \(`id=eq\.\{\{item_a\}\}`\)/);
   // O conserto: o do achado e as duas seções da classe.
   assert.match(t, /quem inspecionou propôs: policy por empresa em itens\./);
-  assert.match(t, /### Como consertar: Tabela ou view que não separa/);
+  assert.match(t, /### Como consertar: A regra de acesso não separa um cliente do outro/);
   assert.match(t, /### Como provar que fechou/);
   // As regras da casa e o fim.
   assert.match(t, /Migration compatível com o app no ar/);
