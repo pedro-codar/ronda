@@ -109,7 +109,7 @@ própria, um middleware `exigeRecurso('teleconsulta')` nas rotas do módulo, com
 
 ## Como provar que fechou
 
-- **O ataque recusado:** a mesma chamada da empresa sem o recurso (o mesmo estado da comprovação) recebe o
+- **A tentativa recusada:** a mesma chamada da empresa sem o recurso (o mesmo estado da comprovação) recebe o
   erro, e a leitura depois não mostra nada gravado.
 - **O controle ainda passa:** a empresa A, com o plano devolvido, faz a mesma chamada e o efeito aparece na
   leitura (desfeito no fim); a leitura dos dados antigos continua para a empresa sem o recurso.

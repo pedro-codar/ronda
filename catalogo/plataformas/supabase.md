@@ -13,7 +13,8 @@ que ajudar a reconhecer a vulnerabilidade no projeto, e pule o que não se aplic
 Três coisas valem para tudo o que vem abaixo:
 
 - **O estado que roda vale mais que o arquivo.** Uma migration antiga não é o estado atual: a policy ou a
-  função pode ter sido trocada depois. Leia o banco local, sempre numa transação só de leitura:
+  função pode ter sido trocada depois. Com o Supabase local de pé, leia o banco, sempre numa transação só de
+  leitura:
 
   ```sh
   docker exec $(docker ps -qf name=supabase_db_<project_id>) psql -U postgres -At \
@@ -22,10 +23,12 @@ Três coisas valem para tudo o que vem abaixo:
 
   O `project_id` está no `supabase/config.toml`; o corpo de uma função sai de
   `select pg_get_functiondef('public.<nome>'::regproc);` (com sobrecarga, `'public.<nome>(<tipos>)'::regprocedure`).
-- **O local não é a produção.** O `supabase/config.toml` descreve o Auth, a API e o Realtime do ambiente
-  local; na produção, as mesmas chaves ficam no painel e podem ser diferentes (a confirmação de e-mail, por
-  exemplo, nasce desligada no local e ligada no projeto hospedado). O que depende do painel sai com o
-  veredito do local e uma dúvida: "conferir a configuração de produção".
+  Sem o local, o retrato é o das migrations do código que está no ar, lidas em ordem: a última que toca um
+  objeto é a que vale.
+- **O `config.toml` não é o painel.** O `supabase/config.toml` descreve o Auth, a API e o Realtime do
+  ambiente local; no projeto hospedado, as mesmas chaves ficam no painel e podem ser diferentes (a
+  confirmação de e-mail, por exemplo, nasce desligada no local e ligada no projeto hospedado). O achado que
+  depende disso diz que vale conferir a configuração de lá.
 - **A chave pública é pública.** A `anon` (ou a `publishable`, `sb_publishable_...`) vai em todo app e não
   é achado. Quem protege o banco é o RLS; o que importa é o que os papéis `anon` e `authenticated`
   conseguem fazer com ela.
@@ -39,6 +42,36 @@ nasce ali, e toda função nasce com EXECUTE para `PUBLIC`. Ou seja: o que não 
 que separa uma empresa da outra é o RLS das tabelas, a conferência dentro das funções `SECURITY DEFINER`,
 as policies do `storage.objects` e do `realtime.messages`, e o código das Edge Functions que usam a chave
 de serviço. Cada armadilha abaixo é um desses lugares.
+
+## A comprovação num projeto Supabase
+
+A comprovação segue as regras do [`_COMO-USAR.md`](../_COMO-USAR.md) e termina gravada como evidência
+(`ronda evidencia grava`). No Supabase, o Claude conversa com o sistema do jeito que o app conversa, e o
+`via` da evidência diz qual foi:
+
+- **`http`:** a API do projeto, com o cabeçalho `apikey` (a chave pública) e o `Authorization: Bearer` da
+  conta de teste: `/rest/v1/<tabela>`, `/rest/v1/rpc/<função>`, `/functions/v1/<nome>`,
+  `/storage/v1/object/...`, `/auth/v1/...`. É a forma da notação dos exemplos das classes.
+- **`sdk`:** o `@supabase/supabase-js` com a chave pública e o login da conta de teste, quando o caminho
+  da tela é mais fácil de repetir pela SDK (`.from()`, `.rpc()`, `functions.invoke()`, `storage.from()`).
+- **`websocket`:** o Realtime, com a dona e a outra conta assinando o mesmo canal ao mesmo tempo.
+- **`sql`:** a leitura do estado (as consultas desta página). Cuidado: o `psql -U postgres` passa por cima
+  de todo RLS, então o que ele lê não diz nada sobre o que a conta de teste lê. Para ver o banco com os
+  olhos de uma conta, no local, simule o papel numa transação que se desfaz:
+
+  ```sql
+  begin;
+  set local role authenticated;
+  set local request.jwt.claims = '{"sub":"<id da conta de teste>","role":"authenticated"}';
+  select count(*) from public.pacientes;   -- o que essa conta veria pela API
+  rollback;
+  ```
+
+  Vale como conferência; a comprovação de verdade é a do caminho que o app usa.
+
+As contas de teste nascem pelo cadastro normal do app (a tela, ou o `/auth/v1/signup` que ela chama), com
+e-mail de domínio de teste. A chave de serviço (`service_role`, `sb_secret_...`) nunca entra numa
+comprovação: ela passa por cima de tudo e não prova nada sobre quem não a tem.
 
 ## As armadilhas
 
@@ -301,9 +334,10 @@ select policyname, cmd, roles, qual, with_check
   from pg_policies where schemaname = 'realtime' and tablename = 'messages';
 ```
 
-No app, cada `.channel(` mostra o nome do canal, como ele é montado e se é privado. A comprovação é pelo
-`canal` do Ronda, descrito na classe. A recusa de canal público para o projeto inteiro é uma opção do
-painel: no local ela não aparece, e fica como dúvida de produção.
+No app, cada `.channel(` mostra o nome do canal, como ele é montado e se é privado. A comprovação abre o
+mesmo canal como a dona e como a outra conta, ao mesmo tempo; a dona provoca a mudança, e a evidência
+(`via: websocket`) guarda o que cada uma recebeu. A recusa de canal público para o projeto inteiro é uma
+opção do painel: no local ela não aparece, e o achado diz que vale conferir lá.
 
 ### Edge Function com `verify_jwt = false`, ou com a chave de serviço confiando no corpo
 
@@ -393,8 +427,9 @@ O Auth tem limites próprios (`[auth.rate_limit]`: `sign_in_sign_ups`, `token_ve
 `sms_sent`); as funções do banco e as Edge Functions não têm nenhum. O código curto conferido numa função
 `rpc` aberta, e a Edge que manda e-mail, mensagem ou chama IA a cada pedido, só têm o limite que o projeto
 escreveu. No local, confira se o limite chega mesmo ao contêiner do Auth (`docker inspect` do
-`supabase_auth_<project_id>`, variáveis `GOTRUE_RATE_LIMIT_*`): sem elas, o local não limita e o veredito vem
-com uma dúvida de produção.
+`supabase_auth_<project_id>`, variáveis `GOTRUE_RATE_LIMIT_*`): sem elas, o local não limita, e o achado diz
+que vale conferir o limite do projeto hospedado. Repetir pedidos ao Auth nunca é em massa, e nunca dispara
+e-mail para gente de verdade: o domínio é de teste.
 
 ### O grant de `UPDATE` vale para a tabela inteira
 
@@ -469,7 +504,7 @@ coisa: confere erros nas funções em plpgsql, não a segurança.
 | `extension_in_public` | Extensão instalada no `public` | [sem-autenticacao](../sem-autenticacao.md) |
 
 O painel do projeto hospedado mostra também avisos do Auth (a proteção contra senha vazada desligada, poucos
-fatores de login, a validade longa do código por e-mail). Eles são configuração da produção, não do código:
-viram dúvida de produção no relatório, e o da validade longa conversa com
+fatores de login, a validade longa do código por e-mail). Eles são configuração do painel, não do código: o
+achado diz que vale conferir lá, e o da validade longa conversa com
 [sem-limite-de-repeticao](../sem-limite-de-repeticao.md). Os nomes dos avisos podem mudar entre versões do
 Supabase; o que vale é o assunto de cada um.

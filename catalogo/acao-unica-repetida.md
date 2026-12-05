@@ -120,7 +120,7 @@ usado_em IS NULL` e a contagem de linhas afetadas fazem o papel, com o índice �
 
 ## Como provar que fechou
 
-- **O ataque recusado:** o mesmo `--repetir 2` da mesma conta dá o efeito uma vez só (a segunda recebe o
+- **A tentativa recusada:** o mesmo `--repetir 2` da mesma conta dá o efeito uma vez só (a segunda recebe o
   erro), o vale numa segunda consulta é recusado, e a leitura da empresa A mostra um desconto, não dois.
 - **O controle ainda passa:** o primeiro uso de um vale novo, pela `recepcao-a` e pela tela, funciona e a
   empresa A lê o desconto; o aviso com um evento novo é processado; e o reenvio do mesmo evento recebe 2xx

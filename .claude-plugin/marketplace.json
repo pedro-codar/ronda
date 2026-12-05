@@ -4,13 +4,13 @@
     "name": "Pedro Codar"
   },
   "metadata": {
-    "description": "O plugin Ronda: inspeção de segurança de projetos Supabase."
+    "description": "O plugin Ronda: inspeção de segurança de qualquer projeto, em linguagem de negócio."
   },
   "plugins": [
     {
       "name": "ronda",
       "source": "./",
-      "description": "Inspeção de segurança de projetos Supabase no ambiente local, com conserto e reteste."
+      "description": "Inspeção de segurança de qualquer projeto: o negócio no centro, cada parte do sistema conferida, comprovação com o sim da pessoa, conserto e painel."
     }
   ]
 }

@@ -127,7 +127,7 @@ rota pula.
 
 ## Como provar que fechou
 
-- **O ataque recusado:** a mesma requisição da empresa B (e a sem login) devolve 200 com `[]` (ou 403, ou
+- **A tentativa recusada:** a mesma requisição da empresa B (e a sem login) devolve 200 com `[]` (ou 403, ou
   404 numa API própria), sem o canário; a escrita cruzada não muda nada (a A lê o paciente igual ao "antes").
 - **O controle ainda passa:** a empresa A, pela mesma requisição, recebe o canário; o papel restrito da A
   que tem direito ao dado também (`req --area <área> --como recepcao-a GET

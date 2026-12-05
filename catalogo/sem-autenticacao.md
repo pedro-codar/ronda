@@ -112,7 +112,7 @@ rotas públicas ficam numa lista explícita.
 
 ## Como provar que fechou
 
-- **O ataque recusado:** a mesma requisição `sem-login` recebe 401 ou 403 (função: `permission denied for
+- **A tentativa recusada:** a mesma requisição `sem-login` recebe 401 ou 403 (função: `permission denied for
   function`; tabela: `permission denied for table`; Edge ou rota: 401), sem a marca da empresa A.
 - **O controle ainda passa:** a empresa A, logada, pela mesma requisição, recebe o canário; e o que o
   perfil declara público (a página pública, o cadastro, o webhook com o segredo) continua respondendo.

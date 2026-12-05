@@ -370,8 +370,6 @@ export interface CodigoLido {
   fetch_ok_em?: string;
   /** A versão lida antes desta, quando a produção andou. */
   anterior?: { commit: string; curto: string; data?: string };
-  /** As migrations da branch de produção que o projeto no ar ainda não tem (só com o Supabase CLI já ligado). */
-  migrations_fora_do_ar?: { conferido_em: string; faltam: string[] };
 }
 
 export function pastasDaProducao(dadosDir: string) {
@@ -516,7 +514,6 @@ export function prepararCodigo(r: { raiz: string; rondaDir: string; dadosDir: st
     fetch,
     ...(fetchOkEm ? { fetch_ok_em: fetchOkEm } : {}),
     ...(anterior ? { anterior } : {}),
-    ...(antes?.migrations_fora_do_ar && antes.commit === commit ? { migrations_fora_do_ar: antes.migrations_fora_do_ar } : {}),
   };
   writeFileAtomic(p.estado, `${JSON.stringify(c, null, 2)}\n`);
   return c;
@@ -565,11 +562,10 @@ export function fraseDoAr(c: CodigoLido | undefined): string {
 
 export interface AreaParaConferir {
   nome: string;
-  tabelas: readonly string[];
-  funcoes: readonly string[];
-  edges: readonly string[];
-  buckets: readonly string[];
-  app: readonly string[];
+  /** Os arquivos ou pastas das partes da área (o "onde" de partes.json). */
+  caminhos: readonly string[];
+  /** Os nomes das partes como estão no código: um arquivo de esquema (SQL, Prisma, regras) que cita um deles toca a área. */
+  nomes: readonly string[];
 }
 
 /** Os arquivos que mudaram entre dois commits, relativos à pasta do projeto (num monorepo, só os dela). */
@@ -587,20 +583,21 @@ export function mudouEntre(git: Git, de: string, para: string): string[] | undef
 const escapar = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * O que, entre os arquivos que mudaram, toca a área: o app dela, as Edges dela (e o _shared, se ela tem Edge), e as
- * migrations ou schemas que citam uma tabela, função ou bucket dela. `lerSql` lê o texto da migration na versão nova.
+ * O que, entre os arquivos que mudaram, toca a área: o que está nos caminhos das partes dela, e o arquivo de esquema
+ * (SQL, Prisma, regras do banco) que cita o nome de uma parte dela. `lerTexto` lê o arquivo na versão nova.
  */
-export function tocaAArea(a: AreaParaConferir, arquivos: readonly string[], lerSql: (arq: string) => string | undefined, projetoInteiro = false): string[] {
-  const nomes = [...a.tabelas, ...a.funcoes, ...a.buckets].map((n) => n.replace(/^[a-z_]+\./, '').replace(/^bucket:/, '')).filter(Boolean);
+export function tocaAArea(a: AreaParaConferir, arquivos: readonly string[], lerTexto: (arq: string) => string | undefined): string[] {
+  const nomes = a.nomes.map((n) => n.replace(/^[a-z_]+\./i, '').trim()).filter((n) => n.length >= 3 && /^[\w-]+$/.test(n));
   const re = nomes.length ? new RegExp(`(^|[^A-Za-z0-9_])(${nomes.map(escapar).join('|')})(?![A-Za-z0-9_])`, 'i') : undefined;
   return arquivos.filter((f) => {
-    if (a.app.some((p) => { const x = p.replace(/\/+$/, ''); return f === x || f.startsWith(`${x}/`); })) return true;
-    const edge = /^supabase\/functions\/([^/]+)\//.exec(f)?.[1];
-    if (edge) return a.edges.includes(edge) || (edge === '_shared' && a.edges.length > 0);
-    if (f === 'supabase/config.toml') return projetoInteiro;
-    if (/^supabase\/(migrations|schemas)\/.+\.sql$/.test(f) && re) {
-      const sql = lerSql(f);
-      return sql !== undefined && re.test(sql);
+    const noCaminho = a.caminhos.some((p) => {
+      const x = p.replace(/^\.\//, '').replace(/\/+$/, '');
+      return x !== '' && (f === x || f.startsWith(`${x}/`));
+    });
+    if (noCaminho) return true;
+    if (/\.(sql|prisma|rules|graphql|gql)$/i.test(f) && re) {
+      const t = lerTexto(f);
+      return t !== undefined && re.test(t);
     }
     return false;
   });
@@ -615,7 +612,7 @@ export function areasDesatualizadas(
   areas: readonly AreaParaConferir[],
   olhadas: ReadonlyMap<string, { commit?: string }>,
   atual: CodigoLido | undefined,
-  opcoes: { git?: Git; projetoInteiro?: string } = {},
+  opcoes: { git?: Git } = {},
 ): Map<string, string[]> {
   const out = new Map<string, string[]>();
   if (atual?.origem !== 'producao' || !atual.commit) return out;
@@ -627,7 +624,7 @@ export function areasDesatualizadas(
     if (!porCommit.has(de)) porCommit.set(de, mudouEntre(git, de, atual.commit));
     const mudou = porCommit.get(de);
     if (!mudou?.length) continue;
-    const tocados = tocaAArea(a, mudou, (f) => texto(join(atual.pasta, ...f.split('/'))), a.nome === (opcoes.projetoInteiro ?? 'projeto-inteiro'));
+    const tocados = tocaAArea(a, mudou, (f) => texto(join(atual.pasta, ...f.split('/'))));
     if (tocados.length) out.set(a.nome, tocados);
   }
   return out;
@@ -656,49 +653,4 @@ export function correcaoPublicada(git: Git, commit: string, ref: string): boolea
     const na = tenta(git, ['rev-parse', '--verify', '--quiet', `${commit}:${f}`]);
     return na !== undefined && na === tenta(git, ['rev-parse', '--verify', '--quiet', `${ref}:${f}`]);
   });
-}
-
-// ---------------------------------------------------------------------------------------------------------
-// 5. As migrations da produção que o projeto no ar ainda não tem (opcional: só com o Supabase CLI já ligado)
-
-/** As versões que o `supabase migration list` mostra na coluna do projeto no ar (Remote). */
-export function versoesNoAr(saida: string): Set<string> {
-  const out = new Set<string>();
-  for (const linha of saida.split(/\r?\n/)) {
-    const partes = linha.split('|').map((x) => x.trim());
-    if (partes.length < 2) continue;
-    if (/^\d{6,}$/.test(partes[1]!)) out.add(partes[1]!);
-  }
-  return out;
-}
-
-/**
- * As migrations da branch de produção que ainda não foram aplicadas no projeto no ar. Só roda se o Supabase CLI já
- * está ligado ao projeto (`supabase/.temp/project-ref` na pasta) e o `supabase migration list --linked` responde
- * sem pedir nada; senão, undefined (nada a dizer).
- */
-export function migrationsForaDoAr(raiz: string, arvore: string, rodar: (args: string[]) => string = rodarSupabase(raiz)): string[] | undefined {
-  if (!existsSync(join(raiz, 'supabase', '.temp', 'project-ref'))) return undefined;
-  let saida: string;
-  try {
-    saida = rodar(['migration', 'list', '--linked']);
-  } catch {
-    return undefined;
-  }
-  const noAr = versoesNoAr(saida);
-  if (!noAr.size) return undefined;
-  const dir = join(arvore, 'supabase', 'migrations');
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((n) => n.endsWith('.sql'))
-    .sort()
-    .filter((n) => {
-      const v = /^(\d{6,})_/.exec(n)?.[1];
-      return v !== undefined && !noAr.has(v);
-    });
-}
-
-function rodarSupabase(raiz: string) {
-  return (args: string[]) =>
-    execFileSync('supabase', [...args, '--workdir', raiz], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 45_000, env: { ...process.env, CI: '1' } });
 }

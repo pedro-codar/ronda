@@ -4,7 +4,7 @@
 olhar. É por ela que o Claude escolhe as classes de uma inspeção.>
 
 <!-- O modelo de toda página do catálogo. As cinco seções `##` abaixo são fixas, nesta ordem, e nenhuma
-     outra entra (o `test/catalogo.test.ts` e o `catalogo propor` recusam). Dentro delas, use `###` à
+     outra entra (o `test/catalogo.test.ts` recusa). Dentro delas, use `###` à
      vontade. A página é CONHECIMENTO, não roteiro: o Claude da pessoa já conhece o repositório dela; a
      página ensina o jeito de errar, para ele reconhecer o equivalente lá, em qualquer stack.
      Exemplos com domínio neutro inventado (uma clínica, uma escola, uma loja, um SaaS): nada de um
@@ -81,5 +81,5 @@ req --area <área> --como empresa-b GET '<o mesmo caminho>'
      caminhos que o "Quem chama" achou. Se o controle quebrou, o conserto não fechou: quebrou o app.
      Os dois rótulos abaixo são lidos pelo código: mantenha-os como estão. -->
 
-- **O ataque recusado:** <a mesma requisição de quem não tem direito, e o que ela recebe agora>
+- **A tentativa recusada:** <a mesma requisição de quem não tem direito, e o que ela recebe agora>
 - **O controle ainda passa:** <a requisição de quem tem direito, e o que ela continua recebendo>

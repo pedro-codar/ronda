@@ -1,6 +1,9 @@
 {
   "name": "ronda",
-  "version": "0.3.0",
-  "description": "Inspeção de segurança de projetos Supabase. Sem preparação, lê o código e prova sem login o que qualquer um lê no seu projeto; com Docker, prova cada furo no ambiente local, propõe o conserto e prova de novo que fechou.",
-  "author": { "name": "Pedro Codar" }
+  "version": "1.2.0",
+  "description": "Inspeção de segurança de qualquer projeto, pelo Claude Code: aprende o negócio do sistema, percorre cada parte com o catálogo de vulnerabilidades, comprova com o sim da pessoa, propõe o conserto e mostra tudo num painel em linguagem de negócio.",
+  "author": {
+    "name": "Pedro Codar"
+  },
+  "repository": "https://github.com/pedro-codar/ronda"
 }

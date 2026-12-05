@@ -111,7 +111,7 @@ aceita caminho relativo (começa com `/` e não com `//`), e a busca usa a mesma
 
 ## Como provar que fechou
 
-- **O ataque recusado:** o mesmo pedido de nova senha com o retorno de fora gera um link que manda para o
+- **A tentativa recusada:** o mesmo pedido de nova senha com o retorno de fora gera um link que manda para o
   endereço padrão do app, não para fora; a gravação com `javascript:` responde 400 e a linha fica igual.
 - **O controle ainda passa:** o mesmo par com o retorno legítimo manda para o app; a troca de foto pela
   tela grava e exibe; e a função continua buscando o endereço permitido.

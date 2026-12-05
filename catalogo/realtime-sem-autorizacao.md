@@ -146,7 +146,7 @@ conserto da regra fecha os dois.
 
 ## Como provar que fechou
 
-- **O ataque recusado:** o mesmo `canal`, com as mesmas contas e a mesma provocação (o `conserto refazer`
+- **A tentativa recusada:** o mesmo `canal`, com as mesmas contas e a mesma provocação (o `conserto refazer`
   refaz o canal inteiro numa janela só, e a provocação junto): a entrada da outra conta é recusada, ou ela
   entra e não recebe nada, enquanto a dona, na mesma janela, recebe. Na escrita, o recado da outra conta não
   chega mais à dona.

@@ -31,33 +31,33 @@ Toda página tem a mesma forma (o [`_MODELO.md`](_MODELO.md)), para o Claude ach
 2. **O que é:** o conceito, sem stack, as variantes do mesmo erro e a regra de negócio que ele quebra.
 3. **Onde achar:** como costuma aparecer, em exemplos curtos de stacks diferentes, e o que não é achado.
    Os exemplos ilustram; o equivalente no projeto pode ter outro nome e outra forma.
-4. **Como provar:** a comprovação em linguagem simples, a prova do juiz, quando vazou e a sequência de `req`
-   (o controle primeiro, depois a comprovação).
+4. **Como provar:** a comprovação em linguagem simples, a prova do juiz, quando vazou e a sequência de pedidos
+   na notação dos exemplos (o controle primeiro, depois a tentativa).
 5. **Como consertar:** quem chama, o conserto mínimo (com código de uma stack e como fica nas outras) e como
    não quebrar quem está no ar.
-6. **Como provar que fechou:** a mesma comprovação recusada e o controle ainda passando.
+6. **Como provar que fechou:** a mesma tentativa recusada e o controle ainda passando.
 
 ## A comprovação
 
-Toda comprovação segue as mesmas regras, em toda classe:
+Toda comprovação segue as mesmas regras, em toda classe (a [skill](../skills/ronda/SKILL.md) as detalha):
 
-- **Só no sistema da própria pessoa**, no ambiente local (ou no laboratório do ar), nunca na produção de
-  ninguém.
-- **Com as contas de teste que o próprio Ronda criou** (as empresas A e B do cenário, as contas de cada
-  papel, a conta nova do cadastro público). Nunca com a conta de uma pessoa de verdade, nunca com dado de
-  cliente real.
-- **Nada destrutivo.** A leitura não muda nada. A escrita mexe só no dado de teste, guarda o "antes" e é
-  desfeita no fim. O lote que dispara serviço de fora (e-mail, mensagem, IA, cobrança) só com a aprovação
-  do dia.
-- **Controle e comprovação, os dois gravados.** Só conta o que tem as duas evidências do `req`: quem tem
-  direito consegue (o controle) e quem não tem também consegue (a comprovação). As regras 11 e 12 do juiz.
+- **Só no sistema da própria pessoa:** o que este repositório publica, ou o ambiente local dela, o que for o
+  caminho mais simples que dá uma resposta confiável. A escolha é do Claude, dentro destas regras. Onde uma página
+  diz "no sistema local da pessoa", leia "no sistema da própria pessoa". Nunca o sistema de outra pessoa.
+- **Com as contas de teste que o próprio Claude criou,** pelo caminho normal do app, com e-mail de domínio de
+  teste. Nunca a conta de uma pessoa de verdade, nunca dado de cliente real, nunca chave de serviço.
+- **Nada destrutivo.** A leitura não muda nada. A escrita mexe só no dado que as contas de teste criaram, guarda o
+  "antes" e é desfeita no fim. Nada em massa, nada que dispare e-mail, mensagem ou cobrança para gente de verdade.
+- **Com o sim da pessoa, uma vez só** (`ronda autorizar`). Sem ele, fica suspeita forte com o motivo.
+- **Controle e tentativa, os dois gravados** (`ronda evidencia grava`). Só conta o que tem as duas partes: quem tem
+  direito consegue (o controle) e quem não tem também consegue (a tentativa). As regras 11 e 12 do juiz.
 
 ## A ordem numa inspeção
 
 1. Leia o mapa do negócio do projeto e a abertura de cada classe; escolha as que valem na área.
 2. Para cada classe escolhida, reconheça no código da área o equivalente dos exemplos de **Onde achar**.
 3. Comprove pela página (**Como provar**).
-4. Todo `vazou` vira achado na hora (`achado novo`), com o conserto de **Como consertar** já adaptado ao
+4. Todo `vazou` vira evidência e achado na hora (`evidencia grava`, `achado novo --evidencia`), com o conserto de **Como consertar** já adaptado ao
    código do projeto: quem recebe o achado não precisa ser especialista para pedir ao Claude que aplique.
 5. Depois do conserto, **Como provar que fechou**: a mesma comprovação recusada e o controle ainda passando.
 
@@ -119,95 +119,44 @@ esta página", "As armadilhas" (cada uma com a sua linha `**Classe:**`) e, se a 
 dos avisos dela mapeados para as classes. Ela entra na lista acima, e o teste confere que cada
 `**Classe:**` aponta para uma classe que existe.
 
-## O cenário e o perfil do projeto
+## As contas de teste e a notação dos exemplos
 
-O `cenario criar` monta, no ambiente local do projeto, duas empresas de teste a partir do perfil
-(`<projeto>/.ronda/`): a **empresa A**, dona dos dados marcados, e a **empresa B**, outra cliente do mesmo
-sistema. O perfil diz como o projeto chama a empresa (clínica, escola, loja), quais são os papéis, onde o
-canário é gravado e quais objetos da empresa A ganham id marcado. O `cenario conferir` diz se está tudo lá;
-o `cenario apagar` desfaz.
-
-## O `req`
-
-Toda requisição de comprovação passa por ele (`node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" req ...`; nas páginas
-aparece só `req`). Ele fala só com a API local do projeto e grava a evidência: pedido, resposta, curl e, em
-toda escrita, as linhas de antes.
+As páginas escrevem a comprovação numa notação curta, a mesma em todas, para mostrar a ordem dos pedidos e quem faz
+cada um. Ela não é um comando: é a sequência que o Claude faz pelo caminho que escolher (HTTP, a SDK do provedor,
+o banco local) e depois grava como evidência.
 
 ```sh
-req --area <área> --como <quem> [--rotulo "<nome>"] [--repetir N [--paralelo]] [--header '<cabeçalho>'] \
-  [--autorizacao <nome>] <MÉTODO> '<caminho>' [--body '<json>' | --arquivo <arquivo> | --campo 'nome=valor'...]
+req --area <área> --como <quem> [--repetir N [--paralelo]] <MÉTODO> '<caminho>' [--body '<json>']
 ```
 
-- **`--como`:** `empresa-a` (o dono da empresa A, o controle de quase tudo), `empresa-b` (o dono da B),
-  `sem-login` (sem conta, só com o que o app público carrega), e a conta fixa de cada papel da empresa A que
-  o perfil declara, com o nome do papel: `<papel>-a` (nas páginas, `recepcao-a` é um papel restrito da
-  equipe e `paciente-a` um usuário do portal, os exemplos da clínica). O reteste só fecha um achado com a
-  MESMA conta que comprovou, por isso o perfil de dentro da empresa é sempre o fixo.
-- **`--como nova`:** qualquer um que se cadastra pelo cadastro público. É a última conta que o `req`
-  cadastrou com `{{email_novo}}` (abaixo); se ainda não há nenhuma, o `req` cadastra uma antes, numa
-  evidência própria. Se o cadastro local pede a confirmação do e-mail, o `req` segue o link que chegou à
-  caixa local (quem se cadastra é dono do e-mail que usou) e grava a confirmação noutra evidência; sem o
-  e-mail na caixa, ele recusa dizendo que a conta ficou sem confirmar. Na rodada e no achado, quem comprova
-  é `nova`, qualquer que seja o e-mail: o reteste fecha o achado com outra conta nova. Uma conta nova certa:
-  `--como <e-mail dela>`. O `cenario apagar` tira todas do ambiente local.
-- **Caminho, nunca URL**, entre aspas simples: a base é sempre a API local do projeto. Hoje ela é a do
-  Supabase local (`/rest/v1/...`, `/rest/v1/rpc/...`, `/functions/v1/...`, `/storage/v1/...`,
-  `/auth/v1/...`), e é por isso que a maioria dos exemplos das páginas tem essa forma. Numa API própria, o
-  caminho é a rota que a tela chama (`/api/pacientes/{{paciente_a}}`): as páginas mostram as duas formas
-  quando a diferença importa.
-- **Marcadores**, no caminho e no corpo: `{{empresa_a}}`, `{{empresa_b}}`, `{{usuario_a}}` e
-  `{{usuario_b}}` (os donos), `{{email_a}}`, `{{senha_a}}`, `{{email_b}}`, `{{email_inexistente}}`,
-  `{{canario_a}}` (o texto do canário) e `{{<objeto>_a}}` para cada objeto marcado do perfil (nas páginas,
-  `{{paciente_a}}`). A conta nova: `{{email_novo}}` gera, a cada `req`, um e-mail e uma senha que
-  ninguém usou (`{{senha_nova}}` no mesmo envio é a senha dele); o `req` imprime o e-mail e guarda o par em
-  `.ronda/dados/contas-novas.json`. Depois, `{{email_nova}}` e `{{senha_nova}}` são os da última conta nova
-  (ou da que manda, com `--como nova`). A senha nunca vai para a evidência.
+- **`--como`:** quem faz o pedido. `empresa-a` é a conta dona (o controle de quase tudo); `empresa-b`, a outra
+  conta, de outro cliente do mesmo sistema; `sem-login`, quem não tem conta (só com o que o app público carrega);
+  `<papel>-a`, uma conta de um papel da empresa da dona (nas páginas, `recepcao-a` é um papel restrito da equipe e
+  `paciente-a` um usuário do portal); `nova`, qualquer um que se cadastra pelo cadastro público. Todas são contas
+  de teste que o Claude criou; anote no aprendizado o e-mail (nunca a senha) para reaproveitar.
+- **O caminho** é o que a tela chama. Muitos exemplos têm a forma da API do Supabase (`/rest/v1/...`,
+  `/rest/v1/rpc/...`, `/functions/v1/...`, `/storage/v1/...`, `/auth/v1/...`); numa API própria, é a rota
+  (`/api/pacientes/{{paciente_a}}`), e as páginas mostram as duas formas quando a diferença importa.
+- **Marcadores:** `{{empresa_a}}` e `{{empresa_b}}` (os ids das empresas de teste), `{{usuario_a}}` e
+  `{{usuario_b}}` (as contas donas), `{{canario_a}}` (a marca no dado da dona), `{{<objeto>_a}}` (o id de um dado
+  da dona; nas páginas, `{{paciente_a}}`), `{{email_novo}}` (um e-mail de teste que ninguém usou) e `{{n}}` (o
+  número do envio, num pedido repetido).
 - **Id de ninguém**, para o diferencial: `00000000-0000-4000-8000-000000000000`.
-- **`--repetir N` e `--paralelo`:** limite de tentativas, repetição e corrida, numa evidência só. Sem
-  marca que muda, os N envios são iguais. Com `{{n}}` (o número do envio, de 1 a N, em qualquer lugar:
-  caminho, corpo, cabeçalho, campo) ou `{{email_novo}}` (uma conta nova por envio), cada envio leva os
-  valores dele, e a evidência guarda o que foi em cada um (`repeat.envios`) e as respostas diferentes
-  (`repeat.variantes`). É assim que se comprova a corrida de N cadastros contra um teto: N pedidos ou
-  cadastros com e-mails diferentes, ao mesmo tempo (o único do banco barra os iguais e esconde a
-  vulnerabilidade).
-- **Limite do login:** com o alvo no `/auth/v1/...`, o `req` mostra (e a evidência guarda) o limite de
-  tentativas que vale no local (`[auth.rate_limit]` do config.toml, ou o padrão do Supabase). Repetir menos
-  que ele não comprova nada (regra 8 do juiz).
-- **`--arquivo <caminho>`:** com `POST`, `PUT` ou `PATCH`, manda os bytes do arquivo como estão, como corpo
-  (o Storage aceita assim, sem multipart; o `req` não troca marca dentro do arquivo); o tipo vem da extensão
-  (ou de um `--header 'Content-Type: ...'`). A evidência guarda o nome, o tamanho, o tipo e o sha256, e o
-  conteúdo só quando é texto de até 2 000 bytes. O que subiu, o `cenario apagar` tira no fim (pela API,
-  como quem subiu).
-- **`--campo 'nome=valor'` e `--campo 'nome=@<arquivo>'`:** um formulário multipart (o que a tela manda com
-  `FormData`), no lugar do `--body` e do `--arquivo`; o valor aceita marcas, e `;type=<tipo>` depois do
-  arquivo troca o tipo da extensão. A evidência guarda cada campo, e o arquivo pelo mesmo resumo (com o
-  sha256). Um texto que começa com `@` vai escrito `\@`.
-- **`--autorizacao <nome>`:** o Authorization próprio que o projeto aceita além do login (token de parceiro,
-  chave de API do próprio projeto), só quando o cenário o declara em `"autorizacoes"` e só com `--como
-  sem-login` (ele entra no lugar do login). A trava recusa a chave de serviço, a chave secreta, a chave
-  "live" de um provedor e o token de um ambiente de fora. O valor nunca vai para a evidência (o curl usa
-  `$AUTORIZACAO_<NOME>`, do `token`). O `--header Authorization` continua recusado.
-- **Serviço de fora:** a rota, a função do banco ou o gatilho que fala com e-mail, mensagem, IA ou cobrança
-  sai da máquina. O `req` confere antes de mandar: uma requisição pontual passa com aviso; o lote
-  (`--repetir`), só com a aprovação do dia que a pessoa dá (`aprovar lote <alvo> --vezes N --por "<quem>"`).
-  Sem ela, ele recusa e deixa a pendência na caixa (o juiz, "Depois do veredito").
+- **`--repetir N` e `--paralelo`:** limite de repetição e corrida. A evidência guarda quantas vezes e quantos
+  status de cada tipo voltaram (`repeticoes`).
+- **`cenario apagar`**, nas páginas, é o desfazer: no fim, o Claude apaga o que as contas de teste criaram e grava
+  isso no `desfazer` da evidência.
 
-## O `canal`
+## A evidência
 
-O `req` do tempo real (`node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" canal ...`): abre o WebSocket do Realtime
-local como cada conta de `--como` (repita a opção: a dona e a conta que comprova ouvem juntas, na mesma
-janela), assina uma tabela publicada (`--tabela`, com `--filtro` e `--evento`) ou um tópico (`--topico`, com
-`--privado`), escuta `--segundos` e grava uma evidência por conta: a entrada (sem o token), o que chegou e
-os canários. A provocação vai no mesmo comando, depois que todos entraram: `--provocar-como <conta>` com
-`<MÉTODO> <caminho>` (pelo `req`, numa evidência própria) ou com `--presenca <json>`. As marcas valem como
-no `req`. O jeito de comprovar está em [`realtime-sem-autorizacao`](realtime-sem-autorizacao.md).
+Toda comprovação termina gravada (`ronda evidencia grava --arquivo <json>`; o formato está em
+[`FORMATOS.md`](../skills/ronda/FORMATOS.md)). Ela guarda a prova, o veredito e cada passo: o **controle** (o que
+quem tem direito vê), a **tentativa** (o que a outra conta conseguiu) e, na escrita, o **desfazer**; cada passo com
+o pedido (a via, o método, o endereço, o corpo) e a resposta (o status e o corpo, cortado se for grande). Segredos
+(senha, token, chave, cookie) saem mascarados antes de gravar. O achado `comprovada` cita a evidência
+(`--evidencia E-NNN`); sem ela, é suspeita forte com o motivo.
 
-```sh
-canal --area <área> --como empresa-a --como empresa-b --tabela <tabela> --filtro 'clinica_id=eq.{{empresa_a}}' \
-  --provocar-como empresa-a PATCH '/rest/v1/<tabela>?id=eq.{{<objeto>_a}}' --body '{"<coluna>":"{{canario_a}}"}'
-```
-
-## Ler o estado local (só leitura)
+## Ler o estado (só leitura)
 
 O que vale é o estado que está rodando, não o arquivo antigo: a migration velha não é o estado atual, e a
 regra ou a função pode ter sido trocada depois. Leia sempre sem escrever:
@@ -285,67 +234,25 @@ Vale para toda classe, e cada página só diz o que é dela:
 6. **Provar que fechou**, pela página da classe: a mesma comprovação recusada, o controle ainda passando, e
    cada caminho do passo 1 ainda funcionando para quem tem direito.
 
-## Local × produção
+## O que está no ar
 
-O local comprova o código: tabelas, regras de acesso, funções, gatilhos, rotas e o que está versionado no
-repositório. Não comprova a configuração que só existe no painel da produção: limites e confirmação de
-e-mail do login, URLs de retorno permitidas, buckets e segredos criados à mão. Achado que depende disso sai
-com o veredito do local e uma dúvida: "vale no local; conferir a configuração de produção".
+A inspeção lê o código do que está publicado (`ronda producao`), não a pasta de trabalho. A comprovação, no
+ambiente local, comprova o código: tabelas, regras de acesso, funções, gatilhos, rotas e o que está versionado no
+repositório. Não comprova a configuração que só existe no painel do provedor: limites e confirmação de e-mail do
+login, URLs de retorno permitidas, buckets e segredos criados à mão. O achado que depende disso diz que vale
+conferir a configuração de lá.
 
 ## O catálogo cresce
 
-Este catálogo, o do Ronda, é de todo projeto e é fixo: entra aqui só o que vale para qualquer um (um jeito
-de errar novo, uma armadilha de comprovação que leva a veredito errado, um conserto melhor), e só pelos
-mantenedores do Ronda. O que é de um projeto só (o nome da função de permissão dele, a tabela que guarda o
-papel, o caminho que a tela usa, o jeito de errar que só ele tem) vai para o perfil do projeto, em `.ronda/`,
-e a próxima inspeção daquele projeto lê de lá. O que é de um negócio só (quem pode o quê) vai para o mapa
-do negócio.
+Este catálogo, o do Ronda, é de todo projeto: entra aqui só o que vale para qualquer um (um jeito de errar novo,
+uma armadilha de comprovação que leva a veredito errado, um conserto melhor), e só pelos mantenedores do Ronda.
 
-## O catálogo do projeto aprende
-
-Cada projeto tem o seu catálogo, em `<projeto>/.ronda/catalogo/`, versionado no repositório dele junto com o
-resto do perfil. A inspeção o lê junto com este (`catalogo lista`, `catalogo ver <classe>`). Ele é do projeto:
-nada dele é enviado a lugar nenhum, e nada volta para o Ronda. Tem duas coisas:
-
-- **Aprendizado de uma classe que já existe** (do Ronda ou do projeto): `<classe>.aprendizado.md`, uma linha
-  datada por caso, `- (AAAA-MM-DD, <área>) <o caso>. Onde apareceu: <...>. Muda: <o que mudou no jeito de achar
-  ou de comprovar>.` Quem grava é a própria inspeção (`catalogo aprender`), sem perguntar, e o relatório da
-  rodada o cita. Ninguém apaga nem reescreve a linha de outra rodada; a que envelheceu ganha no fim
-  ` (superado em AAAA-MM-DD: <motivo>)`.
-- **Classe nova**: `<id>.md`, no formato do [`_MODELO.md`](_MODELO.md), que a pessoa aprovou. Ela nasce como
-  proposta (`catalogo propor`) na caixa de pendências, com o texto pronto e as opções aprovar, ajustar e
-  recusar, e só entra com a aprovação; vale a partir da rodada seguinte. O frontmatter opcional `tipos:`
-  (tabela, view, funcao, gatilho, edge, bucket) e `sinal:` (uma expressão regular procurada no nome e no código
-  do objeto) faz o `mapa` sugeri-la nos objetos certos.
-
-### As quatro condições do aprendizado
-
-Grava quando as **quatro** valem:
-
-1. **É deste projeto:** cita uma função, tabela, rota, papel ou jeito de errar daqui. O que vale para qualquer
-   projeto (o que é IDOR, que dois pedidos em paralelo passam juntos pela conferência antes do `insert`) já
-   está nas classes ou o Claude já sabe, e não entra.
-2. **Muda a próxima inspeção:** faz achar o que a página da classe não acharia, ou evita uma comprovação
-   errada ou inconclusiva (a armadilha que custou tempo nesta rodada).
-3. **Foi visto nesta rodada:** comprovado pelo `req` ou conferido no código ou no banco. Hipótese, dúvida e
-   "falta no cenário" não entram (vão para as Dúvidas do relatório).
-4. **Não repete a classe:** leia a página e o anexo antes. O mesmo padrão em outro objeto não entra, a não ser
-   que o jeito de achá-lo seja outro.
-
-Nunca entra: o achado em si (ele está nos achados), o problema do próprio Ronda (vai para o relatório) e o que
-é de um dia só.
-
-### As quatro condições da classe nova
-
-Propõe quando as **quatro** valem (o `catalogo propor` confere a primeira e a forma; as outras são suas):
-
-1. **Vazou nesta máquina:** um `vazou` pelas regras do juiz (controle e comprovação gravados pelo `req`, a
-   marca da empresa A onde não devia), numa rodada fechada, com o achado registrado. Hipótese não vira classe.
-2. **Nenhuma classe cobre bem:** nem do Ronda nem do projeto. A vulnerabilidade veio da busca além do
-   catálogo (`fora-do-catalogo`, ou uma classe cujos exemplos não a reconheceriam), com um `kind`. Se uma
-   classe a reconheceria com um ajuste, é aprendizado dela, não classe nova.
-3. **É um jeito de errar, não um objeto:** vale para outros objetos do projeto (a próxima tabela, a próxima
-   rota). A vulnerabilidade de um objeto só é achado, não classe. O sinal mais forte é o mesmo `kind`
-   vazando em duas áreas: aí a proposta é automática (o `fechar` avisa e a inspeção propõe).
-4. **Ensina a próxima rodada sozinha:** a página diz como o erro costuma aparecer, como comprovar com
-   controle e comprovação, como consertar e como provar que fechou, sem depender desta conversa.
+- **O que é de um projeto só** (o nome da função de permissão dele, a tabela que guarda o papel, o alarme falso que
+  não deve voltar) vai para o aprendizado do projeto (`ronda aprendi`, em `.ronda/aprendizado.json`), e a próxima
+  inspeção daquele projeto lê de lá. O que é de um negócio só (quem pode o quê) vai para o mapa do negócio.
+- **O que é geral** (faria sentido num sistema de outro negócio e de outra tecnologia) vira proposta para o Ronda
+  (`ronda proposta nova`), só com o conceito: sem código, sem nome de tabela, sem endereço, sem dado. Ela só sai do
+  computador com o sim da pessoa. É assim que uma classe nova chega a este catálogo.
+- **O catálogo do projeto** (`<projeto>/.ronda/catalogo/`, da 0.x) continua sendo lido junto com este, se existir:
+  uma classe do projeto no formato do [`_MODELO.md`](_MODELO.md) e o anexo `<classe>.aprendizado.md`. Projeto novo
+  não precisa dele.

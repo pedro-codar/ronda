@@ -1,156 +1,169 @@
+// O mapa do negócio e a lista das partes: a forma, as regras ligadas aos achados e o inventário genérico.
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
 import { test } from 'node:test';
-import { classesDoCatalogo } from '../src/catalogo.ts';
-import { RONDA_DIR } from '../src/cli.ts';
-import {
-  avaliarFuncao,
-  avaliarTabela,
-  classesDoProjeto,
-  corpoEscreve,
-  fatos,
-  funcoesQueOlhamQuemChama,
-  mapaDaArea,
-  mapaDoProjeto,
-  mapaEmTexto,
-  olhaPapel,
-  parametros,
-  parametrosDeId,
-} from '../src/mapa.ts';
-import { col, descoberta, funcao, perfil, policy, tabela } from './fatos-de-teste.ts';
+import { conferirNegocio, estadoDaRegra, type Regra } from '../src/negocio.ts';
+import { partesDoEscopo, percentualConferido } from '../src/cobertura.ts';
+import { candidatosDoArquivo, candidatosSemParte, conferirPartes, partesAtivas, telasQueSumiram } from '../src/partes.ts';
 
-test('parametros lê a assinatura do Postgres, com VARIADIC e tipo com vírgula', () => {
-  assert.deepEqual(parametros(''), []);
-  assert.deepEqual(parametros('p_id uuid, p_valor numeric(10,2), VARIADIC p_papeis text[]'), [
-    { nome: 'p_id', tipo: 'uuid' },
-    { nome: 'p_valor', tipo: 'numeric(10,2)' },
-    { nome: 'p_papeis', tipo: 'text[]' },
-  ]);
-  assert.deepEqual(parametrosDeId({ argumentos: 'p_clinica uuid, p_texto text, p_pacientes_ids integer[]' }), ['p_clinica uuid', 'p_pacientes_ids integer[]']);
+const negocio = (regras: unknown[], extra: Record<string, unknown> = {}) => ({
+  versao: 1,
+  atores: [
+    { id: 'sem-login', nome: 'Visitante', pode: ['ver o catálogo'], nao_pode: ['ver pedidos'] },
+    { id: 'cliente', nome: 'Cliente', pode: ['ver os próprios pedidos'], nao_pode: ['ver pedido de outro cliente'] },
+  ],
+  valores: [{ nome: 'o preço do pedido' }],
+  regras,
+  ...extra,
 });
 
-test('quem olha quem chama: a sessão direto ou por uma função de apoio, em até três níveis', () => {
-  const fs = [
-    funcao('a', { corpo: 'select auth.uid()' }),
-    funcao('b', { corpo: 'select a()' }),
-    funcao('c', { corpo: 'select b()' }),
-    funcao('d', { corpo: 'select 1' }),
+test('o mapa do negócio: atores, regras com estado, e "quebrada" só com achado comprovado', () => {
+  assert.deepEqual(conferirNegocio(negocio([{ id: 'R-1', texto: 'Um cliente nunca vê o pedido de outro.', estado: 'nao-testada' }])).problemas, []);
+  const p = conferirNegocio(
+    negocio([
+      { id: 'R-1', texto: 'x', estado: 'de-pe' },
+      { id: 'R-1', texto: '', estado: 'talvez' },
+      { id: 'R-3', texto: 'y', estado: 'quebrada' },
+      { id: 'R-4', texto: 'z', estado: 'nao-testada', atores: ['fantasma'] },
+    ]),
+  ).problemas.join('\n');
+  assert.match(p, /"de pé" só depois de testada/);
+  assert.match(p, /id repetido/);
+  assert.match(p, /falta "texto"/);
+  assert.match(p, /"estado" é de-pe, quebrada, nao-testada/);
+  assert.match(p, /regra quebrada precisa do achado/);
+  assert.match(p, /cita um ator que não está/);
+  const suspeita = conferirNegocio(negocio([{ id: 'R-1', texto: 'x', estado: 'quebrada', achados: ['F-001'] }]), new Map([['F-001', { comprovada: false }]]));
+  assert.match(suspeita.problemas.join(), /"quebrada" só com prova/);
+  assert.deepEqual(conferirNegocio(negocio([{ id: 'R-1', texto: 'x', estado: 'quebrada', achados: ['F-001'] }]), new Map([['F-001', { comprovada: true }]])).problemas, []);
+  assert.match(conferirNegocio(negocio([])).problemas.join(), /nenhuma regra/);
+});
+
+test('o estado da regra acompanha os achados, mesmo com o mapa atrasado', () => {
+  const r = (estado: Regra['estado'], achados: string[] = []): Regra => ({ id: 'R-1', texto: 'x', estado, achados, testada_em: '2026-12-01' });
+  const achado = (x: Record<string, { aberto: boolean; comprovada: boolean }>) => (id: string) => x[id];
+  assert.equal(estadoDaRegra(r('de-pe', ['F-001']), achado({ 'F-001': { aberto: true, comprovada: true } })), 'quebrada');
+  assert.equal(estadoDaRegra(r('de-pe', ['F-001']), achado({ 'F-001': { aberto: true, comprovada: false } })), 'de-pe');
+  assert.equal(estadoDaRegra(r('quebrada', ['F-001']), achado({ 'F-001': { aberto: false, comprovada: true } })), 'de-pe');
+  assert.equal(estadoDaRegra(r('nao-testada'), achado({})), 'nao-testada');
+});
+
+test('as partes: áreas, ids únicos, toda parte numa área e toda área com parte; "fora" sempre com o motivo', () => {
+  const ok = { versao: 1, areas: [{ nome: 'pedidos', titulo: 'Pedidos' }], partes: [{ id: 'rota x', tipo: 'rota', nome: 'GET /x', area: 'pedidos' }] };
+  assert.deepEqual(conferirPartes(ok).problemas, []);
+  const p = conferirPartes({ ...ok, areas: [...ok.areas, { nome: 'Vazia', titulo: '' }], partes: [...ok.partes, { id: 'rota x', tipo: '', nome: 'y', area: 'nenhuma' }], fora: [{ nome: 'z' }] }).problemas.join('\n');
+  assert.match(p, /"nome" curto, minúsculo/);
+  assert.match(p, /falta "titulo"/);
+  assert.match(p, /id repetido/);
+  assert.match(p, /falta "tipo"/);
+  assert.match(p, /"area" precisa ser uma das "areas"/);
+  assert.match(p, /o motivo é obrigatório/);
+});
+
+test('o inventário genérico: SQL, Prisma, regras do Firestore, Express, Next, Python, PHP, rotas em texto e funções em pasta', () => {
+  const nomes = (arq: string, t: string) => candidatosDoArquivo(arq, t).map((c) => `${c.tipo} ${c.nome}`);
+  assert.deepEqual(nomes('db/1.sql', 'create table if not exists public."pedidos" (id int);\ncreate or replace function fecha_pedido(x int) returns void;\ncreate view resumo as select 1;'), ['tabela pedidos', 'view resumo', 'funcao fecha_pedido']);
+  assert.deepEqual(nomes('prisma/schema.prisma', 'model Pedido {\n id Int @id\n}\nmodel Cliente {\n}'), ['tabela Pedido', 'tabela Cliente']);
+  assert.deepEqual(nomes('firestore.rules', 'match /databases/{db}/documents {\n match /pedidos/{id} { allow read: if true; }\n}'), ['colecao pedidos']);
+  assert.deepEqual(nomes('src/app.ts', "app.get('/api/pedidos', h);\nrouter.post(\"/api/pedidos/:id/pagar\", h);"), ['rota GET /api/pedidos', 'rota POST /api/pedidos/:id/pagar']);
+  assert.deepEqual(nomes('app/api/pedidos/route.ts', 'export async function GET() {}\nexport const POST = async () => {}'), ['rota GET /api/pedidos', 'rota POST /api/pedidos']);
+  assert.deepEqual(nomes('pages/api/cupom.ts', 'export default function handler() {}'), ['rota /api/cupom']);
+  assert.deepEqual(nomes('api/main.py', '@app.get("/pedidos")\ndef x(): ...\nclass Pedido(db.Model):\n  pass'), ['rota GET /pedidos', 'tabela Pedido']);
+  assert.deepEqual(nomes('routes/web.php', "Route::post('/pedidos', [X::class, 'y']);"), ['rota POST /pedidos']);
+  assert.deepEqual(nomes('servidor.mjs', "const rotas = { 'GET /api/x': f, 'DELETE /api/x/:id': g };"), ['rota GET /api/x', 'rota DELETE /api/x/:id']);
+  assert.deepEqual(nomes('supabase/functions/cobrar/index.ts', 'Deno.serve(() => {})'), ['funcao cobrar']);
+  assert.deepEqual(nomes('supabase/functions/_shared/auth.ts', 'export const x = 1'), []);
+});
+
+test('o candidato que nenhuma parte cita é cobrado; o que está em "fora" ou numa nota, não', () => {
+  const cands = [
+    { tipo: 'tabela', nome: 'pedidos', arquivo: 'a' },
+    { tipo: 'tabela', nome: 'clientes', arquivo: 'a' },
+    { tipo: 'rota', nome: 'POST /api/pedidos', arquivo: 'b' },
+    { tipo: 'tabela', nome: 'logs', arquivo: 'a' },
+    { tipo: 'tabela', nome: 'tabela_de_teste', arquivo: 'a' },
   ];
-  assert.deepEqual([...funcoesQueOlhamQuemChama(fs)].sort(), ['a', 'b', 'c']);
-  assert.equal(corpoEscreve('-- insert into x\nselect 1'), false);
-  assert.equal(corpoEscreve('update public.consultas c set status = 1 where id = p_id'), true);
-  assert.equal(olhaPapel("tem_papel(clinica_id, 'dono')", perfil), true);
-  assert.equal(olhaPapel('clinica_id in (select minhas_clinicas())', perfil), false);
-});
-
-test('tabela sem RLS com grant para o anon é risco 1; com RLS e policy da empresa, risco 3', () => {
-  const aberta = tabela('consultas', { rls: false, grants: { anon: ['select'], authenticated: ['select'] } });
-  const d = descoberta({ tabelas: [aberta] });
-  const i = avaliarTabela(aberta, fatos(d, perfil));
-  assert.equal(i.risco, 1);
-  assert.match(i.motivos.join(' '), /sem RLS/);
-  assert.ok(i.classes.includes('sem-autenticacao'));
-
-  const fechada = tabela('consultas');
-  const d2 = descoberta({ tabelas: [fechada], policies: [policy('consultas', 'da_clinica')] });
-  const j = avaliarTabela(fechada, fatos(d2, perfil));
-  assert.equal(j.risco, 3);
-  assert.ok(!j.sinais.some((s) => /não olha quem chama/.test(s)), 'a policy chama a função que lê auth.uid()');
-});
-
-test('os sinais da tabela: policy true, sem empresa, escrita sem papel, colunas de negócio e autoria, FK cruzada', () => {
-  const t = tabela('consultas', {
-    colunas: [col('id'), col('clinica_id'), col('paciente_id'), col('valor', 'numeric'), col('criado_por'), col('telefone', 'text')],
-    chaves_estrangeiras: [{ colunas: ['paciente_id'], referencia: 'public.pacientes', colunas_ref: ['id'], ao_apagar: 'cascade' }],
+  const sem = candidatosSemParte(cands, {
+    partes: [
+      { id: 'tabela pedidos', tipo: 'tabela', nome: 'public.pedidos', area: 'x' },
+      { id: 'criar pedido', tipo: 'rota', nome: '/api/pedidos', area: 'x', nota: 'grava em logs também' },
+    ],
+    fora: [{ nome: 'tabela_de_teste', motivo: 'só nos testes' }],
   });
-  const pacientes = tabela('pacientes');
-  const d = descoberta({
-    tabelas: [t, pacientes],
-    policies: [policy('consultas', 'le_tudo', { comando: 'SELECT', using: 'true' }), policy('consultas', 'grava', { comando: 'UPDATE' })],
-    realtime: ['public.consultas'],
-  });
-  const i = avaliarTabela(t, fatos(d, perfil));
-  const sinais = i.sinais.join('\n');
-  assert.equal(i.risco, 2, 'USING true numa tabela de empresa: qualquer conta logada lê tudo');
-  assert.match(sinais, /USING\/WITH CHECK true/);
-  assert.match(sinais, /paciente_id → pacientes/);
-  assert.match(sinais, /colunas de negócio: valor/);
-  assert.match(sinais, /colunas de autoria: criado_por/);
-  assert.match(sinais, /restritas: telefone/);
-  assert.match(sinais, /Realtime/);
-  for (const c of ['valor-de-negocio-do-cliente', 'autoria-forjada', 'papel-so-na-tela', 'usuario-externo-como-equipe', 'realtime-sem-autorizacao']) assert.ok(i.classes.includes(c), c);
-
-  const sem = tabela('notas', { colunas: [col('id'), col('texto', 'text')] });
-  const d2 = descoberta({ tabelas: [sem], policies: [policy('notas', 'logado', { using: "auth.role() = 'authenticated'" })] });
-  assert.match(avaliarTabela(sem, fatos(d2, perfil)).sinais.join('\n'), /não diz de qual clínica é a linha/);
+  assert.deepEqual(sem.map((c) => c.nome), ['clientes']);
 });
 
-test('função: definer que recebe id é risco 2; o anon executa, risco 1; de gatilho, fora da API', () => {
-  const d = descoberta();
-  const f = fatos(d, perfil);
-  const guarda = avaliarFuncao(funcao('resumo', { argumentos: 'p_clinica uuid', security_definer: true, corpo: 'select count(*) from consultas where clinica_id = p_clinica' }), f);
-  assert.equal(guarda.risco, 2);
-  assert.ok(guarda.classes.includes('definer-sem-guarda'));
-  assert.match(guarda.sinais.join(' '), /não olha quem chama/);
-  assert.match(guarda.sinais.join(' '), /search_path/);
-
-  const anon = avaliarFuncao(funcao('existe', { argumentos: 'p_email text', security_definer: true, executa: { anon: true, authenticated: true } }), f);
-  assert.equal(anon.risco, 1);
-  assert.ok(anon.classes.includes('enumeracao-de-contas'));
-
-  const gat = avaliarFuncao(funcao('novo_usuario', { retorno: 'trigger', security_definer: true, corpo: "new.raw_user_meta_data->>'clinica_id'" }), {
-    ...f,
-    d: descoberta({ gatilhos: [{ tabela: 'auth.users', nome: 'ao_cadastrar', funcao: 'public.novo_usuario', definicao: '' }] }),
-  });
-  assert.equal(gat.tipo, 'gatilho');
-  assert.equal(gat.risco, 'fora');
-  assert.ok(gat.classes.includes('metadados-do-usuario'));
-
-  const fora = avaliarFuncao(funcao('interna', { executa: { anon: false, authenticated: false } }), f);
-  assert.equal(fora.risco, 'fora');
+test('as telas do inventário: rotas de arquivo e tabelas de rotas do front, nunca a API', () => {
+  const telas = (arquivo: string, t = '') => candidatosDoArquivo(arquivo, t).filter((c) => c.tipo === 'tela').map((c) => c.nome);
+  assert.deepEqual(telas('web/app/(loja)/pedidos/[id]/page.tsx'), ['/pedidos/:id']);
+  assert.deepEqual(telas('web/app/docs/[[...slug]]/page.tsx'), ['/docs/:slug']);
+  assert.deepEqual(telas('web/app/page.tsx'), ['/']);
+  assert.deepEqual(telas('site/pages/boletim/index.vue'), ['/boletim']);
+  assert.deepEqual(telas('site/pages/api/notas.ts', 'export default function h() {}'), []);
+  assert.deepEqual(telas('site/pages/_app.tsx'), []);
+  assert.deepEqual(telas('src/routes/cursos/+page.svelte'), ['/cursos']);
+  assert.deepEqual(telas('src/App.tsx', '<Route path="/relatorio" element={<Relatorio />} /><Route path="*" element={<NaoAchei />} />'), ['/relatorio']);
+  assert.deepEqual(telas('src/router.ts', "const rotas = [{ path: '/cursos', component: Cursos }, { path: '/api', name: 'x' }]"), ['/cursos']);
 });
 
-test('o mapa da área junta o perfil, o app e as funções que tocam nas tabelas; aponta o que falta', () => {
-  const d = descoberta({
-    tabelas: [tabela('consultas'), tabela('pacientes'), tabela('faturas')],
-    policies: [policy('consultas', 'da_clinica'), policy('pacientes', 'da_clinica'), policy('faturas', 'da_clinica')],
-    funcoes: [funcao('marcar', { argumentos: 'p_consulta uuid', corpo: 'update public.consultas set status = 1 where id = p_consulta' })],
-    app: [{ pasta: 'src/agenda', arquivos: 3, exemplos: [], tabelas: ['pacientes'], rpcs: [], edges: [], buckets: [], variaveis: [] }],
-  });
-  const m = mapaDaArea(perfil.areas[0]!, d, perfil);
-  const nomes = m.itens.map((i) => i.nome);
-  assert.ok(nomes.includes('consultas'));
-  assert.ok(nomes.includes('pacientes'), 'entra pelo app');
-  assert.ok(nomes.includes('marcar(p_consulta uuid)'), 'toca em consultas');
-  assert.ok(!nomes.includes('faturas'));
-  assert.deepEqual(m.faltando, ['função resumo_da_clinica']);
-  assert.match(mapaEmTexto(m).join('\n'), /AVISO: o perfil cita e a descoberta não tem/);
-
-  const p = mapaDoProjeto(d, perfil);
-  // O que nenhuma área cobre: a tabela de fora e a função de apoio (que authenticated executa).
-  assert.deepEqual(p.sem_area.map((i) => i.nome).sort(), ['faturas', 'minhas_clinicas()']);
-  assert.ok(p.sem_area.every((i) => i.de_onde.includes('nenhuma área')));
+const areasVivas = (extra: Record<string, unknown> = {}) => ({
+  versao: 1,
+  areas: [
+    { nome: 'pedidos', titulo: 'Pedidos', telas: ['/pedidos', '/pedidos/[id]'], atores: ['cliente'] },
+    { nome: 'mural', titulo: 'App da escola › Mural', app: 'App da escola', telas: ['/mural'], atores: ['sem-login'] },
+    { nome: 'forum', titulo: 'Fórum', telas: ['/forum'], atores: ['cliente'], arquivada: { em: '2026-12-01', motivo: 'a tela saiu do sistema' } },
+    { nome: 'projeto-inteiro', titulo: 'Projeto inteiro', atores: ['sem-login', 'cliente'] },
+  ],
+  partes: [
+    { id: 'tabela pedidos', tipo: 'tabela', nome: 'pedidos', area: 'pedidos' },
+    { id: 'tabela avisos', tipo: 'tabela', nome: 'avisos', area: 'mural' },
+    { id: 'tabela topicos', tipo: 'tabela', nome: 'topicos', area: 'forum' },
+    { id: 'cadastro', tipo: 'rota', nome: 'POST /api/cadastro', area: 'projeto-inteiro' },
+  ],
+  ...extra,
 });
 
-test('as classes do projeto inteiro saem dos fatos (Auth, segredo no app, Realtime)', () => {
-  const d = descoberta({
-    auth: { 'email.enable_confirmations': false },
-    realtime: ['public.consultas'],
-    app: [{ pasta: 'web', arquivos: 1, exemplos: [], tabelas: [], rpcs: [], edges: [], buckets: [], variaveis: ['SUPABASE_SERVICE_ROLE_KEY'] }],
-  });
-  const c = classesDoProjeto(d, perfil);
-  const de = (classe: string) => c.find((x) => x.classe === classe)?.fatos.join('\n') ?? '';
-  assert.match(de('email-sem-confirmacao'), /enable_confirmations = false/);
-  assert.match(de('segredo-no-navegador'), /web lê SUPABASE_SERVICE_ROLE_KEY/);
-  assert.match(de('realtime-sem-autorizacao'), /public\.consultas/);
+test('as áreas: os atores do mapa do negócio, a área arquivada sem parte, e o mapa da 0.x continua legível', () => {
+  assert.deepEqual(conferirPartes(areasVivas(), { atores: ['cliente'] }).problemas, []);
+  const semAtor = areasVivas();
+  (semAtor.areas[0] as Record<string, unknown>).atores = [];
+  (semAtor.areas[1] as Record<string, unknown>).atores = ['diretor'];
+  const p = conferirPartes(semAtor, { atores: ['cliente'] }).problemas.join('\n');
+  assert.match(p, /a área "pedidos" não diz quais atores a usam/);
+  assert.match(p, /cita o ator "diretor", que não está no mapa do negócio/);
+  // Sem o mapa do negócio (a 0.x, ou antes de montá-lo), a área sem ator ainda é legível.
+  assert.deepEqual(conferirPartes({ versao: 1, areas: [{ nome: 'pedidos', titulo: 'Pedidos' }], partes: [{ id: 'p', tipo: 'tabela', nome: 'pedidos', area: 'pedidos' }] }).problemas, []);
+  // A área arquivada pode ficar sem parte; a que vale, não.
+  const arquivada = areasVivas({ partes: areasVivas().partes.filter((x) => x.area !== 'forum') });
+  assert.deepEqual(conferirPartes(arquivada, { atores: ['cliente'] }).problemas, []);
+  assert.match(conferirPartes({ ...arquivada, areas: [...arquivada.areas, { nome: 'vazia', titulo: 'Vazia', atores: ['cliente'] }] }).problemas.join('\n'), /a área "vazia" não tem nenhuma parte/);
+  assert.match(conferirPartes(areasVivas({ areas: [{ nome: 'x', titulo: 'X', arquivada: { em: '2026-12-01' } }] })).problemas.join('\n'), /"arquivada" é \{ em, motivo \}/);
 });
 
-test('toda classe que o mapa sugere existe no catálogo', async () => {
-  const { readFileSync } = await import('node:fs');
-  const fonte = readFileSync(join(RONDA_DIR, 'src', 'mapa.ts'), 'utf8');
-  const citadas = new Set([...fonte.matchAll(/(?:classes\.add|add)\('([a-z0-9-]+)'/g), ...fonte.matchAll(/classes: \['([a-z0-9-]+)'\]/g), ...fonte.matchAll(/new Set<string>\(\[([^\]]+)\]\)/g)].flatMap((m) => m[1]!.split(',').map((x) => x.trim().replace(/'/g, ''))));
-  const catalogo = new Set(classesDoCatalogo(join(RONDA_DIR, 'catalogo')));
-  const fora = [...citadas].filter((c) => c && !catalogo.has(c));
-  assert.deepEqual(fora, []);
-  assert.ok(citadas.size >= 15, `o mapa sugere ${citadas.size} classes`);
+test('o mapa vivo: a tela nova é cobrada, a que sumiu arquiva a área, e a parte de área arquivada volta a ser cobrada', () => {
+  const { partes } = conferirPartes(areasVivas());
+  assert.ok(partes);
+  const cands = [
+    { tipo: 'tela', nome: '/pedidos', arquivo: 'web/app/pedidos/page.tsx' },
+    { tipo: 'tela', nome: '/pedidos/[id]', arquivo: 'web/app/pedidos/[id]/page.tsx' },
+    { tipo: 'tela', nome: '/cupons', arquivo: 'web/app/cupons/page.tsx' },
+    { tipo: 'tabela', nome: 'pedidos', arquivo: 'db.sql' },
+    { tipo: 'tabela', nome: 'topicos', arquivo: 'db.sql' },
+  ];
+  // A tela nova (/cupons) e a tabela que só a área arquivada citava (topicos) são cobradas. A rota do servidor com o
+  // mesmo caminho de uma tela não cobre a tela.
+  assert.deepEqual(candidatosSemParte(cands, partes).map((c) => c.nome), ['/cupons', 'topicos']);
+  assert.deepEqual(candidatosSemParte(cands, { ...partes, partes: [...partes.partes, { id: 'rota cupons', tipo: 'rota', nome: '/cupons', area: 'pedidos' }] }).map((c) => c.nome), ['/cupons', 'topicos']);
+  // O mural perdeu a única tela: é para arquivar. Pedidos perdeu uma das duas: é para tirar da lista.
+  const sumiram = telasQueSumiram(partes, cands.filter((c) => c.nome !== '/pedidos/[id]'), () => false);
+  assert.deepEqual(sumiram, [
+    { area: 'pedidos', titulo: 'Pedidos', sumiram: ['/pedidos/[id]'], todas: false },
+    { area: 'mural', titulo: 'App da escola › Mural', sumiram: ['/mural'], todas: true },
+  ]);
+  // A tela citada pelo arquivo que ainda existe não sumiu.
+  const porArquivo = { areas: [{ nome: 'mural', titulo: 'Mural', telas: ['web/telas/mural.html'] }] };
+  assert.deepEqual(telasQueSumiram(porArquivo, [], (rel) => rel === 'web/telas/mural.html'), []);
+  // A cobertura e o escopo deixam a área arquivada de fora.
+  assert.deepEqual(partesAtivas(partes).map((x) => x.id), ['tabela pedidos', 'tabela avisos', 'cadastro']);
+  assert.equal(percentualConferido(partes, { versao: 1, olhadas: { 'tabela topicos': { data: '2026-12-01', resultado: 'sem-vulnerabilidade' } } }).total, 3);
+  assert.deepEqual(partesDoEscopo(partes, ['pedidos', 'forum']).map((x) => x.id), ['tabela pedidos']);
 });
