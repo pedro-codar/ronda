@@ -5,7 +5,7 @@
 // código do ar. Nada aqui grava; arquivo estragado vira aviso, nunca erro.
 import { join } from 'node:path';
 import { DANGERS, ehSuspeita, estaAberto, loadFindingStates, loadInspections, nivelDe, type Danger, type FindingState, type Nivel } from '../achados.ts';
-import { lerAgenda, type ErroDaAtualizacao } from '../agenda.ts';
+import { erroAtual, lerAtualizacao, type ErroDaAtualizacao } from '../atualizacao.ts';
 import { lerAutorizacao } from '../automelhoria.ts';
 import { lerCobertura, lerRodada, percentualConferido } from '../cobertura.ts';
 import { lerEvidencias, passoEmTexto, type Evidencia } from '../evidencia.ts';
@@ -27,17 +27,12 @@ export const ROTULO_DO_STATUS: Record<StatusDaArea, string> = {
   nunca: 'Não inspecionada',
 };
 
-export type SinalDaArea = 'em-dia' | 'mudou' | 'nunca';
-
 /**
- * O painel acompanha o ar sozinho? ligada (a agenda roda e a última leitura deu certo), erro (a agenda roda e a
- * leitura falha) ou desligada (o painel é a foto da última leitura).
+ * A última leitura do ar: quando deu certo (ou, sem leitura nenhuma, quando o painel foi gerado) e, se a última
+ * tentativa falhou, por quê.
  */
 export interface AtualizacaoNoPainel {
-  estado: 'ligada' | 'desligada' | 'erro';
-  aCada?: number;
-  /** A última leitura do ar que deu certo (ligada), ou a foto (desligada). */
-  em?: string;
+  em: string;
   erro?: ErroDaAtualizacao;
 }
 
@@ -93,11 +88,8 @@ export interface AreaNoPainel {
   /** Última inspeção (ISO). */
   ultima?: string;
   desatualizada?: string[];
-  /**
-   * O símbolo da área: em-dia (conferida na versão que está no ar), mudou (o código dela mudou no ar depois da
-   * inspeção, pela área ou por uma parte) ou nunca (ainda não inspecionada).
-   */
-  sinal: SinalDaArea;
+  /** O código da área mudou no ar depois da inspeção (pela área ou por uma parte): falta conferir. */
+  mudouNoAr: boolean;
   vulnerabilidades: AchadoNoPainel[];
   suspeitas: AchadoNoPainel[];
   /** A área só aparece nos achados (não está na lista das partes). */
@@ -153,14 +145,10 @@ const evidenciaNoPainel = (e: Evidencia): AchadoNoPainel['evidencias'][number] =
   conclusao: e.conclusao,
 });
 
-/** O estado da atualização automática, para o indicador ao lado das áreas. */
-export function atualizacaoNoPainel(agenda: ReturnType<typeof lerAgenda>, codigo: CodigoLido | undefined, geradoEm: string): AtualizacaoNoPainel {
-  if (agenda?.ligada) {
-    const erro = agenda.ultimo_erro && (!agenda.ultimo_sucesso || agenda.ultimo_erro.quando >= agenda.ultimo_sucesso) ? agenda.ultimo_erro : undefined;
-    if (erro) return { estado: 'erro', aCada: agenda.a_cada_min, erro, ...(agenda.ultimo_sucesso ? { em: agenda.ultimo_sucesso } : {}) };
-    return { estado: 'ligada', aCada: agenda.a_cada_min, em: agenda.ultimo_sucesso ?? agenda.ligada_em ?? geradoEm };
-  }
-  return { estado: 'desligada', em: codigo?.fetch_ok_em ?? codigo?.lido_em ?? geradoEm };
+/** A última leitura do ar, para a linha do painel. */
+export function atualizacaoNoPainel(estado: ReturnType<typeof lerAtualizacao>, codigo: CodigoLido | undefined, geradoEm: string): AtualizacaoNoPainel {
+  const erro = erroAtual(estado);
+  return { em: codigo?.fetch_ok_em ?? estado?.ultimo_sucesso ?? codigo?.lido_em ?? geradoEm, ...(erro ? { erro } : {}) };
 }
 
 export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
@@ -267,7 +255,7 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       olhadas,
       ...(ultima ? { ultima } : {}),
       ...(desatualizadas.get(a.nome) ? { desatualizada: desatualizadas.get(a.nome)! } : {}),
-      sinal: !ultima ? 'nunca' : mudou ? 'mudou' : 'em-dia',
+      mudouNoAr: Boolean(ultima) && mudou,
       vulnerabilidades,
       suspeitas,
       ...(a.fora ? { foraDaLista: true } : {}),
@@ -297,7 +285,7 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
     },
     conferido: percentualConferido(partes, cob, partesVelhas),
     areas,
-    atualizacao: atualizacaoNoPainel(lerAgenda(p.dadosDir), codigo, geradoEm),
+    atualizacao: atualizacaoNoPainel(lerAtualizacao(p.dadosDir), codigo, geradoEm),
     ...(rodada ? { rodadaAberta: { areas: rodada.areas, aberta_em: rodada.aberta_em } } : {}),
     arquivadas: (partes?.areas ?? [])
       .filter((a) => a.arquivada)

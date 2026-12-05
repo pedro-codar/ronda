@@ -56,7 +56,7 @@ desfaz qualquer engano); `.ronda/dados/` nunca.
 **`/ronda` sem pedido, num projeto já inspecionado** (o `.ronda/` existe): comece por `ronda producao` e inspecione
 só o que falta: a área não inspecionada, a desatualizada, a parte que mudou no ar depois de olhada, a tela nova
 (`ronda partes conferir`). Não reabra rodada do que está em dia. Se estiver tudo em dia, abra o painel (`ronda
-situacao --abrir`), diga o placar em poucas linhas e ofereça seguir para as correções (das críticas para baixo) e
+painel`), diga o placar em poucas linhas e ofereça seguir para as correções (das críticas para baixo) e
 para o que espera a pessoa (`ronda pendencia lista`: as decisões e as suspeitas que pedem algo dela).
 
 1. **O que está no ar:** `ronda producao`. Se ele listar ÁREAS DESATUALIZADAS, diga numa linha e olhe de novo.
@@ -221,8 +221,8 @@ O `rodada fechar` lista o que falta. Em toda rodada:
    sem URL, sem dado (o Ronda recusa o que não for anônimo). A proposta só sai do computador com o sim da pessoa:
    mostre o texto (`ronda proposta texto <arquivo>`), pergunte se pode enviar ao Ronda e, com o sim, envie como diz
    o comando e registre (`ronda proposta enviada <arquivo> --por "..."`). Nunca automático.
-4. **O painel:** `ronda situacao --abrir`, e diga à pessoa em poucas linhas, em linguagem de negócio, o que achou,
-   o que ficou como suspeita e por quê, e o que vem depois. Nunca diga "tudo certo": diga até onde olhou.
+4. **O painel:** `ronda painel`, e diga à pessoa em poucas linhas, em linguagem de negócio, o que achou, o que
+   ficou como suspeita e por quê, e o que vem depois. Nunca diga "tudo certo": diga até onde olhou.
 
 ## Quando a pessoa corrige o negócio
 
@@ -231,14 +231,12 @@ atendente pode ver todos os pedidos, é assim mesmo", ajuste o mapa (o ator, a r
 `correcoes`, reveja os achados que dependiam disso (um alarme falso vira `descartado`, com o motivo) e rode `ronda negocio conferir`. Nada depende
 dessa correção: sem ela, o Ronda segue com o que o código mostra.
 
-## A atualização automática
+## O painel
 
-Não ofereça nem pergunte sobre ela por conta própria: quem convida é o painel. Quando a pessoa pedir ("liga a
-atualização automática do Ronda"), rode `ronda agenda ligar` e diga numa frase o que ela faz: a cada hora, uma
-tarefa do sistema só lê o que está no ar (o `git fetch`) e atualiza o painel, sem inspecionar e sem gastar o plano.
-"Desliga a atualização automática": `ronda agenda desligar`. `ronda agenda ver` diz como ela está. O `ronda
-atualizar`, que a tarefa roda, nunca dispara inspeção. Se o painel disser que o acesso pede login, rode um `git
-fetch` na pasta do projeto com a pessoa, para o git guardar o acesso.
+Para mostrar o painel ("abre o painel do Ronda"), use `ronda painel` e diga numa frase que ele mostra o que está em
+produção e se atualiza enquanto estiver aberto. Ele imprime o endereço: passe-o à pessoa (quem usa o Claude Code em
+outra máquina abre com o redirecionamento de porta que o comando mostra). Se o painel disser que o acesso pede
+login, rode um `git fetch` na pasta do projeto com a pessoa, para o git guardar o acesso.
 
 ## Um `.ronda/` da 0.x
 

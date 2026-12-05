@@ -1,0 +1,190 @@
+// O painel ao vivo: o servidor (a chave, o Host, a atualização por POST, o desligamento por falta de sinal), a página
+// servida (o script e o botão) e o reaproveitamento do servidor que já está de pé. Nada aqui depende do sistema: o
+// servidor roda no próprio processo do teste, e a atualização é de mentira.
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { projetoDe, type Projeto } from '../src/comandos/comum.ts';
+import { abrirPainel, arquivoDoPainel, iniciarServidor, lerRegistro, painelDePe, SCRIPT_AO_VIVO, type ServidorDoPainel } from '../src/painel/servidor.ts';
+
+function projetoDeTeste(): Projeto {
+  const raiz = mkdtempSync(join(tmpdir(), 'ronda-painel-'));
+  mkdirSync(join(raiz, '.ronda', 'dados'), { recursive: true });
+  writeFileSync(join(raiz, '.ronda', 'partes.json'), JSON.stringify({ versao: 1, areas: [{ nome: 'contas', titulo: 'Contas' }], partes: [{ id: 'rota contas', tipo: 'rota', nome: 'GET /contas', area: 'contas' }] }));
+  return projetoDe(raiz, { criarDados: true });
+}
+
+interface Resposta {
+  status: number;
+  cabecalhos: Record<string, string | string[] | undefined>;
+  corpo: string;
+}
+
+/** Um pedido HTTP com o Host que o teste quiser (o fetch não deixa trocar o Host). */
+function pedir(porta: number, metodo: string, caminho: string, cabecalhos: Record<string, string> = {}): Promise<Resposta> {
+  return new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port: porta, method: metodo, path: caminho, headers: { host: `127.0.0.1:${porta}`, ...cabecalhos } }, (res) => {
+      let corpo = '';
+      res.setEncoding('utf8').on('data', (t: string) => (corpo += t));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, cabecalhos: res.headers, corpo }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function comServidor(f: (s: ServidorDoPainel, p: Projeto, chamadas: { n: number }) => Promise<void>, o: { silencioMs?: number; conferirMs?: number; atraso?: number } = {}): Promise<void> {
+  const p = projetoDeTeste();
+  const chamadas = { n: 0 };
+  const s = await iniciarServidor(p, {
+    semGit: true,
+    atualizar: async () => {
+      chamadas.n++;
+      await esperar(o.atraso ?? 0);
+      return undefined;
+    },
+    ...(o.silencioMs ? { silencioMs: o.silencioMs } : {}),
+    ...(o.conferirMs ? { conferirMs: o.conferirMs } : {}),
+  });
+  try {
+    await f(s, p, chamadas);
+  } finally {
+    await s.fechar();
+  }
+}
+
+test('o servidor: só 127.0.0.1, porta livre, chave aleatória no caminho, e o registro em .ronda/dados/painel.json', async () => {
+  await comServidor(async (s, p) => {
+    assert.match(s.url, /^http:\/\/127\.0\.0\.1:\d+\/[A-Za-z0-9_-]{32}\/$/);
+    const r = lerRegistro(p.dadosDir)!;
+    assert.equal(r.url, s.url);
+    assert.equal(r.pid, process.pid);
+    assert.equal(r.projeto, p.raiz);
+  });
+});
+
+test('o servidor recusa o pedido sem a chave, com a chave errada e com um Host estranho (DNS rebinding)', async () => {
+  await comServidor(async (s) => {
+    assert.equal((await pedir(s.porta, 'GET', '/')).status, 404);
+    assert.equal((await pedir(s.porta, 'GET', '/painel.js')).status, 404);
+    assert.equal((await pedir(s.porta, 'GET', `/${'x'.repeat(32)}/`)).status, 404);
+    assert.equal((await pedir(s.porta, 'POST', '/atualizar')).status, 404);
+    // Com a chave certa, mas com o Host de um domínio de fora: recusa.
+    assert.equal((await pedir(s.porta, 'GET', `/${s.chave}/`, { host: `exemplo.test:${s.porta}` })).status, 421);
+    assert.equal((await pedir(s.porta, 'GET', `/${s.chave}/`, { host: '127.0.0.1' })).status, 421);
+    assert.equal((await pedir(s.porta, 'GET', `/${s.chave}/`, { host: `localhost:${s.porta}` })).status, 200);
+    // Sem CORS.
+    const r = await pedir(s.porta, 'GET', `/${s.chave}/`, { origin: 'http://exemplo.test' });
+    assert.equal(r.cabecalhos['access-control-allow-origin'], undefined);
+  });
+});
+
+test('a página servida tem a linha "Buscando…", o botão "Atualizar agora" e o script do próprio servidor, sob CSP', async () => {
+  await comServidor(async (s) => {
+    const r = await pedir(s.porta, 'GET', `/${s.chave}/`);
+    assert.equal(r.status, 200);
+    assert.match(String(r.cabecalhos['content-security-policy']), /script-src 'self'; connect-src 'self'.*frame-ancestors 'none'/);
+    assert.equal(r.cabecalhos['cache-control'], 'no-store');
+    assert.match(r.corpo, /<span class="vivo-estado" id="estado" role="status">Buscando o que está no ar…<\/span><button type="button" class="botao" id="atualizar">Atualizar agora<\/button>/);
+    assert.match(r.corpo, /<script src="painel\.js" defer><\/script>/);
+    assert.equal((await pedir(s.porta, 'GET', `/${s.chave}`)).cabecalhos.location, `/${s.chave}/`);
+    const js = await pedir(s.porta, 'GET', `/${s.chave}/painel.js`);
+    assert.equal(js.status, 200);
+    assert.match(String(js.cabecalhos['content-type']), /^text\/javascript/);
+    assert.equal(js.corpo, SCRIPT_AO_VIVO);
+    // O script: busca ao abrir, de 15 em 15 min com a página visível, o botão, e o sinal de vida.
+    assert.match(SCRIPT_AO_VIVO, /const A_CADA = 900000;/);
+    assert.match(SCRIPT_AO_VIVO, /document\.hidden/);
+    assert.match(SCRIPT_AO_VIVO, /visibilitychange/);
+    assert.match(SCRIPT_AO_VIVO, /fetch\('atualizar', \{ method: 'POST' \}\)/);
+    assert.match(SCRIPT_AO_VIVO, /fetch\('sinal', \{ method: 'POST' \}\)/);
+    assert.match(SCRIPT_AO_VIVO, /\n {2}atualizar\(\);\n\}\)\(\);\n$/);
+  });
+});
+
+test('a atualização é por POST: roda uma vez só mesmo com dois pedidos juntos e devolve a linha e o conteúdo novo', async () => {
+  await comServidor(
+    async (s, _p, chamadas) => {
+      assert.equal((await pedir(s.porta, 'GET', `/${s.chave}/atualizar`)).status, 405);
+      assert.equal(chamadas.n, 0);
+      // POST de outra origem: recusado, e nada roda.
+      assert.equal((await pedir(s.porta, 'POST', `/${s.chave}/atualizar`, { origin: 'http://exemplo.test' })).status, 403);
+      assert.equal(chamadas.n, 0);
+      const [a, b] = await Promise.all([pedir(s.porta, 'POST', `/${s.chave}/atualizar`, { origin: `http://127.0.0.1:${s.porta}` }), pedir(s.porta, 'POST', `/${s.chave}/atualizar`)]);
+      assert.equal(chamadas.n, 1);
+      for (const r of [a, b]) {
+        assert.equal(r.status, 200);
+        const d = JSON.parse(r.corpo) as { linha: string; erro: boolean; conteudo: string };
+        assert.equal(typeof d.linha, 'string');
+        assert.match(d.conteudo, /<h2>Áreas<\/h2>/);
+        assert.match(d.conteudo, /data-id="area:contas"/);
+        assert.doesNotMatch(d.conteudo, /<script/i);
+      }
+      assert.equal((await pedir(s.porta, 'POST', `/${s.chave}/sinal`)).status, 204);
+    },
+    { atraso: 100 },
+  );
+});
+
+test('o servidor sai sozinho sem sinal de vida (e também se ninguém abrir), e apaga o registro', async () => {
+  // Ninguém abriu: sai.
+  await comServidor(
+    async (s, p) => {
+      await s.fechado;
+      assert.equal(existsSync(arquivoDoPainel(p.dadosDir)), false);
+      await assert.rejects(pedir(s.porta, 'GET', `/${s.chave}/`));
+    },
+    { silencioMs: 300, conferirMs: 50 },
+  );
+  // Com sinal, fica; sem sinal, sai.
+  await comServidor(
+    async (s, p) => {
+      let saiu = false;
+      void s.fechado.then(() => (saiu = true));
+      for (let i = 0; i < 8; i++) {
+        await esperar(100);
+        assert.equal((await pedir(s.porta, 'POST', `/${s.chave}/sinal`)).status, 204);
+      }
+      assert.equal(saiu, false);
+      assert.ok(await painelDePe(p));
+      await s.fechado;
+      assert.equal(existsSync(arquivoDoPainel(p.dadosDir)), false);
+    },
+    { silencioMs: 300, conferirMs: 50 },
+  );
+});
+
+test('abrir de novo reaproveita o servidor que já está de pé; o registro de um servidor que saiu não vale', async () => {
+  await comServidor(async (s, p) => {
+    const abertos: string[] = [];
+    let subiu = 0;
+    const r = await abrirPainel(p, {
+      abrir: (u) => abertos.push(u),
+      subir: async () => {
+        subiu++;
+        return { url: 'http://127.0.0.1:1/x/', porta: 1 };
+      },
+    });
+    assert.deepEqual(r, { url: s.url, porta: s.porta, reaproveitado: true });
+    assert.deepEqual(abertos, [s.url]);
+    assert.equal(subiu, 0);
+  });
+  // O servidor saiu, mas o registro ficou (o processo morreu): sobe outro.
+  const p = projetoDeTeste();
+  writeFileSync(arquivoDoPainel(p.dadosDir), JSON.stringify({ versao: 1, pid: 1, porta: 9, chave: 'k'.repeat(32), url: 'http://127.0.0.1:9/k/', projeto: p.raiz, iniciado_em: '2026-12-05T14:00:00Z' }));
+  assert.equal(await painelDePe(p), undefined);
+  const abertos: string[] = [];
+  const r = await abrirPainel(p, { abrir: (u) => abertos.push(u), subir: async () => ({ url: 'http://127.0.0.1:2/novo/', porta: 2 }) });
+  assert.deepEqual(r, { url: 'http://127.0.0.1:2/novo/', porta: 2, reaproveitado: false });
+  assert.deepEqual(abertos, ['http://127.0.0.1:2/novo/']);
+  // O servidor de outro projeto, no registro deste, também não vale.
+  await comServidor(async (s) => {
+    writeFileSync(arquivoDoPainel(p.dadosDir), JSON.stringify({ versao: 1, pid: process.pid, porta: s.porta, chave: s.chave, url: s.url, projeto: p.raiz, iniciado_em: '2026-12-05T14:00:00Z' }));
+    assert.equal(await painelDePe(p), undefined);
+  });
+});
