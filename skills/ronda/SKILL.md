@@ -193,9 +193,9 @@ O `rodada fechar` lista o que falta. Em toda rodada:
 
 ## Quando a pessoa corrige o negócio
 
-O painel diz "Está errado? Peça ao Claude". Se a pessoa disser, por exemplo, "o atendente pode ver todos os
-pedidos, é assim mesmo", ajuste o mapa (o ator, a regra), guarde o que ela disse em `correcoes`, reveja os achados
-que dependiam disso (um alarme falso vira `descartado`, com o motivo) e rode `ronda negocio conferir`. Nada depende
+O painel diz "Algo errado sobre o seu negócio? É só dizer ao Claude." Se a pessoa disser, por exemplo, "o
+atendente pode ver todos os pedidos, é assim mesmo", ajuste o mapa (o ator, a regra), guarde o que ela disse em
+`correcoes`, reveja os achados que dependiam disso (um alarme falso vira `descartado`, com o motivo) e rode `ronda negocio conferir`. Nada depende
 dessa correção: sem ela, o Ronda segue com o que o código mostra.
 
 ## Um `.ronda/` da 0.x

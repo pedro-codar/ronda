@@ -630,6 +630,54 @@ export function areasDesatualizadas(
   return out;
 }
 
+/** O que a conta da parte precisa: o id, o nome no código, a área e onde ela está. */
+export interface ParteParaConferir {
+  id: string;
+  nome: string;
+  area: string;
+  onde?: readonly string[];
+}
+
+/**
+ * As partes cuja última olhada não é mais a do que está no ar: a olhada foi numa versão anterior (o `versao` dela, o
+ * commit curto) e o código da parte mudou depois, pelos caminhos dela (o "onde") ou por um esquema que cita o nome
+ * dela. Quando não dá para saber parte a parte (a olhada sem versão, a versão que o git daqui não conhece, ou a parte
+ * sem "onde" e nada que a cite), vale a área: a parte de uma área desatualizada (`areasVelhas`) não conta. A parte
+ * pulada fica de fora: ela já não conta como conferida. Só lê o git local; sem a produção lida, nenhuma.
+ */
+export function partesDesatualizadas(
+  raiz: string,
+  partes: readonly ParteParaConferir[],
+  olhadas: Readonly<Record<string, { versao?: string; resultado: string }>>,
+  atual: CodigoLido | undefined,
+  areasVelhas: ReadonlyMap<string, unknown>,
+  opcoes: { git?: Git } = {},
+): Set<string> {
+  const out = new Set<string>();
+  if (atual?.origem !== 'producao' || !atual.commit) return out;
+  let git = opcoes.git;
+  const porVersao = new Map<string, string[] | undefined>();
+  const mudouDesde = (v: string) => {
+    if (!porVersao.has(v)) porVersao.set(v, mudouEntre((git ??= gitDe(raiz)), v, atual.commit!));
+    return porVersao.get(v);
+  };
+  for (const p of partes) {
+    const o = olhadas[p.id];
+    if (!o || o.resultado === 'pulada') continue;
+    const v = o.versao;
+    if (v && (atual.commit.startsWith(v) || v === atual.curto)) continue;
+    const mudou = v ? mudouDesde(v) : undefined;
+    if (mudou === undefined) {
+      if (areasVelhas.has(p.area)) out.add(p.id);
+      continue;
+    }
+    if (!mudou.length) continue;
+    const tocados = tocaAArea({ nome: p.id, caminhos: p.onde ?? [], nomes: [p.nome] }, mudou, (f) => texto(join(atual.pasta, ...f.split('/'))));
+    if (tocados.length || (!p.onde?.length && areasVelhas.has(p.area))) out.add(p.id);
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // 4. A correção só vale no ar
 

@@ -121,19 +121,29 @@ export function faltamNaRodada(rodada: RodadaAberta, partes: Pick<Partes, 'parte
   });
 }
 
-/** A conta do painel: quantas partes têm olhada (pulada não conta como conferida). As das áreas arquivadas saem da conta. */
-export function percentualConferido(partes: (Pick<Partes, 'partes'> & { areas?: readonly AreaDoSistema[] }) | undefined, cobertura: Cobertura): { total: number; conferidas: number; puladas: number; pct: number } {
+/**
+ * A conta do painel: quantas partes têm olhada que ainda vale no ar. A pulada não conta como conferida; a que mudou no
+ * ar depois da olhada (`mudaram`, de partesDesatualizadas) também não, e volta a contar quando for olhada de novo. As
+ * partes das áreas arquivadas saem da conta.
+ */
+export function percentualConferido(
+  partes: (Pick<Partes, 'partes'> & { areas?: readonly AreaDoSistema[] }) | undefined,
+  cobertura: Cobertura,
+  mudaram: ReadonlySet<string> = new Set(),
+): { total: number; conferidas: number; puladas: number; mudaram: number; pct: number } {
   const valem = partes ? partesAtivas(partes) : [];
   const total = valem.length;
   let conferidas = 0;
   let puladas = 0;
+  let velhas = 0;
   for (const p of valem) {
     const o = cobertura.olhadas[p.id];
     if (!o) continue;
     if (o.resultado === 'pulada') puladas++;
+    else if (mudaram.has(p.id)) velhas++;
     else conferidas++;
   }
-  return { total, conferidas, puladas, pct: total ? Math.round((conferidas / total) * 100) : 0 };
+  return { total, conferidas, puladas, mudaram: velhas, pct: total ? Math.round((conferidas / total) * 100) : 0 };
 }
 
 /** Grava o registro de uma área (o painel lê daqui a data e a versão da última inspeção). */
