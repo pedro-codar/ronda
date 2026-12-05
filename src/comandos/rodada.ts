@@ -14,11 +14,11 @@ import { lerAprendizado, lerPropostas } from '../automelhoria.ts';
 import { faltamNaRodada, gravarInspecao, lerCobertura, lerRodada, partesDoEscopo, percentualConferido, registrarOlhadas, type ItemOlhado, type RodadaAberta } from '../cobertura.ts';
 import { writeFileAtomic } from '../lock.ts';
 import { estadoDaRegra } from '../negocio.ts';
-import { candidatosSemParte, inventario, type Candidato } from '../partes.ts';
-import { lerCodigoLido, pastaDaLeitura } from '../producao.ts';
+import { areasAtivas, type Candidato } from '../partes.ts';
+import { lerCodigoLido } from '../producao.ts';
 import { hoje } from '../projeto.ts';
 import { achadosDe, negocioDe, partesDe, plural, projetoDe, UsageError, type Projeto, type Saida } from './comum.ts';
-import { SAIDA_COM_PROBLEMA } from './mapa.ts';
+import { conferirMapa, SAIDA_COM_PROBLEMA } from './mapa.ts';
 
 export interface OpcoesDaRodada {
   area?: string;
@@ -49,14 +49,19 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
         out(`Falta o mapa do negócio (${p.arquivos.negocio}): sem ele, a rodada não sabe que regras testar. Monte-o e rode "negocio conferir".`);
         return SAIDA_COM_PROBLEMA;
       }
-      const sem = candidatosSemParte(o.candidatos ?? inventario(pastaDaLeitura(p)), partes);
-      if (sem.length) {
-        out(`A lista das partes não cita ${plural(sem.length, 'coisa', 'coisas')} que o código mostra (rode "partes conferir"). Uma rodada sobre uma lista incompleta olharia só uma amostra.`);
+      const mapa = conferirMapa(p, o.candidatos ? { candidatos: o.candidatos } : {});
+      if (mapa.problemas.length) {
+        out('O mapa das áreas não bate com o código que está no ar (o mesmo que "partes conferir" mostra). Uma rodada sobre um mapa assim olharia só uma amostra:');
+        mapa.problemas.forEach((l) => out(l));
         return SAIDA_COM_PROBLEMA;
       }
-      const pedidas = o.area ? o.area.split(',').map((x) => x.trim()).filter(Boolean) : partes.areas.map((a) => a.nome);
+      const ativas = areasAtivas(partes.areas);
+      // Sem --area: o sistema inteiro, na ordem da lista (o mapa põe primeiro o que mexe com dinheiro e dado sensível).
+      const pedidas = o.area ? o.area.split(',').map((x) => x.trim()).filter(Boolean) : ativas.map((a) => a.nome);
+      const arquivadas = pedidas.filter((a) => partes.areas.some((x) => x.nome === a && x.arquivada));
+      if (arquivadas.length) throw new UsageError(`área arquivada (a tela saiu do sistema): ${arquivadas.join(', ')}. O histórico dela continua no painel; não há o que inspecionar.`);
       const desconhecidas = pedidas.filter((a) => !partes.areas.some((x) => x.nome === a));
-      if (desconhecidas.length) throw new UsageError(`área desconhecida: ${desconhecidas.join(', ')}. As áreas: ${partes.areas.map((a) => a.nome).join(', ')}.`);
+      if (desconhecidas.length) throw new UsageError(`área desconhecida: ${desconhecidas.join(', ')}. As áreas: ${ativas.map((a) => a.nome).join(', ')}.`);
       const antiga = lerRodada(p.arquivos.rodada);
       const areas = antiga ? [...new Set([...antiga.areas, ...pedidas])] : pedidas;
       const c = lerCodigoLido(p.dadosDir);

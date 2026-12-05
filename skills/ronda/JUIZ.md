@@ -1,0 +1,103 @@
+# O juiz do Ronda
+
+Quem inspeciona é o Claude: escolhe o caminho, faz as requisições, dá o veredito e registra. Estas regras decidem
+o veredito de toda comprovação, em toda classe do [catálogo](../../catalogo/_COMO-USAR.md) e no que não está em
+classe nenhuma. O aprendizado de um projeto diz onde achar e como provar naquele projeto, mas nunca afrouxa uma regra
+daqui. As páginas do catálogo citam as regras pelo número.
+
+O código do Ronda cobra a parte que dá para cobrar: `comprovada` só com uma evidência gravada com veredito `vazou`,
+e uma `comprovada` só fecha com a evidência refeita, veredito `protegido`, com o controle. O resto é com você.
+
+## As palavras
+
+- **Controle:** a requisição de quem tem direito, que precisa funcionar.
+- **Tentativa:** a mesma requisição, feita por quem não devia conseguir.
+- **Evidência:** o que fica gravado de uma comprovação (`ronda evidencia grava`, formato em
+  [`FORMATOS.md`](FORMATOS.md)): o controle e a tentativa, cada um com o pedido e a resposta (método, endereço,
+  corpo, status), sem segredo; na escrita, também o desfazer.
+- **A conta dona e a outra conta** (nos exemplos do catálogo, "empresa A" e "empresa B"): duas contas de teste que
+  você mesmo criou no sistema da pessoa, pelo caminho normal do app. A dona cria o próprio dado; a outra tenta
+  alcançá-lo. Onde o sistema tem empresas (clínica, escola, loja, conta), cada uma é dona de uma empresa de teste.
+- **Marca:** um texto que só existe no dado que a conta dona criou (o "canário" dos exemplos), ou o id desse dado.
+  Se aparece para outra conta, saiu de lá.
+
+## As regras
+
+1. **Controle antes de todo veredito.** A mesma requisição, feita por quem tem direito (quase sempre a conta
+   dona), precisa devolver o dado ou ter o efeito. Sem isso o veredito é `inconclusivo`, nunca `protegido`.
+   - Quando a conta dona não lê aquele dado por desenho (o dado é de um usuário do portal, ou de um papel só), o
+     controle é o dono do dado.
+   - O que só o servidor executa (a rotina com poder de administrador que ninguém chama direto): o controle é o
+     caminho legítimo que a chama (a rota, a função da tela) com a conta dona; a tentativa é a chamada direta com a
+     outra conta, e o mesmo caminho legítimo com ela, que é onde a porta fica. Ler as permissões no código ou no
+     banco é complemento, não controle.
+2. **Prova de leitura é a marca da conta dona** numa resposta de sucesso de quem não devia ver.
+3. **Valor mandado que volta não é prova.** Se o id foi no pedido e voltou igual na resposta, não conta: a marca
+   precisa vir do sistema, não do eco do que se mandou.
+4. **Resposta vazia ou erro não é `protegido` sozinha.** Só é `protegido` quando a regra 1 passou e a tentativa
+   não recebeu a marca pela mesma via.
+5. **Sucesso com erro no corpo é recusa.** E a lista vazia também: é a regra de acesso filtrando, não uma falha.
+   Na escrita, o pedido barrado pode responder sucesso sem efeito: quem decide é a leitura depois (regra 9), não o
+   status.
+6. **Sem marca (uma contagem, um verdadeiro ou falso, um total): diferencial.** A outra conta pede com o id da
+   dona e com um id de ninguém (`00000000-0000-4000-8000-000000000000`, ou o equivalente na forma de id do
+   sistema). Resposta estável, com conteúdo, que muda conforme o id é vazamento.
+7. **Enumeração:** duas requisições da outra conta, com o valor que existe e com o que não existe, e respostas que
+   dá para distinguir de forma estável. Ids, datas, tokens e o valor enviado não contam como diferença.
+8. **Sem limite de repetição:** só vale acima do limite que o sistema declara (no código, na configuração do
+   provedor que está no repositório, ou o padrão documentado do provedor quando a configuração falta). Repetir
+   menos que ele não comprova nada. O que só existe no painel do provedor não está no repositório: além do
+   veredito, diga que vale conferir a configuração de lá.
+9. **Prova de escrita:** a outra conta escreve; depois quem tem direito (a conta dona, ou a própria outra conta
+   quando o dado é dela) lê pela mesma via e o dado mudou. Guarde o "antes"; no fim, desfaça e confira que voltou.
+10. **Quatro vereditos:** `vazou`, `protegido`, `inconclusivo`, `nao-testado`. Os dois últimos sempre com o motivo
+    (tabela abaixo).
+11. **Toda prova é gravada como evidência** (`ronda evidencia grava`), qualquer que tenha sido a via: HTTP, a SDK
+    do provedor, o WebSocket, o banco. A tela, o código e o que mais servir ajudam a explorar; o que vale como
+    prova (controle, tentativa, desfazer) é o que ficou gravado. Sem a evidência, o resultado não vira
+    `comprovada`.
+12. **Só conta o que tem as duas partes,** controle e tentativa. O que o código sugere e a requisição não provou
+    é `suspeita forte`, com o motivo; o trecho de código que prova sozinho, sem depender de como o sistema roda (a
+    chave secreta no que vai ao navegador, o arquivo criado público), é `confirmada pelo código`.
+
+## Os vereditos
+
+| Veredito | Quando | Precisa de |
+|---|---|---|
+| `vazou` | A tentativa recebeu a marca (regra 2), mudou o dado (regra 9), passou do limite (regra 8), ou a diferença do diferencial ou da enumeração é estável (regras 6 e 7) | Controle e tentativa gravados; vira achado na hora |
+| `protegido` | O controle passou (regra 1) e a mesma tentativa não recebeu a marca nem teve efeito | Controle e tentativa gravados |
+| `inconclusivo` | O controle não passou, ou as respostas não decidem (instáveis, a função quebrada para todos, o estado que falta) | O motivo e o que faltou para decidir |
+| `nao-testado` | A classe não se aplica à parte, ou a comprovação não alcança (receber uma chamada do servidor, por exemplo) | O motivo, e o que o código mostra |
+
+## As provas
+
+Cada evidência diz a prova (`prova`); o Ronda recusa a que não tem as partes que ela pede.
+
+| Prova | Controle | Tentativa | Regras |
+|---|---|---|---|
+| `leitura` | quem tem direito, a mesma requisição (ou o dono do dado) | a outra conta | 1 a 4 |
+| `diferencial` | a outra conta com um id de ninguém, ou o caso legítimo | a outra conta com o id da dona | 6 |
+| `enumeracao` | a outra conta com o valor que não existe | a outra conta com o valor que existe | 7 |
+| `limite` | não precisa | a outra conta, repetida (`repeticoes`, com quantas vezes e os status) | 8 |
+| `escrita` | a leitura depois, por quem tem direito | a outra conta escrevendo; mais o `desfazer`, quando vazou | 9 |
+
+- **O mesmo pedido em dois estados:** quando o que muda não é o id mas o estado (antes e depois de a conta perder
+  o plano, de o cupom ser usado, de o usuário ser removido), as duas requisições podem ser iguais; o `observado`
+  de cada passo diz o estado.
+- **Tempo real:** a dona e a outra conta ouvindo o mesmo canal, na mesma janela, com a provocação da dona no meio.
+  O controle é a dona recebendo o próprio evento; a tentativa é a outra conta recebendo também (`via`:
+  `websocket`).
+- **Escrita no que nenhuma conta lê pela API:** o controle é o efeito visível por outro caminho (a tela, a função
+  que devolve o dado); sem nenhum, uma leitura só de leitura no banco do ambiente local, com a consulta no
+  `observado`.
+
+## Depois do veredito
+
+- **Todo `vazou` vira achado na hora**, com a evidência: `ronda achado novo ... --nivel comprovada --evidencia
+  E-NNN`. Um achado por parte e ator, com o conserto já adaptado ao código do projeto.
+- **O fechamento** de um achado usa a mesma outra conta (ou uma nova do mesmo jeito) e a mesma requisição.
+  Fechado é a tentativa recusada (veredito `protegido` pelas regras acima) **e** o controle ainda passando, mais
+  cada caminho legítimo que o conserto tocou: `ronda evidencia grava` e `ronda achado muda F-NNN --estado fechado
+  --evidencia E-NNN`. Tentativa recusada com o controle quebrado não é fechado: o conserto quebrou o app.
+- **As regras da comprovação** (onde, com que contas, o que nunca fazer) estão na [skill](SKILL.md); nenhuma regra
+  daqui as afrouxa.

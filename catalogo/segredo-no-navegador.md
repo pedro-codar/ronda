@@ -111,7 +111,7 @@ segredo como `select: false`), nunca o objeto inteiro.
 
 ## Como provar que fechou
 
-- **O ataque recusado:** a mesma requisição da `recepcao-a` e da empresa B recebe `permission denied` na
+- **A tentativa recusada:** a mesma requisição da `recepcao-a` e da empresa B recebe `permission denied` na
   coluna (ou a linha sem ela), e a busca no pacote construído não acha mais a variável nem a chave.
 - **O controle ainda passa:** a empresa A lê a integração pelas colunas abertas
   (`req --area <área> --como empresa-a GET '/rest/v1/integracoes?select=id,provedor,ativo&clinica_id=eq.{{empresa_a}}'`),

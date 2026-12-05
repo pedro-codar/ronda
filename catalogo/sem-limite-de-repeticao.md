@@ -141,7 +141,7 @@ Firebase, num documento atualizado em transação dentro da Cloud Function, que 
 
 ## Como provar que fechou
 
-- **O ataque recusado:** o mesmo `--repetir` da mesma conta agora recebe 429 (ou o erro de limite no corpo)
+- **A tentativa recusada:** o mesmo `--repetir` da mesma conta agora recebe 429 (ou o erro de limite no corpo)
   depois do teto, e o código certo mandado depois do teto também é recusado até a janela passar.
 - **O controle ainda passa:** dentro do teto, o pedido legítimo funciona: a `empresa-a` entra com
   `{{senha_a}}` (`req --area <área> --como sem-login POST '/auth/v1/token?grant_type=password'

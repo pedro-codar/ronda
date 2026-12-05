@@ -7,6 +7,9 @@ import { parseArgs } from 'node:util';
 import { FindingError } from './achados.ts';
 import { runAchado } from './comandos/achado.ts';
 import { runAprendi, runAutorizar, runProposta } from './comandos/automelhoria.ts';
+import { runEvidencia } from './comandos/evidencia.ts';
+import { runPendencia } from './comandos/pendencia.ts';
+import { EvidenciaInvalida } from './evidencia.ts';
 import { UsageError, type Saida } from './comandos/comum.ts';
 import { runNegocio, runPartes } from './comandos/mapa.ts';
 import { runProducao } from './comandos/producao.ts';
@@ -48,11 +51,19 @@ git dele) e em <projeto>/.ronda/dados/ (o que é desta máquina, fora do git).
         | falta | fechar | ver
         a rodada e a cobertura: o fechar recusa enquanto uma parte do escopo não foi olhada nem pulada com motivo.
         resultado: sem-vulnerabilidade, vulneravel, suspeita, pulada
+  evidencia grava --arquivo <json> | evidencia ver [E-NNN ...]
+        a prova gravada: o controle (quem tem direito) e a tentativa (quem não devia), pedido e resposta de cada
+        um, sem segredo. Qualquer via: HTTP, a SDK do provedor, o banco. "comprovada" só com ela
   achado novo --parte <p> --ator <a> --perigo <critico|alto|medio|baixo> --nivel <comprovada|confirmada|suspeita>
-        --titulo "..." (--prova "..." | --motivo "...") [--regra R-N] [--classe <c>] [--area]
-        [--descricao --risco --corrigir --causa --objeto]
-  achado muda F-NNN --nota "..." [--estado aberto|fechado|aceito|descartado] [--nivel] [--prova] [--motivo] [...]
-  achado correcao F-NNN --commit <hash>   |   achado ver [F-NNN ...]
+        --titulo "..." (--evidencia E-NNN | --prova "<o trecho do código>" | --motivo "...") [--regra R-N]
+        [--classe <c>] [--area] [--descricao --risco --corrigir --causa --objeto]
+  achado muda F-NNN --nota "..." [--estado aberto|fechado|aceito|descartado] [--nivel] [--evidencia] [--prova]
+        [--motivo] [...]   (fechar uma comprovada: --estado fechado --evidencia <a refeita, "protegido">)
+  achado correcao F-NNN --commit <hash>   |   achado brief F-NNN   |   achado ver [F-NNN ...]
+        o brief: o texto para outra sessão consertar sem conhecer o Ronda (.ronda/dados/briefs/)
+  pendencia nova --titulo "..." [--tipo decisao|duvida|revisar|aviso] [--opcao ...] | lista [--todas]
+        | responder P-NNN --resposta "..." | resolver P-NNN --nota "..."
+        o que espera a pessoa (uma decisão de negócio, uma PR para revisar), sem parar a rodada
   autorizar --por "<quem disse sim>" | autorizar ver | autorizar retirar
         o sim único para as comprovações
   aprendi --tipo <negocio|sistema|inspecao|falso-alarme> --texto "..."
@@ -85,6 +96,12 @@ const OPCOES = {
   causa: { type: 'string' },
   objeto: { type: 'string', multiple: true },
   achado: { type: 'string', multiple: true },
+  evidencia: { type: 'string', multiple: true },
+  opcao: { type: 'string', multiple: true },
+  resposta: { type: 'string' },
+  detalhe: { type: 'string' },
+  padrao: { type: 'string' },
+  todas: { type: 'boolean' },
   por: { type: 'string' },
   texto: { type: 'string' },
   tipo: { type: 'string' },
@@ -120,9 +137,30 @@ export function rodar(argv: string[], out: Saida = console.log, err: Saida = con
       case 'rodada':
         return runRodada(projeto, sub, { ...(v.area ? { area: v.area } : {}), ...(v.por ? { por: v.por } : {}), ...(v.arquivo ? { arquivo: v.arquivo } : {}), ...(v.parte ? { parte: v.parte } : {}), ...(v.resultado ? { resultado: v.resultado } : {}), ...(v.nota ? { nota: v.nota } : {}), ...(v.achado ? { achados: v.achado } : {}) }, out);
       case 'achado': {
-        const { projeto: _p, abrir: _a, achado: _x, por: _por, texto: _t, tipo: _tp, arquivo: _ar, resultado: _r, ...o } = v;
+        const { projeto: _p, abrir: _a, achado: _x, por: _por, texto: _t, tipo: _tp, arquivo: _ar, resultado: _r, opcao: _o, resposta: _rs, detalhe: _d, padrao: _pd, todas: _td, ...o } = v;
         return runAchado(projeto, sub, args, { ...o, catalogo: join(RONDA_DIR, 'catalogo') }, out);
       }
+      case 'evidencia':
+        return runEvidencia(projeto, sub, args, { ...(v.arquivo ? { arquivo: v.arquivo } : {}) }, out);
+      case 'pendencia':
+        return runPendencia(
+          projeto,
+          sub,
+          args,
+          {
+            ...(v.titulo ? { titulo: v.titulo } : {}),
+            ...(v.tipo ? { tipo: v.tipo } : {}),
+            ...(v.detalhe ? { detalhe: v.detalhe } : {}),
+            ...(v.opcao ? { opcoes: v.opcao } : {}),
+            ...(v.padrao ? { padrao: v.padrao } : {}),
+            ...(v.area ? { area: v.area } : {}),
+            ...(v.achado ? { achados: v.achado } : {}),
+            ...(v.resposta ? { resposta: v.resposta } : {}),
+            ...(v.nota ? { nota: v.nota } : {}),
+            ...(v.todas ? { todas: true } : {}),
+          },
+          out,
+        );
       case 'autorizar':
         return runAutorizar(projeto, sub, { ...(v.por ? { por: v.por } : {}) }, out);
       case 'aprendi':
@@ -140,7 +178,7 @@ export function rodar(argv: string[], out: Saida = console.log, err: Saida = con
       err(`Uso: ${(e as Error).message}`);
       return SAIDA.uso;
     }
-    if (e instanceof RefusedError || e instanceof FindingError) {
+    if (e instanceof RefusedError || e instanceof FindingError || e instanceof EvidenciaInvalida) {
       err(`Recusado: ${e.message}`);
       return SAIDA.recusado;
     }

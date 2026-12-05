@@ -41,10 +41,10 @@ do comando do Ronda, diga à pessoa numa linha o que aprovar e por quê.
 | Onde | O quê |
 | --- | --- |
 | `.ronda/negocio.json` | O mapa do negócio: atores, o que cada um pode e não pode, o que vale dinheiro, as regras que nunca podem quebrar e o estado de cada uma. É o centro do Ronda. |
-| `.ronda/partes.json` | As áreas que a pessoa reconhece e as partes do sistema (tabelas, coleções, rotas, funções, filas, buckets, telas). |
+| `.ronda/partes.json` | As áreas (as telas do sistema, com o nome que a pessoa vê, quem as usa) e as partes do sistema (tabelas, coleções, rotas, funções, filas, buckets). |
 | `.ronda/aprendizado.json` | O que o Ronda aprendeu deste projeto, por data. |
 | `.ronda/propostas-para-o-ronda/` | O que é geral, anônimo, esperando o sim da pessoa para ir ao Ronda. |
-| `.ronda/dados/` (fora do git) | Os achados, a cobertura, a rodada aberta, a autorização e o painel. |
+| `.ronda/dados/` (fora do git) | Os achados, as evidências das comprovações, a cobertura, a rodada aberta, a autorização, as pendências, os briefs de conserto e o painel. |
 
 Os formatos, com exemplos, estão em [`FORMATOS.md`](FORMATOS.md). `.ronda/` vai para o git do projeto (o git
 desfaz qualquer engano); `.ronda/dados/` nunca.
@@ -57,31 +57,43 @@ desfaz qualquer engano); `.ronda/dados/` nunca.
    (preço, saldo, crédito, desconto, estoque, comissão, nota), o que é dado pessoal. Escreva as regras que nunca
    podem quebrar, cada uma numa frase de negócio. Sempre inclua quem não fez login (`sem-login`). Nas rodadas
    seguintes, refine: ator que faltava, regra mais precisa, o que a pessoa corrigiu. `ronda negocio conferir`.
-3. **As partes do sistema.** Monte `.ronda/partes.json`: cada parte que guarda ou move dado ou dinheiro, numa área
-   que a pessoa reconhece (o nome da tela ou do módulo), mais a área `projeto-inteiro` (login, cadastro, chaves,
-   configuração, o que vai ao navegador). `ronda partes conferir` compara a lista com o que o código mostra e cobra
-   o que nenhuma parte cita: acrescente, ou ponha em `fora` com o motivo. Não abra rodada sobre lista incompleta.
-4. **O escopo.** Sistema pequeno: o sistema inteiro numa rodada. Sistema grande: uma área por rodada, na ordem do
-   risco (onde está o dinheiro e o dado pessoal primeiro). Diga à pessoa o que vai olhar; não pergunte.
-   `ronda rodada abrir [--area a,b]`.
+3. **As áreas e as partes.** Monte `.ronda/partes.json` lendo o código que está no ar. **As áreas são as telas
+   do sistema** (o menu, as rotas, as telas do app), com os nomes que a pessoa vê; com mais de um app, o nome leva
+   o app ("App do professor › Correção"). Cada área diz as telas dela e os atores do mapa do negócio que a usam; as
+   regras do mapa citam as áreas onde valem. Cada parte que guarda ou move dado ou dinheiro fica em pelo menos uma
+   área; o que vale para o sistema todo (login, cadastro, chaves, o que vai ao navegador) vai para
+   `projeto-inteiro`. Ponha as áreas na ordem do risco: o dinheiro e o dado sensível primeiro. Ninguém aprova as
+   áreas: você monta, o código confere a forma. `ronda partes conferir` compara a lista com o que o código mostra e
+   cobra a parte sem área, a área sem ator e a tela nova; acrescente, ou ponha em `fora` com o motivo. Não abra
+   rodada sobre lista incompleta.
+   - **O mapa é vivo.** A cada rodada, a tela nova vira área nova (o painel a mostra "Não inspecionada"), e a área
+     cuja tela sumiu do que está no ar é arquivada (`"arquivada": { "em", "motivo" }`), com o histórico guardado; o
+     que dela continua no código passa para outra área. O id (`nome`) de uma área nunca muda: renomear é trocar o
+     `titulo`, e nada se perde.
+4. **O escopo.** "Inspeciona tudo" é o sistema inteiro, sem pedir sim por área, na ordem da lista (o risco).
+   Sistema grande: uma ou algumas áreas por rodada, na mesma ordem. Diga à pessoa o que vai olhar; não pergunte.
+   `ronda rodada abrir [--area a,b]`. Inspecionar uma área é testar as regras do negócio que valem nela, com os
+   atores que a usam.
 5. **Percorra o catálogo contra as partes e as regras.** O catálogo está em `${CLAUDE_PLUGIN_ROOT}/catalogo/`
    (comece pelo `_COMO-USAR.md`): cada classe diz onde costuma morar, como provar e como consertar. Para cada
    parte do escopo, pergunte: que regra do negócio passa por aqui, quem não devia conseguir e conseguiria, e que
    classes do catálogo valem para esta parte? Leia o código de verdade: a política, o filtro, a função, a rota, o
    que a tela manda. O que não estiver em classe nenhuma também conta. Onde uma classe escreve a comprovação como
-   `req --area ...`, leia como a sequência de requisições (o controle, depois a tentativa) e faça pelo caminho
-   que você escolher; o comando `req` não existe mais.
+   `req --area ...`, é a notação dos exemplos (`_COMO-USAR.md`, "As contas de teste e a notação dos exemplos"): a
+   sequência de requisições (o controle, depois a tentativa), que você faz pelo caminho que escolher.
 6. **Registre.** Cada vulnerabilidade ou suspeita forte vira achado na hora (`ronda achado novo`, abaixo). Cada parte
    olhada vira uma linha em `ronda rodada olhei` (em lote, com `--arquivo`): `sem-vulnerabilidade` (com o que você
    olhou), `vulneravel` ou `suspeita` (com o achado), ou `pulada` (com o motivo). Nada de "olhei uma amostra": o
    `rodada fechar` recusa enquanto faltar parte.
-7. **Comprove** o que puder, com o sim da pessoa (abaixo). A suspeita comprovada sobe:
-   `ronda achado muda F-NNN --nivel comprovada --prova "..." --nota "..."`.
+7. **Comprove** o que puder, com o sim da pessoa (abaixo), e grave cada comprovação como evidência:
+   `ronda evidencia grava --arquivo <json>` (o controle e a tentativa, cada um com o pedido e a resposta; o formato
+   está em [`FORMATOS.md`](FORMATOS.md)). A suspeita comprovada sobe:
+   `ronda achado muda F-NNN --nivel comprovada --evidencia E-NNN --nota "..."`.
 8. **Feche a rodada** (`ronda rodada fechar`) e faça o fechamento (abaixo).
 
 `ronda achado novo --parte <parte> --ator <id do ator> --perigo <critico|alto|medio|baixo> --nivel
-<comprovada|confirmada|suspeita> --titulo "<frase de negócio>" --prova "<o que foi feito e o que voltou>" |
---motivo "<por que ainda é suspeita>" [--regra R-N] [--classe <classe do catálogo>] [--descricao "..."] [--risco
+<comprovada|confirmada|suspeita> --titulo "<frase de negócio>" --evidencia E-NNN | --prova "<o trecho de código
+que prova sozinho>" | --motivo "<por que ainda é suspeita>" [--regra R-N] [--classe <classe do catálogo>] [--descricao "..."] [--risco
 "..."] [--corrigir "<o que precisa ser feito, em palavras simples>"] [--causa "<o técnico>"] [--objeto ...]`.
 Escreva título, descrição, risco e como corrigir para quem não é técnico; a causa e os objetos, para quem é. Nunca
 edite `.ronda/dados/achados.json` à mão. Quando um achado quebra uma regra, marque a regra `quebrada` no mapa, com
@@ -89,10 +101,14 @@ o achado.
 
 ## O juiz
 
-- **"Vulnerável" só com prova.** Prova é uma comprovação (o dono do dado consegue, e quem não devia também
-  consegue: as duas coisas, pela mesma via) ou um trecho de código que prova sozinho, sem depender de como o
-  sistema roda (a chave secreta no código que vai ao navegador; o arquivo criado público). O primeiro é
-  `comprovada`; o segundo, `confirmada`.
+As regras numeradas (as que o catálogo cita), os vereditos e as provas estão em [`JUIZ.md`](JUIZ.md); leia antes
+da primeira comprovação. O essencial:
+
+- **"Vulnerável" só com prova.** Prova é uma comprovação gravada (o dono do dado consegue, e quem não devia também
+  consegue: as duas coisas, pela mesma via, gravadas com `evidencia grava`) ou um trecho de código que prova
+  sozinho, sem depender de como o sistema roda (a chave secreta no código que vai ao navegador; o arquivo criado
+  público). O primeiro é `comprovada` (o Ronda recusa sem uma evidência com veredito `vazou`); o segundo,
+  `confirmada`, com o trecho em `--prova`.
 - **O controle vem antes do veredito.** Antes de dizer que alguém "não consegue", mostre que quem tem direito
   consegue pela mesma via. Resposta vazia ou erro sozinho não é proteção. O valor que você mandou e voltou igual
   não é prova: a prova vem do sistema, não do eco.
@@ -105,8 +121,9 @@ o achado.
 - **A gravidade** é do negócio: `critico` quando qualquer pessoa (ou qualquer cliente) mexe em dinheiro ou vê dado
   pessoal de todos; `alto` quando um usuário alcança dado ou dinheiro de outro; `medio` quando o estrago é
   limitado ou pede condições raras; `baixo` para o que só ajuda outra vulnerabilidade.
-- **Fechado** é a mesma comprovação refeita, agora recusada, e quem tem direito ainda conseguindo: `ronda achado
-  muda F-NNN --estado fechado --prova "..." --nota "..."`. Recusado com o dono quebrado não é fechado.
+- **Fechado** é a mesma comprovação refeita, agora recusada, e quem tem direito ainda conseguindo, gravada (veredito
+  `protegido`, com o controle): `ronda achado muda F-NNN --estado fechado --evidencia E-NNN --nota "..."`.
+  Recusado com o dono quebrado não é fechado.
 
 ## As regras da comprovação
 
@@ -143,6 +160,20 @@ ou mudar configuração do ar por conta própria. Com o commit: `ronda achado co
 painel diz "aguardando publicação" até o commit chegar ao que está no ar). Depois de publicado, refaça a
 comprovação e feche.
 
+Quando o conserto vai ser feito em outra sessão (um card, um colega, a PR de outra pessoa): `ronda achado brief
+F-NNN` escreve, em `.ronda/dados/briefs/F-NNN.md`, um texto que qualquer sessão do Claude Code executa sem conhecer
+o Ronda: a vulnerabilidade, a prova gravada, quem precisa continuar conseguindo, o conserto da classe e como provar
+que fechou.
+
+## O que espera a pessoa
+
+Só duas coisas param à espera da pessoa: o sim das comprovações e o sim para uma proposta sair. Uma decisão de
+negócio que só ela pode tomar (fechar a vulnerabilidade muda o que alguém com direito faz; uma tela some para um
+papel) não para a rodada: guarde na caixa, numa frase de negócio, com as opções, e siga.
+`ronda pendencia nova --tipo decisao --titulo "..." --opcao "..." --opcao "..." [--achado F-NNN]`. Na rodada
+seguinte, `ronda pendencia lista` mostra o que ela respondeu; aja e resolva (`ronda pendencia resolver P-NNN --nota
+"..."`). Nunca guarde ali pergunta técnica.
+
 ## O fechamento da rodada
 
 O `rodada fechar` lista o que falta. Em toda rodada:
@@ -170,7 +201,9 @@ dessa correção: sem ela, o Ronda segue com o que o código mostra.
 ## Um `.ronda/` da 0.x
 
 Continua legível: os achados antigos aparecem no painel (os provados contam como comprovados), as áreas do mapa
-antigo valem até existir o `partes.json`, e a autorização antiga vale como o sim. O resto da 0.x (perfil, cenário,
-pistas, laboratório, agenda, pendências) não é mais usado: não apague, só ignore.
+antigo valem até existir o `partes.json` (ao montá-lo, use os mesmos ids: o `partes conferir` os mostra, e o
+histórico de cada área continua ligado a eles), as evidências antigas ficam onde estão, só para leitura, e a
+autorização antiga vale como o sim. O resto da 0.x (perfil, cenário, pistas, laboratório, agenda) não é mais
+usado: não apague, só ignore.
 
 `ronda versao` diz a versão; `ronda ajuda`, todos os comandos.

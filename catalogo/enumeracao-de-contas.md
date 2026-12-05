@@ -105,7 +105,7 @@ mensagem para os dois casos.
 
 ## Como provar que fechou
 
-- **O ataque recusado:** as mesmas duas requisições sem login recebem a mesma resposta (401 nas duas, ou
+- **A tentativa recusada:** as mesmas duas requisições sem login recebem a mesma resposta (401 nas duas, ou
   `false` nas duas), e o cadastro devolve o mesmo formato para o e-mail que existe e o novo.
 - **O controle ainda passa:** o dono da empresa A, logado, pergunta pelo e-mail de alguém da A e recebe
   `true` (e `false` para o e-mail da B); a tela de cadastro, sem login, completa o cadastro de uma conta

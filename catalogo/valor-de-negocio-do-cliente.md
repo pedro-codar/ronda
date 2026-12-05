@@ -119,7 +119,7 @@ espalhar o corpo, e o total é recalculado no servidor.
 
 ## Como provar que fechou
 
-- **O ataque recusado:** o mesmo `PATCH` (ou a mesma chamada de função) da mesma conta não muda o valor: a
+- **A tentativa recusada:** o mesmo `PATCH` (ou a mesma chamada de função) da mesma conta não muda o valor: a
   leitura depois, pelo dono da empresa A, mostra o desconto e o status de antes (ou o preço da tabela, não
   o mandado).
 - **O controle ainda passa:** o administrador da empresa A muda o status e o desconto pela mesma

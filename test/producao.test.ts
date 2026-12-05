@@ -27,6 +27,7 @@ import {
   type CodigoLido,
 } from '../src/producao.ts';
 import { abrirPasta } from '../src/projeto.ts';
+import { evidenciaDeTeste } from './apoio.ts';
 
 const BASE = `create table public.contas (id uuid primary key, dona uuid);
 alter table public.contas enable row level security;
@@ -280,7 +281,7 @@ test('o painel: "aguardando publicação" até o conserto ir ao ar; depois, sai 
   const { trabalho, outra } = repositorio();
   const p = pasta(trabalho);
   const files = { findings: join(p.dadosDir, 'achados.json'), locks: join(p.dadosDir, 'travas') };
-  const f = addFinding({ area: 'contas', target: 'contas', attacker: 'cliente', danger: 'alto', nivel: 'comprovada', prova: 'a segunda conta leu a conta da primeira', texto: { titulo: 'Um cliente vê a conta de outro cliente' } }, files);
+  const f = addFinding({ area: 'contas', target: 'contas', attacker: 'cliente', danger: 'alto', nivel: 'comprovada', evidencias: [evidenciaDeTeste(files, { parte: 'contas' })], texto: { titulo: 'Um cliente vê a conta de outro cliente' } }, files);
   escrever(trabalho, 'supabase/migrations/20260501000000_corrige.sql', 'drop policy contas_dona on public.contas;\n');
   git(trabalho, 'add', 'supabase/migrations/20260501000000_corrige.sql');
   git(trabalho, 'commit', '--quiet', '-m', 'corrige');

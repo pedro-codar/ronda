@@ -14,7 +14,8 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { lerEvidencia, type Evidencia } from './evidencia.ts';
 import { mascarar } from './guard.ts';
 import { readFileSettled, withLock, writeFileAtomic } from './lock.ts';
 import { hoje } from './projeto.ts';
@@ -81,8 +82,12 @@ export interface FindingState {
   regra?: string;
   /** A classe do catálogo (o nome do arquivo, sem .md). */
   classe?: string;
-  /** A prova: o que foi feito e o que voltou, mascarado. Vulnerabilidade sempre tem. */
+  /** A prova em uma frase, mascarada. Na confirmada pelo código, o trecho que prova sozinho. */
   prova?: string;
+  /** As evidências gravadas (E-NNN) que comprovam: a comprovada sempre tem, com o veredito "vazou". */
+  evidencias?: string[];
+  /** A evidência (E-NNN) que fechou: a mesma tentativa recusada e o controle ainda conseguindo. */
+  fechamento?: string;
   /** Suspeita forte: por que ainda não foi comprovada. Descartado e aceito: por quê. */
   motivo?: string;
   /** 0.x: o motivo do aceito. */
@@ -130,7 +135,8 @@ export function parseFindingStates(source: string, file: string): FindingState[]
     if (!FINDING_STATUSES.includes(f.status as FindingStatus)) throw new FindingError(`${where}: "status" precisa ser ${FINDING_STATUSES.join(', ')}.`);
     if (f.danger !== undefined && !DANGERS.includes(f.danger as Danger)) throw new FindingError(`${where}: "danger" precisa ser ${DANGERS.join(', ')}.`);
     if (f.nivel !== undefined && ![...NIVEIS, ...NIVEIS_ANTIGOS].includes(f.nivel as Nivel)) throw new FindingError(`${where}: "nivel" precisa ser ${NIVEIS.join(', ')}.`);
-    for (const c of ['regra', 'classe', 'prova', 'motivo', 'reason'] as const) if (f[c] !== undefined && typeof f[c] !== 'string') throw new FindingError(`${where}: "${c}" é texto.`);
+    if (f.evidencias !== undefined && !(Array.isArray(f.evidencias) && f.evidencias.every((x) => typeof x === 'string'))) throw new FindingError(`${where}: "evidencias" é uma lista de E-NNN.`);
+    for (const c of ['regra', 'classe', 'prova', 'motivo', 'reason', 'fechamento'] as const) if (f[c] !== undefined && typeof f[c] !== 'string') throw new FindingError(`${where}: "${c}" é texto.`);
     if (f.correcao !== undefined) {
       const c = f.correcao as Partial<{ commit: string; date: string }>;
       if (!c || typeof c !== 'object' || typeof c.commit !== 'string' || !/^[0-9a-f]{7,64}$/.test(c.commit) || typeof c.date !== 'string' || !DATE.test(c.date)) {
@@ -186,8 +192,10 @@ export interface NewFinding {
   attacker: string;
   danger: string;
   nivel: Nivel;
-  /** Comprovada e confirmada: a prova. */
+  /** Confirmada pelo código: o trecho que prova. Comprovada: um resumo (a prova está nas evidências). */
   prova?: string;
+  /** Comprovada: as evidências gravadas (E-NNN), com pelo menos uma "vazou". */
+  evidencias?: string[];
   /** Suspeita forte: por que ainda não foi comprovada. */
   motivo?: string;
   regra?: string;
@@ -205,9 +213,27 @@ function conferirAtor(attacker: string, atores?: readonly string[]): void {
   }
 }
 
-function conferirProva(nivel: Nivel, prova: string | undefined, motivo: string | undefined): void {
+/** As evidências citadas existem; devolve-as. */
+function evidenciasDe(ids: readonly string[], files: StateFiles): Evidencia[] {
+  const dados = dirname(files.findings);
+  return ids.map((id) => {
+    const e = lerEvidencia(dados, id);
+    if (!e) throw new FindingError(`a evidência ${id} não existe (grave antes com "evidencia grava").`);
+    return e;
+  });
+}
+
+/**
+ * O juiz no código: "comprovada" só com evidência gravada que deu "vazou" (controle e tentativa, pelo formato de
+ * src/evidencia.ts); "confirmada pelo código" com o trecho que prova sozinho; "suspeita forte" sempre com o motivo.
+ */
+function conferirProva(nivel: Nivel, prova: string | undefined, motivo: string | undefined, evidencias: readonly string[] | undefined, files: StateFiles): void {
   if (nivel === 'suspeita forte' && !motivo?.trim()) throw new FindingError('suspeita forte sempre com o motivo (--motivo): por que ainda não foi comprovada.');
-  if (nivel !== 'suspeita forte' && !prova?.trim()) throw new FindingError(`"${nivel}" só com prova (--prova): o que foi feito e o que voltou, ou o trecho do código que prova sozinho. Sem prova, é suspeita forte.`);
+  if (nivel === 'confirmada pelo código' && !prova?.trim()) throw new FindingError('"confirmada pelo código" só com o trecho que prova sozinho (--prova: o arquivo e o que ele diz). Sem isso, é suspeita forte.');
+  if (nivel === 'comprovada') {
+    if (!evidencias?.length) throw new FindingError('"comprovada" só com a evidência gravada (--evidencia E-NNN): o controle e a tentativa, gravados com "evidencia grava". Sem ela, é suspeita forte com o motivo.');
+    if (!evidenciasDe(evidencias, files).some((e) => e.veredito === 'vazou')) throw new FindingError(`nenhuma das evidências (${evidencias.join(', ')}) deu "vazou": não comprova.`);
+  }
 }
 
 /** Registra um achado novo com o próximo número. A mesma parte com o mesmo ator já registrada é recusada. */
@@ -220,7 +246,7 @@ export function addFinding(input: NewFinding, files: StateFiles, atores?: readon
   if (!NIVEIS.includes(input.nivel)) throw new FindingError(`o nível precisa ser ${NIVEIS.join(', ')}.`);
   if (input.regra !== undefined && !/^R-\d+$/.test(input.regra)) throw new FindingError('a regra é R-N, do mapa do negócio.');
   conferirAtor(input.attacker, atores);
-  conferirProva(input.nivel, input.prova, input.motivo);
+  conferirProva(input.nivel, input.prova, input.motivo, input.evidencias, files);
   return withLock(
     STATE_LOCK,
     () => {
@@ -240,8 +266,9 @@ export function addFinding(input: NewFinding, files: StateFiles, atores?: readon
         ...(input.classe ? { classe: input.classe } : {}),
         ...(input.prova?.trim() ? { prova: mascarar(input.prova.trim()) } : {}),
         ...(input.motivo?.trim() ? { motivo: mascarar(input.motivo.trim()) } : {}),
+        ...(input.evidencias?.length ? { evidencias: [...new Set(input.evidencias)] } : {}),
         texto: juntarTexto(undefined, input.texto)!,
-        history: [{ date, status: 'aberto', note: input.nivel === 'suspeita forte' ? `Suspeita forte: ${mascarar(input.motivo!.trim())}` : `${input.nivel === 'comprovada' ? 'Comprovada' : 'Confirmada pelo código'}.` }],
+        history: [{ date, status: 'aberto', note: input.nivel === 'suspeita forte' ? `Suspeita forte: ${mascarar(input.motivo!.trim())}` : input.nivel === 'comprovada' ? `Comprovada (${[...new Set(input.evidencias)].join(', ')}).` : 'Confirmada pelo código.' }],
       };
       checkedSave([...findings, finding], files.findings);
       return finding;
@@ -257,6 +284,8 @@ export interface FindingChange {
   status?: string;
   nivel?: string;
   prova?: string;
+  /** Subir a comprovada, ou fechar uma comprovada: as evidências (E-NNN). */
+  evidencias?: string[];
   motivo?: string;
   danger?: string;
   target?: string;
@@ -281,7 +310,7 @@ export function changeFinding(change: FindingChange, files: StateFiles, atores?:
   if (change.area !== undefined && !SLUG.test(change.area)) throw new FindingError('a área: minúsculas, números e hífen.');
   if (change.regra !== undefined && !/^R-\d+$/.test(change.regra)) throw new FindingError('a regra é R-N, do mapa do negócio.');
   if ((change.status === 'aceito' || change.status === 'descartado') && !change.motivo?.trim()) throw new FindingError(`"${change.status}" precisa do motivo (--motivo).`);
-  if (change.status === 'fechado' && !change.prova?.trim()) throw new FindingError('"fechado" só com a prova de que fechou (--prova): a mesma comprovação refeita, agora recusada, e quem tem direito ainda conseguindo.');
+  const novas = change.evidencias?.length ? evidenciasDe(change.evidencias, files) : [];
   return withLock(
     STATE_LOCK,
     () => {
@@ -292,8 +321,27 @@ export function changeFinding(change: FindingChange, files: StateFiles, atores?:
         const antes = nivelDe(f);
         const depois = change.nivel as Nivel;
         if (antes !== 'suspeita forte' && depois === 'suspeita forte') throw new FindingError(`${f.id} já é ${antes}: a comprovação não desce. Se era alarme falso, use --estado descartado com o motivo.`);
-        if (depois !== 'suspeita forte' && !change.prova?.trim() && !f.prova) throw new FindingError(`para subir ${f.id} a ${depois}, mande a prova (--prova).`);
+        if (depois === 'comprovada' && antes !== 'comprovada') {
+          if (!novas.some((e) => e.veredito === 'vazou')) throw new FindingError(`para subir ${f.id} a comprovada, mande a evidência gravada que deu "vazou" (--evidencia E-NNN).`);
+          f.evidencias = [...new Set([...(f.evidencias ?? []), ...novas.filter((e) => e.veredito === 'vazou').map((e) => e.id)])];
+        }
+        if (depois === 'confirmada pelo código' && antes === 'suspeita forte' && !change.prova?.trim()) throw new FindingError(`para subir ${f.id} a confirmada pelo código, mande o trecho que prova (--prova).`);
         f.nivel = depois;
+      }
+      let fecho = '';
+      if (change.status === 'fechado') {
+        if (nivelDe(f) === 'comprovada') {
+          // Fechado é a mesma comprovação refeita: a tentativa recusada e o controle ainda conseguindo (regra 1).
+          const e = novas.find((x) => x.veredito === 'protegido' && x.controle);
+          if (!e) throw new FindingError(`${f.id} é comprovada: "fechado" só com a evidência gravada da comprovação refeita, com o veredito "protegido" e o controle ainda conseguindo (--evidencia E-NNN).`);
+          f.fechamento = e.id;
+          fecho = ` Prova de que fechou: ${e.id} (${e.conclusao})`;
+        } else {
+          const e = novas.find((x) => x.veredito === 'protegido');
+          if (!e && !change.prova?.trim()) throw new FindingError('"fechado" só com a prova de que fechou: a evidência (--evidencia) ou, no que o código sozinho provava, o trecho que mudou (--prova).');
+          if (e) f.fechamento = e.id;
+          fecho = ` Prova de que fechou: ${e ? `${e.id} (${e.conclusao})` : mascarar(change.prova!.trim())}`;
+        }
       }
       if (change.status === 'descartado' && nivelDe(f) !== 'suspeita forte') throw new FindingError(`${f.id} é ${nivelDe(f)}: vulnerabilidade comprovada não se descarta. Se foi consertada, feche com a prova; se fica aberta de propósito, aceite com o motivo.`);
       if (change.target !== undefined) f.target = baseName(change.target);
@@ -307,7 +355,6 @@ export function changeFinding(change: FindingChange, files: StateFiles, atores?:
       if (change.prova?.trim() && change.status !== 'fechado') f.prova = mascarar(change.prova.trim());
       const texto = juntarTexto(f.texto, change.texto);
       if (texto) f.texto = texto;
-      const fecho = change.status === 'fechado' ? ` Prova de que fechou: ${mascarar(change.prova!.trim())}` : '';
       const porque = change.status === 'aceito' || change.status === 'descartado' ? ` Motivo: ${mascarar(change.motivo!.trim())}` : '';
       f.history.push({ date: change.date ?? hoje(), status: f.status, note: `${mascarar(change.note.trim())}${fecho}${porque}` });
       checkedSave(findings, files.findings);
