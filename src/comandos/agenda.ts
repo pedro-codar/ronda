@@ -7,6 +7,7 @@
 //   agenda     a tarefa do sistema operacional que roda o `atualizar` (src/agenda.ts). Só quando a pessoa pede.
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import {
   A_CADA_MAX,
   A_CADA_MIN,
@@ -40,6 +41,7 @@ import {
   type PlanoDaTarefa,
   type SistemaDaAgenda,
 } from '../agenda.ts';
+import { chaveDoPlugin } from '../lancador.mts';
 import { LockTimeoutError, withLock } from '../lock.ts';
 import { dataBr } from '../painel/pagina.ts';
 import { gitDe, gravarCodigoLido, lerCodigoLido, lerProducao, prepararCodigo, type CodigoLido, type OpcoesDoCodigo } from '../producao.ts';
@@ -53,6 +55,12 @@ function projetoInspecionado(pasta: string | undefined): Projeto {
   if (!existsSync(p.rondaDir)) throw new ConfigError('O Ronda ainda não inspecionou este projeto (não há .ronda/): não há painel para atualizar.');
   mkdirSync(p.dadosDir, { recursive: true });
   return p;
+}
+
+/** A pasta está dentro dos plugins do Claude Code (<claude>/plugins)? */
+function dentroDosPlugins(dir: string, claude: string): boolean {
+  const rel = relative(resolve(join(claude, 'plugins')), resolve(dir));
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 }
 
 const estadoBase = (a: EstadoDaAgenda | undefined): EstadoDaAgenda => a ?? { versao: 1, ligada: false, a_cada_min: A_CADA_PADRAO };
@@ -191,8 +199,13 @@ function ligar(p: Projeto, o: OpcoesDaAgenda, out: Saida, err: Saida): number {
         apagarArquivos(velho);
       }
       const cfg = configDaTarefa(p, nomes, aCada, o);
+      // Quem liga: o plugin (a chave "ronda@<marketplace>", confirmada no installed_plugins.json) ou um clone. A tarefa
+      // só roda o Ronda dessa mesma origem.
+      const claude = pastaDoClaude(o.env ?? process.env);
+      const plugin = chaveDoPlugin(o.ronda, claude);
+      if (!plugin && dentroDosPlugins(o.ronda, claude)) throw new FalhaNaAgenda('não consegui confirmar de onde este Ronda foi instalado (o installed_plugins.json não o lista).');
       copiarLancador(p.dadosDir);
-      gravarConfigDoLancador(p.dadosDir, { versao: 1, projeto: p.raiz, ronda: o.ronda, claude: pastaDoClaude(o.env ?? process.env), path: cfg.path });
+      gravarConfigDoLancador(p.dadosDir, { versao: 1, projeto: p.raiz, ronda: o.ronda, ...(plugin ? { plugin } : {}), claude, path: cfg.path });
       const novo = planoDaTarefa(sistema, cfg);
       try {
         gravarArquivos(novo);

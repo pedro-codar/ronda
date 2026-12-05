@@ -106,7 +106,7 @@ export function fraseDoErro(e: ErroDaAtualizacao, hora: (iso: string) => string)
     case 'sem-producao':
       return `O painel não acompanha o que está no ar: ${e.detalhe ?? 'não achei o repositório remoto'}.`;
     case 'ronda':
-      return `Não achei o Ronda instalado desde ${desde}. Peça ao Claude “liga a atualização automática do Ronda” de novo.`;
+      return `O Ronda que ligou a atualização não está mais instalado desde ${desde}. Peça ao Claude “liga a atualização automática do Ronda” de novo.`;
     default:
       return `Não consegui ler o ${onde} desde ${desde}.`;
   }

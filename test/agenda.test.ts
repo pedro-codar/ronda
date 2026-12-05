@@ -27,7 +27,7 @@ import {
 } from '../src/agenda.ts';
 import { RONDA_DIR } from '../src/cli.ts';
 import { runAgenda, runAtualizar } from '../src/comandos/agenda.ts';
-import { acharRonda, compararVersoes } from '../src/lancador.mts';
+import { acharRonda, chaveDoPlugin, compararVersoes } from '../src/lancador.mts';
 import { lerSituacao, type Situacao } from '../src/painel/dados.ts';
 import { paginaDaSituacao } from '../src/painel/pagina.ts';
 import { lerCodigoLido } from '../src/producao.ts';
@@ -302,10 +302,9 @@ function tirarLink(link: string): void {
   }
 }
 
-/** Uma pasta do Claude Code de mentira, com o Ronda nas versões pedidas (cada uma, um plugin.json e um cli.ts). */
-function claudeDeTeste(versoes: string[]): { claude: string; cache: string } {
-  const claude = mkdtempSync(join(tmpdir(), 'ronda-claude-'));
-  const cache = join(claude, 'plugins', 'cache', 'ronda', 'ronda');
+/** Uma pasta do Claude Code de mentira: o Ronda nas versões pedidas, no cache de um marketplace (plugin.json e cli.ts). */
+function claudeDeTeste(versoes: string[], marketplace = 'ronda', claude = mkdtempSync(join(tmpdir(), 'ronda-claude-'))): { claude: string; cache: string } {
+  const cache = join(claude, 'plugins', 'cache', marketplace, 'ronda');
   for (const v of versoes) {
     mkdirSync(join(cache, v, '.claude-plugin'), { recursive: true });
     mkdirSync(join(cache, v, 'src'), { recursive: true });
@@ -315,48 +314,78 @@ function claudeDeTeste(versoes: string[]): { claude: string; cache: string } {
   return { claude, cache };
 }
 
-test('o lançador acha o Ronda instalado mais novo: o plugin atualizou e a pasta de quem ligou sumiu', () => {
+/** O installed_plugins.json de mentira: cada chave com a pasta instalada. */
+function instalados(claude: string, plugins: Record<string, string>): void {
+  mkdirSync(join(claude, 'plugins'), { recursive: true });
+  writeFileSync(join(claude, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: Object.fromEntries(Object.entries(plugins).map(([k, dir]) => [k, [{ scope: 'user', installPath: dir }]])) }));
+}
+
+test('o lançador acha o Ronda mais novo da MESMA origem: o plugin atualizou e a pasta de quem ligou sumiu', () => {
   assert.ok(compararVersoes('1.10.0', '1.9.9') > 0);
   const { claude, cache } = claudeDeTeste(['1.5.0', '1.6.0', '0.3.0']);
-  assert.equal(acharRonda({ ronda: join(cache, '1.5.0'), claude }), join(cache, '1.6.0'));
+  instalados(claude, { 'ronda@ronda': join(cache, '1.6.0') });
+  assert.equal(chaveDoPlugin(join(cache, '1.5.0'), claude), 'ronda@ronda');
+  const cfg = { ronda: join(cache, '1.5.0'), claude, plugin: 'ronda@ronda' };
+  assert.equal(acharRonda(cfg), join(cache, '1.6.0'));
   rmSync(join(cache, '1.5.0'), { recursive: true });
   rmSync(join(cache, '1.6.0'), { recursive: true });
-  assert.equal(acharRonda({ ronda: join(cache, '1.5.0'), claude }), join(cache, '0.3.0'));
-  // O installed_plugins.json aponta para outro marketplace.
-  const outro = join(claude, 'plugins', 'cache', 'meu-marketplace', 'ronda', '2.0.0');
-  mkdirSync(join(outro, '.claude-plugin'), { recursive: true });
-  mkdirSync(join(outro, 'src'), { recursive: true });
-  writeFileSync(join(outro, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'ronda', version: '2.0.0' }));
-  writeFileSync(join(outro, 'src', 'cli.ts'), '');
-  writeFileSync(join(claude, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'ronda@meu-marketplace': [{ installPath: outro }] } }));
-  assert.equal(acharRonda({ ronda: join(cache, '1.5.0'), claude }), outro);
-  // Quem ligou foi um clone do repositório (fora dos plugins): é ele, mesmo havendo plugin mais novo.
+  assert.equal(acharRonda(cfg), join(cache, '0.3.0'));
+  // Quem ligou foi um clone do repositório (fora dos plugins): é ele, e só ele.
+  assert.equal(chaveDoPlugin(RONDA_DIR, claude), undefined);
   assert.equal(acharRonda({ ronda: RONDA_DIR, claude }), RONDA_DIR);
-  // Nada instalado: nenhum.
-  assert.equal(acharRonda({ ronda: join(claude, 'plugins', 'cache', 'x', 'ronda', '1.0.0'), claude: mkdtempSync(join(tmpdir(), 'ronda-vazio-')) }), undefined);
+});
+
+test('o lançador nunca roda um "ronda" de outro marketplace, nem com versão maior; a chave desinstalada não roda nada', () => {
+  const { claude, cache } = claudeDeTeste(['1.6.0']);
+  const { cache: alheio } = claudeDeTeste(['99.0.0'], 'outro-marketplace', claude);
+  instalados(claude, { 'ronda@ronda': join(cache, '1.6.0'), 'ronda@outro-marketplace': join(alheio, '99.0.0') });
+  const cfg = { ronda: join(cache, '1.5.0'), claude, plugin: 'ronda@ronda' };
+  assert.equal(acharRonda(cfg), join(cache, '1.6.0'));
+  // A mesma chave numa versão nova é usada.
+  claudeDeTeste(['1.7.0'], 'ronda', claude);
+  assert.equal(acharRonda(cfg), join(cache, '1.7.0'));
+  // O installed_plugins.json da nossa chave apontando para fora do cache dela: ignorado.
+  instalados(claude, { 'ronda@ronda': join(alheio, '99.0.0'), 'ronda@outro-marketplace': join(alheio, '99.0.0') });
+  assert.equal(acharRonda(cfg), join(cache, '1.7.0'));
+  // A chave desinstalada: nenhum, mesmo com o outro "ronda" instalado e as pastas velhas no cache.
+  instalados(claude, { 'ronda@outro-marketplace': join(alheio, '99.0.0') });
+  assert.equal(acharRonda(cfg), undefined);
+  assert.equal(chaveDoPlugin(join(cache, '1.6.0'), claude), undefined);
+  // Sem a chave e com a pasta dentro dos plugins (configuração estranha): nenhum, nada de varrer.
+  assert.equal(acharRonda({ ronda: join(cache, '1.6.0'), claude }), undefined);
+  // Uma chave que tenta sair do cache: recusada.
+  assert.equal(acharRonda({ ...cfg, plugin: 'ronda@..' }), undefined);
 });
 
 test('o lançador de verdade, como a tarefa roda: o plugin atualizou, ele acha o novo e atualiza o painel', () => {
   const p = projeto();
   const { claude, cache } = claudeDeTeste([]);
-  // O "1.5.0" que ligou a agenda já foi apagado pela atualização; o "novo" é este Ronda (um link para ele).
+  // O "1.5.0" que ligou a agenda já foi apagado pela atualização; o "novo" é este Ronda (um link para ele). Um "ronda"
+  // de outro marketplace, com versão maior e um cli.ts que só grava uma marca, nunca roda.
   mkdirSync(cache, { recursive: true });
   symlinkSync(RONDA_DIR, join(cache, '9.0.0'), 'junction');
+  const { cache: alheio } = claudeDeTeste(['99.0.0'], 'outro-marketplace', claude);
+  const marca = join(p.dados, 'rodou-o-alheio');
+  writeFileSync(join(alheio, '99.0.0', 'src', 'cli.ts'), `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(marca)}, 'sim');\nexport const rodar = () => 0;\n`);
+  instalados(claude, { 'ronda@ronda': join(cache, '9.0.0'), 'ronda@outro-marketplace': join(alheio, '99.0.0') });
   const { lancador, config } = arquivosDoLancador(p.dados);
   mkdirSync(join(p.dados, 'agenda'), { recursive: true });
   cpSync(join(RONDA_DIR, 'src', 'lancador.mts'), lancador);
-  writeFileSync(config, JSON.stringify({ versao: 1, projeto: p.raiz, ronda: join(cache, '1.5.0'), claude, path: [] }));
+  writeFileSync(config, JSON.stringify({ versao: 1, projeto: p.raiz, ronda: join(cache, '1.5.0'), plugin: 'ronda@ronda', claude, path: [] }));
   writeFileSync(join(p.dados, 'agenda.json'), JSON.stringify({ versao: 1, ligada: true, a_cada_min: 60 }));
   const r = spawnSync(process.execPath, [lancador], { cwd: tmpdir(), encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, '');
   assert.ok(lerAgenda(p.dados)?.ultimo_sucesso);
   assert.match(readFileSync(join(p.dados, 'situacao.html'), 'utf8'), /Acompanhando o que está no ar/);
-  // Sem nenhum Ronda: o lançador anota o erro em agenda.json e sai com 1.
+  // A nossa chave desinstalada: o lançador não cai no outro "ronda"; anota o erro em agenda.json e sai com 1.
   tirarLink(join(cache, '9.0.0'));
+  instalados(claude, { 'ronda@outro-marketplace': join(alheio, '99.0.0') });
   const sem = spawnSync(process.execPath, [lancador], { cwd: tmpdir(), encoding: 'utf8' });
   assert.equal(sem.status, 1);
   assert.equal(lerAgenda(p.dados)?.ultimo_erro?.tipo, 'ronda');
+  assert.equal(lerAgenda(p.dados)?.ultimo_erro?.detalhe, 'o Ronda que ligou a atualização não está mais instalado');
+  assert.equal(existsSync(marca), false);
 });
 
 // ---------------------------------------------------------------------------------------------------------
@@ -504,4 +533,18 @@ test('o símbolo de cada área: verde em dia, âmbar mudou no ar, cinza vazado n
   });
   assert.match(mudou, /<span class="sinal si-mudou" tabindex="0" role="img" aria-label="O código desta área mudou no ar depois da inspeção de 04\/12\/2026: vale olhar de novo\."><\/span>/);
   assert.doesNotMatch(mudou, /chip-velha">mudou no ar depois da inspeção/);
+});
+
+test('agenda ligar pelo plugin grava a chave dele ("ronda@<marketplace>"); pelo plugin que o installed_plugins.json não lista, recusa', () => {
+  const p = projeto();
+  const { claude, cache } = claudeDeTeste(['1.6.0'], 'meu-marketplace');
+  const ex: Executor = () => ({ status: 0, stdout: '', stderr: '' });
+  const o = { ronda: join(cache, '1.6.0'), sistema: 'windows' as const, executor: ex, env: { PATH: '', CLAUDE_CONFIG_DIR: claude }, atualizar: () => 0 };
+  assert.throws(() => runAgenda(p.raiz, 'ligar', o, () => {}), /não consegui confirmar de onde este Ronda foi instalado/);
+  assert.equal(existsSync(join(p.dados, 'agenda')), false);
+  instalados(claude, { 'ronda@meu-marketplace': join(cache, '1.6.0') });
+  assert.equal(runAgenda(p.raiz, 'ligar', o, () => {}), 0);
+  const cfg = JSON.parse(readFileSync(arquivosDoLancador(p.dados).config, 'utf8'));
+  assert.equal(cfg.plugin, 'ronda@meu-marketplace');
+  assert.equal(cfg.claude, claude);
 });
