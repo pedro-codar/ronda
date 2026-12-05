@@ -98,7 +98,9 @@ select c.relname, c.relkind,
 ```
 
 Não é achado: a tabela pública de propósito, sem coluna de empresa nem de usuário (os planos do sistema, as
-cidades atendidas), e sem grant de escrita.
+cidades atendidas), e sem grant de escrita. Ler é ok; confira quem grava nela: a função `SECURITY DEFINER` que
+grava ali e só exige ser dono de alguma empresa é a tabela comum a todos os clientes, de
+[definer-sem-guarda](../definer-sem-guarda.md).
 
 ### Policy escrita, mas o RLS desligado
 
@@ -403,8 +405,29 @@ grep -nE "req\.json\(\)|searchParams|auth\.getUser|getClaims|Authorization" supa
 
 Lembre do código compartilhado (`supabase/functions/_shared/`): a conferência pode estar num módulo que só
 algumas funções importam. A função interna, feita para o agendador ou para um webhook, sem segredo próprio,
-é a mesma porta. Não é achado: a função pública de propósito (o formulário de contato) que só grava o que é
+é a mesma porta, na armadilha seguinte. Não é achado: a função pública de propósito (o formulário de contato) que só grava o que é
 público e tem limite.
+
+### O agendador que chama a Edge Function com a chave pública, ou o aviso que passa sem segredo
+
+**Classe:** [rota-de-maquina-aberta](../rota-de-maquina-aberta.md); o aviso repetido, [acao-unica-repetida](../acao-unica-repetida.md).
+
+O `pg_cron` chama o robô por `net.http_post` com a chave `anon` no `Authorization`: com `verify_jwt` ligado, a
+porta aceita a chave pública, que está em todo app, então qualquer um dispara o robô. A função do aviso
+(`verify_jwt = false`, porque o provedor não manda token) que confere o segredo só quando a variável existe passa
+tudo no projeto em que ela não foi criada.
+
+```sh
+grep -rnE "cron\.schedule|net\.http_post" supabase/migrations
+grep -rnE "Deno\.env\.get\(['\"][A-Z_]*(SECRET|SEGREDO|WEBHOOK)" supabase/functions --include=*.ts
+```
+
+```sql
+select jobname, schedule, command from cron.job where command ~* 'http_post|functions/v1';
+```
+
+Os segredos das Edge Functions do projeto hospedado ficam no painel (`supabase secrets list`): o achado diz que
+vale conferir lá se a variável existe.
 
 ### Confirmação de e-mail desligada, e o gatilho de cadastro que age antes dela
 
@@ -505,7 +528,9 @@ Tudo o que está num schema da lista `[api] schemas` vira API. Os casos que esca
 - **Foreign table** (os wrappers do Supabase, `postgres_fdw`) no schema exposto: ela não tem RLS, e entrega
   o dado do sistema de fora (o cliente do provedor de pagamento, a planilha) a quem tem o grant.
 - **A fila** (`pgmq`) exposta pelo schema `pgmq_public` sem RLS nas tabelas da fila: qualquer logado lê e
-  grava as mensagens de todos.
+  grava as mensagens de todos. Mesmo com RLS, a fila (ou a tabela de pendências que o `pg_cron` varre) em que um
+  logado grava uma tarefa em nome de outra empresa, que o robô executa com o acesso dela num sistema externo, é a
+  tarefa guardada para depois de [edge-confia-no-pedido](../edge-confia-no-pedido.md).
 - **GraphQL** (`/graphql/v1`, quando o `pg_graphql` está ligado): respeita os mesmos grants e o mesmo RLS da
   REST, então não abre nada novo; mas a introspecção mostra a quem tem a chave pública o nome de toda tabela
   e coluna que o `anon` alcança, um mapa pronto do que testar.

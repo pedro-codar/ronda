@@ -17,8 +17,11 @@ id do parâmetro; a conferência opcional, que só roda quando um parâmetro vem
 não vem); a função feita para um gatilho ou para o agendador que ficou chamável pela API; o ajudante interno,
 feito para ser chamado só por outra função do servidor, que ficou alcançável porque a plataforma dá
 permissão de execução a toda função ou rota nova por padrão, e que confia no id da conta que recebe como
-parâmetro (quem o escreveu pensou "só a outra função me chama, e ela já conferiu"); e o gatilho privilegiado
-que grava no registro pai a partir de uma chave da linha nova, sem conferir de quem é o pai.
+parâmetro (quem o escreveu pensou "só a outra função me chama, e ela já conferiu"); o gatilho privilegiado
+que grava no registro pai a partir de uma chave da linha nova, sem conferir de quem é o pai; e a função
+privilegiada que grava numa tabela comum a todos os clientes (as permissões dos papéis padrão, o catálogo de
+preços, a configuração global) e só confere se quem chama é administrador de alguma empresa: como qualquer pessoa
+que se cadastra vira administradora da própria, qualquer pessoa muda o que vale para todas.
 
 ### A regra de negócio que ela costuma quebrar
 
@@ -65,6 +68,36 @@ A mensagem de erro do ajudante também conta: o "saldo insuficiente: disponível
 conta de outra pessoa entrega o valor dela, mesmo quando a ação é recusada. Esse vazamento pelo erro é da
 classe [exposicao-excessiva](exposicao-excessiva.md).
 
+### A tabela comum a todos os clientes
+
+Alguns dados valem para todos os clientes ao mesmo tempo: as permissões dos papéis padrão, o catálogo de preços
+ou de planos, a configuração global. A tabela não tem coluna de empresa, e é comum a equipe fechar a escrita
+direta nela e esquecer as funções privilegiadas antigas que gravam ali por dentro e só conferem um papel de
+empresa ("é dono ou administrador de alguma clínica"). Quem se cadastra vira dono da própria empresa, então
+qualquer pessoa altera o que vale para todas: dá a um papel externo uma permissão interna em todas as empresas,
+muda o preço de um plano para todo mundo. O papel acima de todas as empresas é o da plataforma (a equipe que
+opera o sistema), e confundir os dois é parente de [alvo-de-papel-acima](alvo-de-papel-acima.md).
+
+Para cada tabela sem coluna de empresa com a escrita direta fechada, liste as funções privilegiadas que gravam
+nela (insert, update, delete) e confira que exigem um papel da plataforma, guardado onde nenhuma empresa grava,
+ou que só o servidor as alcança (sem permissão de execução para a API); nunca um papel de empresa.
+
+- **Supabase / Postgres:** as funções `SECURITY DEFINER` cujo corpo grava na tabela comum, chamáveis por
+  `authenticated`, que conferem `tem_papel(<qualquer clínica>, 'dono')` ou um `exists` em `vinculos` sem fixar a
+  clínica:
+
+  ```sql
+  select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where p.prosecdef and p.prokind = 'f' and n.nspname = 'public'
+     and pg_get_functiondef(p.oid) ~* '(insert\s+into|update|delete\s+from)\s+(public\.)?permissoes_padrao\M'
+     and has_function_privilege('authenticated', p.oid, 'execute');
+  ```
+
+- **Firebase:** a Cloud Function que grava em `config/permissoesPadrao` depois de conferir só o claim `admin`, que
+  o próprio cadastro dá ao dono de cada empresa.
+- **API própria (Node, Next, Express):** a rota `PUT /api/permissoes-padrao` atrás de `exigePapel('admin')`, em
+  que `admin` é o administrador da empresa de quem chama.
+
 Não é achado: a função privilegiada que lê a empresa da sessão (ou de uma função de apoio que lê a sessão) e
 recusa o id de fora dela; a que só roda por dentro (gatilho, agendador) sem permissão de execução para a API;
 e o ajudante interno que ficou sem a permissão de execução para quem usa a API.
@@ -96,6 +129,21 @@ verdadeiro e falso, pelo diferencial entre o id da A e um de ninguém (`--repeti
 o gatilho pela chave do pai (a B grava a linha filha apontando o pai da A, e a A lê o pai mudado); e o
 ajudante interno chamado direto, com o id da conta da A, olhando também o texto do erro (o valor da A que
 ele conta, mesmo recusando).
+
+Na tabela comum a todos os clientes, a prova é `escrita` medida em outra empresa: a dona da empresa B (como
+qualquer um que se cadastra) chama a função que grava na tabela comum e dá uma permissão inofensiva (só de
+leitura) a um papel que hoje não tem nenhuma; a leitura depois é de uma conta da empresa A com aquele papel, que
+passa a ter a permissão; em seguida a mesma função (ou a de remover) apaga o que foi gravado, e a leitura da A
+confere que voltou ao "antes".
+
+```sh
+# o controle: a conta da A com o papel sem permissão lê o que pode (nada)
+req --area <área> --como recepcao-a GET '/rest/v1/rpc/minhas_permissoes'
+# a comprovação: a dona da B grava na tabela comum, e a A lê de novo
+req --area <área> --como empresa-b POST '/rest/v1/rpc/definir_permissao_padrao' \
+  --body '{"p_papel":"<papel sem permissão>","p_permissao":"<permissão só de leitura>"}'
+req --area <área> --como recepcao-a GET '/rest/v1/rpc/minhas_permissoes'
+```
 
 Armadilhas: a chamada por `GET` roda só de leitura, então a função que grava precisa de `POST`; se a A
 também não recebe o canário, a função filtra por algo que o cenário não tem (um período, um status) e o
@@ -143,6 +191,29 @@ Cloud Function lê as empresas do usuário a partir de `context.auth.uid` e recu
 numa API própria, o id do pedido é comparado com a empresa da sessão (`req.usuario.clinicas.includes(id)`)
 antes da consulta privilegiada.
 
+Na tabela comum a todos os clientes, a função exige o papel da plataforma, guardado numa tabela que nenhuma
+empresa grava, ou, se só o servidor a usa, perde a permissão de execução para a API:
+
+```sql
+create or replace function public.definir_permissao_padrao(p_papel text, p_permissao text)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  -- o que vale para todas as clínicas é da equipe da plataforma, não do dono de uma clínica
+  if not exists (select 1 from public.equipe_da_plataforma where usuario_id = (select auth.uid())) then
+    raise exception 'acesso negado' using errcode = '42501';
+  end if;
+  insert into public.permissoes_padrao (papel, permissao) values (p_papel, p_permissao)
+  on conflict do nothing;
+end;
+$$;
+```
+
+Se a tela do dono usava essa função para ajustar os papéis da própria empresa, o que ele quer é uma tabela por
+empresa (com a coluna da empresa), não a comum: é uma mudança de comportamento, e a decisão vai à pessoa com a
+recomendação.
+
 **Sem quebrar quem está no ar.**
 
 - Mantenha o nome, os parâmetros e o formato da resposta: o app publicado chama a mesma assinatura. No
@@ -157,7 +228,8 @@ antes da consulta privilegiada.
 - **A tentativa recusada:** a mesma chamada da empresa B com o id da A, e a sem login, recebem erro (403 ou
   401, ou o erro da função) sem o canário; a escrita cruzada não muda o que a A lê; no diferencial, o id
   da A e o de ninguém dão a mesma resposta; o ajudante interno chamado direto recebe a recusa (sem permissão
-  de execução, a rota que não existe mais, ou o erro da conferência pela sessão), sem valor da A no erro.
+  de execução, a rota que não existe mais, ou o erro da conferência pela sessão), sem valor da A no erro; a
+  dona da B chamando a função da tabela comum recebe a recusa, e a leitura da conta da A não muda.
 - **O controle ainda passa:** a empresa A, pela mesma requisição com o id dela, recebe o canário; e cada
   caminho do "Quem chama" (a tela, a Edge, o gatilho, o agendador) continua funcionando para quem tem
-  direito.
+  direito; e a equipe da plataforma (ou o servidor) ainda grava na tabela comum.

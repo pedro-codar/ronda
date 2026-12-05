@@ -90,6 +90,8 @@ e se comprova pelas mesmas regras.
 | [storage-sem-separacao](storage-sem-separacao.md) | O arquivo de um cliente fica ao alcance de outro | `leitura`, `escrita` |
 | [realtime-sem-autorizacao](realtime-sem-autorizacao.md) | O canal de tempo real entrega o que é de outro cliente | `leitura`, `escrita` |
 | [plano-so-na-tela](plano-so-na-tela.md) | O limite do plano ou da assinatura só existe na tela | `escrita` |
+| [acesso-revogado-continua](acesso-revogado-continua.md) | Desligar o acesso não desliga o que já foi entregue (token, sessão, link) | `leitura`, `escrita` |
+| [rota-de-maquina-aberta](rota-de-maquina-aberta.md) | A rota que só máquinas deviam chamar (aviso, robô do agendador) aceita qualquer um | `leitura`, `escrita` |
 
 O nome do arquivo é o id da classe: o código do Ronda e o `.ronda/` de cada projeto apontam para ele. Por
 isso algumas classes têm id com nome de ferramenta (`rls-`, `definer-`, `edge-`, `storage-`, `realtime-`)

@@ -37,6 +37,11 @@ São exemplos do jeito de errar, não roteiro: o equivalente no projeto pode ter
 Não é achado: o dono agindo sobre qualquer um, e cada pessoa agindo sobre a própria conta. O perfil do
 projeto (`.ronda/`) e o mapa do negócio dizem a ordem dos papéis.
 
+Acima do dono de cada empresa está a plataforma (a equipe que opera o sistema). O dono de uma empresa que muda o
+que vale para todas (as permissões dos papéis padrão, o catálogo comum) por uma função privilegiada que só
+confere "é dono de alguma empresa" é a tabela comum a todos os clientes, em
+[definer-sem-guarda](definer-sem-guarda.md).
+
 ## Como provar
 
 A comprovação usa duas contas de teste da empresa A, criadas pelo Ronda no sistema local da pessoa: o
