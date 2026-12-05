@@ -118,9 +118,12 @@ da primeira comprovação. O essencial:
   público de propósito (o mapa do negócio diz), a rota que ninguém alcança. Na dúvida entre suspeita e nada,
   escreva a suspeita com o motivo. Suspeita que não se confirmou: `ronda achado muda F-NNN --estado descartado
   --motivo "..." --nota "..."` e `ronda aprendi --tipo falso-alarme` para não voltar. Comprovada não se descarta.
-- **A gravidade** é do negócio: `critico` quando qualquer pessoa (ou qualquer cliente) mexe em dinheiro ou vê dado
-  pessoal de todos; `alto` quando um usuário alcança dado ou dinheiro de outro; `medio` quando o estrago é
-  limitado ou pede condições raras; `baixo` para o que só ajuda outra vulnerabilidade.
+- **A gravidade** é do negócio. As frases abaixo são as mesmas do balão do placar no painel
+  (`O_QUE_DEFINE_A_GRAVIDADE`, em `src/achados.ts`); mude as duas juntas:
+  - `critico`: Qualquer pessoa, ou qualquer cliente do sistema, mexe em dinheiro ou vê dados pessoais de todos.
+  - `alto`: Um usuário alcança dados ou dinheiro de outro usuário.
+  - `medio`: O estrago é limitado ou depende de condições raras.
+  - `baixo`: Sozinha, não causa estrago, mas ajuda outra vulnerabilidade.
 - **Fechado** é a mesma comprovação refeita, agora recusada, e quem tem direito ainda conseguindo, gravada (veredito
   `protegido`, com o controle): `ronda achado muda F-NNN --estado fechado --evidencia E-NNN --nota "..."`.
   Recusado com o dono quebrado não é fechado.

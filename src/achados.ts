@@ -26,6 +26,16 @@ export type FindingStatus = (typeof FINDING_STATUSES)[number];
 export const DANGERS = ['critico', 'alto', 'medio', 'baixo'] as const;
 export type Danger = (typeof DANGERS)[number];
 export const DANGER_LABELS: Record<Danger, string> = { critico: 'crítico', alto: 'alto', medio: 'médio', baixo: 'baixo' };
+/**
+ * O que define cada gravidade, em linguagem de negócio. É a fonte única: o balão do placar do painel mostra esta
+ * frase, e a skill (skills/ronda/SKILL.md, "A gravidade") cita a mesma, palavra por palavra (um teste confere).
+ */
+export const O_QUE_DEFINE_A_GRAVIDADE: Record<Danger, string> = {
+  critico: 'Qualquer pessoa, ou qualquer cliente do sistema, mexe em dinheiro ou vê dados pessoais de todos.',
+  alto: 'Um usuário alcança dados ou dinheiro de outro usuário.',
+  medio: 'O estrago é limitado ou depende de condições raras.',
+  baixo: 'Sozinha, não causa estrago, mas ajuda outra vulnerabilidade.',
+};
 
 /**
  * Até onde o achado foi provado. "comprovada": uma comprovação no sistema da pessoa mostrou a vulnerabilidade.
