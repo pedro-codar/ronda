@@ -85,7 +85,7 @@ function rodada(
   const evRoot = join(p.dados, 'evidencias');
   const reports = join(p.dados, 'relatorios');
   const date = (r.date ?? new Date(2026, 11, 2, 10)).toISOString();
-  const dia = localDate(new Date(date));
+  const dia = localDate(new Date(date)); // a pasta das evidências usa o dia local, como writeEvidence
   const ev = (como: string): Omit<Evidence, 'id'> => ({
     area, date, como, rotulo: como, writes: false,
     request: { method: 'POST', path: `/rest/v1/rpc/${r.target}`, pathSent: `/rest/v1/rpc/${r.target}` },
