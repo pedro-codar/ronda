@@ -1,156 +1,133 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, test } from 'node:test';
+import { test } from 'node:test';
 import { promisify } from 'node:util';
-import { addFinding, applyRoundRetest, changeFinding, FindingError, loadFindingStates, recordInspection, type InspectionResult, type StateFiles } from '../src/achados.ts';
-import { closeRound } from '../src/comandos/fechar.ts';
-import { writeEvidence, type Evidence } from '../src/evidencia.ts';
+import { addFinding, changeFinding, ehSuspeita, FindingError, loadFindingStates, nivelDe, registrarCorrecao, type StateFiles } from '../src/achados.ts';
+import { lerEvidencia } from '../src/evidencia.ts';
+import { evidenciaDeTeste } from './apoio.ts';
 
-const dir = mkdtempSync(join(tmpdir(), 'ronda-achados-'));
-after(() => rmSync(dir, { recursive: true, force: true }));
+const arquivos = (): StateFiles => {
+  const d = mkdtempSync(join(tmpdir(), 'ronda-achados-'));
+  return { findings: join(d, 'achados.json'), locks: join(d, 'travas') };
+};
+const base = { target: 'GET /api/notas/:id', area: 'notas', attacker: 'aluno', danger: 'alto', texto: { titulo: 'Um aluno vê a nota de outro aluno' } };
 
-let n = 0;
-function files(): StateFiles {
-  const base = join(dir, String(++n));
-  return { findings: join(base, 'achados.json'), inspections: join(base, 'inspecoes'), locks: join(base, 'travas') };
-}
-const contas = ['dono-a', 'membro-a', 'dono-b'];
-const novo = (over: Partial<Parameters<typeof addFinding>[0]> = {}) => ({ area: 'geral', target: 'tarefas', attacker: 'dono-b', danger: 'alto', note: 'lê o da A. Evidências x, y.', ...over });
-
-test('o achado novo recebe o próximo número, a partir do F-001', () => {
-  const f = files();
-  assert.equal(addFinding(novo(), f, contas).id, 'F-001');
-  assert.equal(addFinding(novo({ target: 'projetos' }), f, contas).id, 'F-002');
-  assert.deepEqual(loadFindingStates(f.findings).map((x) => x.id), ['F-001', 'F-002']);
+test('vulnerável só com prova; suspeita forte sempre com o motivo; título de negócio sempre', () => {
+  const f = arquivos();
+  assert.throws(() => addFinding({ ...base, nivel: 'comprovada' }, f), /só com a evidência gravada/);
+  // O texto da prova não basta: "comprovada" é a evidência gravada.
+  assert.throws(() => addFinding({ ...base, nivel: 'comprovada', prova: 'a segunda conta leu' }, f), /só com a evidência gravada/);
+  assert.throws(() => addFinding({ ...base, nivel: 'comprovada', evidencias: ['E-999'] }, f), /E-999 não existe/);
+  const protegido = evidenciaDeTeste(f, { veredito: 'protegido' });
+  assert.throws(() => addFinding({ ...base, nivel: 'comprovada', evidencias: [protegido] }, f), /deu "vazou"/);
+  assert.throws(() => addFinding({ ...base, nivel: 'confirmada pelo código' }, f), /só com o trecho/);
+  assert.throws(() => addFinding({ ...base, nivel: 'suspeita forte' }, f), /sempre com o motivo/);
+  const e = evidenciaDeTeste(f);
+  assert.throws(() => addFinding({ ...base, nivel: 'comprovada', evidencias: [e], texto: {} }, f), /título em linguagem de negócio/);
+  const a = addFinding({ ...base, nivel: 'suspeita forte', motivo: 'falta o sim para comprovar' }, f);
+  assert.equal(a.id, 'F-001');
+  assert.ok(ehSuspeita(a));
+  // A mesma parte com o mesmo ator: muda o que existe, não cria outro.
+  assert.throws(() => addFinding({ ...base, nivel: 'comprovada', evidencias: [e] }, f), /F-001 já é o achado/);
+  const b = addFinding({ ...base, attacker: 'sem-login', nivel: 'comprovada', evidencias: [e] }, f);
+  assert.equal(b.id, 'F-002');
+  assert.deepEqual(b.evidencias, [e]);
+  assert.match(b.history[0]!.note, new RegExp(`Comprovada \\(${e}\\)`));
+  const c = addFinding({ ...base, target: 'chave no front', nivel: 'confirmada pelo código', prova: 'web/config.ts exporta a chave secreta' }, f);
+  assert.equal(nivelDe(c), 'confirmada pelo código');
 });
 
-test('o mesmo alvo com o mesmo atacante é recusado; com outro atacante, é outro achado', () => {
-  const f = files();
-  addFinding(novo(), f, contas);
-  assert.throws(() => addFinding(novo({ target: 'tarefas(uuid)' }), f, contas), /F-001 já é o achado/);
-  assert.equal(addFinding(novo({ attacker: 'sem-login' }), f, contas).id, 'F-002');
+test('o ator vem do mapa do negócio, quando ele existe', () => {
+  const f = arquivos();
+  const e = evidenciaDeTeste(f);
+  assert.throws(() => addFinding({ ...base, attacker: 'professor', nivel: 'comprovada', evidencias: [e] }, f, ['aluno']), /não é um ator do mapa do negócio/);
+  assert.equal(addFinding({ ...base, attacker: 'sem-login', nivel: 'comprovada', evidencias: [e] }, f, ['aluno']).attacker, 'sem-login');
 });
 
-test('atacante fora do cenário, perigo inválido e "fechado" à mão são recusados', () => {
-  const f = files();
-  assert.throws(() => addFinding(novo({ attacker: 'alguem-de-fora' }), f, contas), FindingError);
-  assert.throws(() => addFinding(novo({ danger: 'gravissimo' }), f, contas), FindingError);
-  addFinding(novo(), f, contas);
-  assert.throws(() => changeFinding({ id: 'F-001', note: 'arrumei', status: 'fechado' }, f, contas), /só o reteste/);
-  assert.throws(() => changeFinding({ id: 'F-001', note: 'fica', status: 'aceito' }, f, contas), /motivo/);
-  // "Corrigido" é só da prova do conserto (conserto provar), nunca à mão.
-  assert.throws(() => changeFinding({ id: 'F-001', note: 'o projeto arrumou', status: 'corrigido' }, f, contas), /só a prova do conserto/);
-  const mudado = changeFinding({ id: 'F-001', note: 'fica aberto por enquanto', status: 'aceito', reason: 'a pessoa decidiu' }, f, contas);
-  assert.equal(mudado.status, 'aceito');
-  assert.equal(mudado.history.length, 2);
+test('a suspeita sobe com a prova, a comprovação não desce, e só a suspeita se descarta', () => {
+  const f = arquivos();
+  const s = addFinding({ ...base, nivel: 'suspeita forte', motivo: 'o Claude bloqueou a comprovação' }, f);
+  assert.throws(() => changeFinding({ id: s.id, note: 'subiu', nivel: 'comprovada' }, f), /mande a evidência gravada/);
+  assert.throws(() => changeFinding({ id: s.id, note: 'subiu', nivel: 'comprovada', prova: 'a segunda conta leu' }, f), /mande a evidência gravada/);
+  const vazou = evidenciaDeTeste(f, { achado: s.id });
+  const c = changeFinding({ id: s.id, note: 'comprovada com duas contas', nivel: 'comprovada', evidencias: [vazou] }, f);
+  assert.equal(nivelDe(c), 'comprovada');
+  assert.deepEqual(c.evidencias, [vazou]);
+  assert.throws(() => changeFinding({ id: s.id, note: 'x', nivel: 'suspeita forte' }, f), /não desce/);
+  assert.throws(() => changeFinding({ id: s.id, note: 'x', status: 'descartado', motivo: 'y' }, f), /não se descarta/);
+  // Fechar uma comprovada: só a comprovação refeita e gravada, "protegido", com o controle. O texto não basta.
+  assert.throws(() => changeFinding({ id: s.id, note: 'x', status: 'fechado' }, f), /comprovação refeita/);
+  assert.throws(() => changeFinding({ id: s.id, note: 'x', status: 'fechado', prova: 'a segunda conta recebeu 404' }, f), /comprovação refeita/);
+  assert.throws(() => changeFinding({ id: s.id, note: 'x', status: 'fechado', evidencias: [vazou] }, f), /comprovação refeita/);
+  const refeita = evidenciaDeTeste(f, { veredito: 'protegido', achado: s.id });
+  const fechado = changeFinding({ id: s.id, note: 'reteste', status: 'fechado', evidencias: [refeita] }, f);
+  assert.equal(fechado.status, 'fechado');
+  assert.equal(fechado.fechamento, refeita);
+  assert.match(fechado.history.at(-1)!.note, new RegExp(`Prova de que fechou: ${refeita} \\(A conta B não lê mais`));
+  // A confirmada pelo código fecha com o trecho que mudou.
+  const conf = addFinding({ ...base, target: 'chave no front', nivel: 'confirmada pelo código', prova: 'web/config.ts exporta a chave' }, f);
+  assert.equal(changeFinding({ id: conf.id, note: 'conserto', status: 'fechado', prova: 'web/config.ts não exporta mais a chave' }, f).status, 'fechado');
+  const outra = addFinding({ ...base, target: 'tabela notas', nivel: 'suspeita forte', motivo: 'x' }, f);
+  assert.throws(() => changeFinding({ id: outra.id, note: 'x', status: 'descartado' }, f), /precisa do motivo/);
+  assert.equal(changeFinding({ id: outra.id, note: 'outra camada confere', status: 'descartado', motivo: 'a rota filtra pelo aluno logado' }, f).status, 'descartado');
 });
 
-test('o reteste fecha o achado recusado com o mesmo atacante e reabre o que voltou a vazar', () => {
-  const f = files();
-  addFinding(novo(), f, contas);
-  const [achado] = loadFindingStates(f.findings);
-  const outroAtacante = applyRoundRetest([achado!], [{ target: 'tarefas', attacker: 'sem-login', outcome: 'recusado', evidence: ['e1'] }], '2026-12-03T10:00:00Z', 'r');
-  assert.deepEqual(outroAtacante.closed, []);
-  const fechou = applyRoundRetest([achado!], [{ target: 'tarefas', attacker: 'dono-b', outcome: 'recusado', evidence: ['e1', 'e2'] }], '2026-12-03T10:00:00Z', 'r');
-  assert.deepEqual(fechou.closed, ['F-001']);
-  const reabriu = applyRoundRetest(fechou.findings, [{ target: 'tarefas', attacker: 'dono-b', outcome: 'vazou', evidence: ['e3'] }], '2026-12-04T10:00:00Z', 'r');
-  assert.deepEqual(reabriu.reopened, ['F-001']);
+test('nenhum segredo nem dado de gente vai para o registro', () => {
+  const f = arquivos();
+  const a = addFinding({ ...base, nivel: 'confirmada pelo código', prova: 'com Bearer abcdefghijklmnopqrstuvwxyz0123 a resposta trouxe maria@empresa.com.br e 123.456.789-09; conta de teste aluno-b@exemplo.test' }, f);
+  assert.doesNotMatch(a.prova!, /abcdefghijklmnop|maria@|123\.456/);
+  assert.match(a.prova!, /aluno-b@exemplo\.test/);
+  // A evidência também: o token no corpo, o campo de senha e o e-mail de gente de verdade não vão para o arquivo.
+  const e = evidenciaDeTeste(f, { corpo: { nome: 'maria@empresa.com.br', password: 'segredo123', access_token: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc' } });
+  const gravada = JSON.stringify(lerEvidencia(join(f.findings, '..'), e));
+  assert.doesNotMatch(gravada, /maria@|segredo123|eyJhbGci/);
+  assert.match(gravada, /<apagado>/);
 });
 
-test('vários processos registrando ao mesmo tempo: números diferentes, nenhum achado perdido', async () => {
-  const f = files();
+test('o conserto no código: corrigido, aguardando o ar', () => {
+  const f = arquivos();
+  const a = addFinding({ ...base, nivel: 'comprovada', evidencias: [evidenciaDeTeste(f)] }, f);
+  assert.throws(() => registrarCorrecao(a.id, 'nao-e-hash', f), /hash do git/);
+  assert.equal(registrarCorrecao(a.id, 'abc1234', f, '2026-12-04').status, 'corrigido');
+});
+
+test('o achados.json da 0.x continua legível: os níveis antigos contam como comprovados', () => {
+  const f = arquivos();
   mkdirSync(join(f.findings, '..'), { recursive: true });
-  const script = join(dir, 'registra.ts');
-  const src = join(import.meta.dirname, '..', 'src', 'achados.ts').replaceAll('\\', '/');
   writeFileSync(
-    script,
-    `import { addFinding } from 'file:///${src.replace(/^\//, '')}';\n` +
-      `const [findings, inspections, locks, alvo] = process.argv.slice(2);\n` +
-      `addFinding({ area: 'geral', target: alvo, attacker: 'dono-b', danger: 'alto', note: 'corrida' }, { findings, inspections, locks });\n`,
-  );
-  const run = promisify(execFile);
-  await Promise.all(Array.from({ length: 6 }, (_, i) => run(process.execPath, [script, f.findings, f.inspections, f.locks, `alvo${i}`])));
-  const ids = loadFindingStates(f.findings).map((x) => x.id).sort();
-  assert.deepEqual(ids, ['F-001', 'F-002', 'F-003', 'F-004', 'F-005', 'F-006']);
-});
-
-test('o fechar recusa o vazou sem achado e, com o achado, grava o registro', () => {
-  const f = files();
-  const root = join(dir, `fechar-${n}`);
-  const evRoot = join(root, 'evidencias');
-  const reports = join(root, 'relatorios');
-  const date = new Date(2026, 11, 2, 10).toISOString();
-  const ev = (como: string, writes = false): Omit<Evidence, 'id'> => ({
-    area: 'geral', date, como, rotulo: como, writes,
-    request: { method: 'GET', path: '/rest/v1/tarefas', pathSent: '/rest/v1/tarefas' },
-    response: { status: 200, headers: {}, body: '[]', bodyLength: 2, cut: false }, curl: '',
-  });
-  const control = writeEvidence(ev('dono-a'), evRoot, f.locks).id;
-  const attack = writeEvidence(ev('dono-b'), evRoot, f.locks).id;
-  const dayDir = join(evRoot, 'geral', '2026-12-02');
-  writeFileSync(
-    join(dayDir, '_rodada.json'),
+    f.findings,
     JSON.stringify({
-      scope: 'teste',
-      report: 'r.md',
-      results: [{ target: 'tarefas', class: 'dado-de-outro-tenant', attacker: 'dono-b', verdict: 'vazou', proof: 'leitura', control, attack, why: 'voltou' }],
-      coverage: [{ class: 'fora-do-catalogo', status: 'fora do recorte', why: 'teste' }],
-      doubts: [],
+      findings: [
+        { id: 'F-001', target: 'tarefas', area: 'tarefas', attacker: 'outra-conta', status: 'aberto', danger: 'alto', nivel: 'provado de fora', history: [{ date: '2026-12-01', status: 'aberto', note: 'x' }] },
+        { id: 'F-002', target: 'faturas', area: 'cobranca', attacker: 'dono-b', status: 'corrigido', danger: 'critico', fix: { date: '2026-12-02', before: { attack: 'a' }, after: { attack: 'b' } }, live: { verdict: 'vazou', commit: 'abc', date: '2026-12-02', evidence: [] }, history: [{ date: '2026-12-01', status: 'aberto', note: 'x' }] },
+        { id: 'F-003', target: 'x', area: 'a', attacker: 'sem-login', status: 'aceito', reason: 'é público', nivel: 'suspeita forte', history: [{ date: '2026-12-01', status: 'aberto', note: 'x' }] },
+      ],
     }),
   );
-  mkdirSync(reports, { recursive: true });
-  const secoes = ['Resumo', 'Vazou', 'Sem veredito', 'O que não foi testado e por quê', 'Dúvidas para conferir', 'Protegido'];
-  writeFileSync(join(reports, 'r.md'), secoes.map((s) => `## ${s}\n\n${s === 'Vazou' ? `${control} ${attack}` : s.startsWith('O que') ? 'fora do catálogo: não' : '-'}\n`).join('\n'));
-  const input = { area: 'geral', day: '2026-12-02', classIds: [], contas, vitima: 'dono-a', evidenceRoot: evRoot, reportsDir: reports, files: f };
-
-  const semAchado = closeRound(input);
-  assert.equal(semAchado.ok, false);
-  assert.match(!semAchado.ok ? semAchado.problems.join('\n') : '', /não tem achado/);
-
-  addFinding(novo(), f, contas);
-  const fechado = closeRound(input);
-  assert.equal(fechado.ok, true);
-  assert.equal(fechado.ok && fechado.record.inspection.counts.vazou, 1);
+  const todos = loadFindingStates(f.findings);
+  assert.deepEqual(todos.map(nivelDe), ['comprovada', 'comprovada', 'suspeita forte']);
+  // E o próximo número continua a sequência.
+  assert.equal(addFinding({ ...base, nivel: 'suspeita forte', motivo: 'x' }, f).id, 'F-004');
 });
 
-test('o fechar recusa o controle de leitura mandado por quem não é a dona do dado', () => {
-  const f = files();
-  const root = join(dir, `controle-${n}`);
-  const evRoot = join(root, 'evidencias');
-  const date = new Date(2026, 11, 2, 10).toISOString();
-  const ev = (como: string): Omit<Evidence, 'id'> => ({
-    area: 'geral', date, como, rotulo: como, writes: false,
-    request: { method: 'GET', path: '/x', pathSent: '/x' }, response: { status: 200, headers: {}, body: '[]', bodyLength: 2, cut: false }, curl: '',
-  });
-  const control = writeEvidence(ev('membro-a'), evRoot, f.locks).id;
-  const attack = writeEvidence(ev('dono-b'), evRoot, f.locks).id;
-  writeFileSync(
-    join(evRoot, 'geral', '2026-12-02', '_rodada.json'),
-    JSON.stringify({
-      scope: 't', report: 'nao-existe.md',
-      results: [{ target: 'x', class: 'dado-de-outro-tenant', attacker: 'dono-b', verdict: 'protegido', proof: 'leitura', control, attack }],
-      coverage: [{ class: 'fora-do-catalogo', status: 'testada', why: 'nada' }],
-    }),
-  );
-  const r = closeRound({ area: 'geral', day: '2026-12-02', classIds: [], contas, vitima: 'dono-a', evidenceRoot: evRoot, reportsDir: join(root, 'rel'), files: f });
-  assert.equal(r.ok, false);
-  const problemas = !r.ok ? r.problems.join('\n') : '';
-  assert.match(problemas, /controle .* é da dona do dado \(dono-a\)/);
-  assert.match(problemas, /relatório "nao-existe.md" não existe/);
+test('duas sessões ao mesmo tempo recebem números diferentes e nenhuma apaga a outra', async () => {
+  const f = arquivos();
+  const script = `import { addFinding } from ${JSON.stringify(new URL('../src/achados.ts', import.meta.url).href)};
+for (let i = 0; i < 5; i++) addFinding({ target: 'parte-' + process.argv[2] + '-' + i, area: 'a', attacker: 'x', danger: 'baixo', nivel: 'suspeita forte', motivo: 'p', texto: { titulo: 't' } }, ${JSON.stringify(f)});`;
+  const arq = join(f.locks, '..', 'concorre.mts');
+  writeFileSync(arq, script);
+  await Promise.all(['1', '2', '3'].map((n) => promisify(execFile)(process.execPath, [arq, n])));
+  const ids = loadFindingStates(f.findings).map((x) => x.id);
+  assert.equal(ids.length, 15);
+  assert.equal(new Set(ids).size, 15);
 });
 
-test('fechar de novo a mesma rodada substitui o registro; outra rodada da área no mesmo dia (evidências novas) soma', () => {
-  const f = files();
-  const res = (ataque: string, controle: string): InspectionResult[] => [{ target: 'tarefas', class: 'x', attacker: 'dono-b', verdict: 'protegido', attack: ataque, control: controle }];
-  const fechar = (results: InspectionResult[], hora: string) =>
-    recordInspection({ area: 'geral', scope: 'area', attackers: ['dono-b'], counts: { protegido: 1 }, roundOutcomes: [], results, rodada: 'geral/2026-12-03/_rodada.json', date: new Date(`2026-12-03T${hora}Z`), files: f });
-  fechar(res('2026-12-03/002', '2026-12-03/001'), '10:00:00');
-  const deNovo = fechar(res('2026-12-03/002', '2026-12-03/003'), '10:05:00');
-  assert.equal(deNovo.replaced?.length, 1, 'a mesma rodada (evidência em comum): substitui');
-  const outra = fechar(res('2026-12-03/040', '2026-12-03/041'), '15:00:00');
-  assert.equal(outra.replaced, undefined, 'outra rodada do mesmo dia: não apaga a anterior');
-  assert.equal(readdirSync(f.inspections).length, 2);
+test('o registro estragado é erro, nunca lista vazia', () => {
+  const f = arquivos();
+  mkdirSync(join(f.findings, '..'), { recursive: true });
+  writeFileSync(f.findings, '{ isto não é json');
+  assert.throws(() => loadFindingStates(f.findings), FindingError);
 });

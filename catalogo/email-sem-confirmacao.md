@@ -114,7 +114,7 @@ verificação, e a rota do convite confere o e-mail verificado.
 
 ## Como provar que fechou
 
-- **O ataque recusado:** o login da conta nova sem confirmar recebe 400 (`email_not_confirmed`), e o
+- **A tentativa recusada:** o login da conta nova sem confirmar recebe 400 (`email_not_confirmed`), e o
   cadastro não devolve `access_token`; a conta com o e-mail do convidado não lê nada da empresa A.
 - **O controle ainda passa:** o login da conta confirmada (`{{email_a}}`) recebe sessão; o convidado que
   confirma pelo link da caixa local entra na A com o papel do convite; e a conta criada pelo servidor

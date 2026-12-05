@@ -56,8 +56,7 @@ test('a caixa recusa o que não se entende', () => {
 
 test('pendencia pelo CLI: nova, lista, responder, resolver', async () => {
   const projeto = join(raiz, `p${++n}`);
-  mkdirSync(join(projeto, 'supabase'), { recursive: true });
-  writeFileSync(join(projeto, 'supabase', 'config.toml'), 'project_id = "teste"\n');
+  mkdirSync(projeto, { recursive: true });
   const saida: string[] = [];
   const cli = (...args: string[]) => rodar([...args, '--projeto', projeto], (t) => saida.push(t));
 

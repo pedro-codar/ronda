@@ -122,7 +122,7 @@ que o cliente guarda.
 
 ## Como provar que fechou
 
-- **O ataque recusado:** a mesma chamada da `recepcao-a` recebe erro (403 ou `42501`), e o dono da A lê a
+- **A tentativa recusada:** a mesma chamada da `recepcao-a` recebe erro (403 ou `42501`), e o dono da A lê a
   consulta com o status de antes.
 - **O controle ainda passa:** a mesma ação feita pelo dono da A (e por cada papel que a tela deixa) tem
   efeito, lido de volta, e é desfeita no fim; as leituras que o papel restrito usa no dia a dia (a agenda)

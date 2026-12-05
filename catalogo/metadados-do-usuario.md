@@ -123,7 +123,7 @@ perfil aceitam só os campos de exibição, e o papel nasce no servidor.
 
 ## Como provar que fechou
 
-- **O ataque recusado:** o mesmo cadastro com `"clinica_id":"{{empresa_a}}","papel":"dono"` cria uma
+- **A tentativa recusada:** o mesmo cadastro com `"clinica_id":"{{empresa_a}}","papel":"dono"` cria uma
   empresa nova para a conta (ou nenhuma), e a leitura dos pacientes da A volta `[]`; a mudança dos próprios
   dados com papel novo não muda o que a conta acessa.
 - **O controle ainda passa:** o dono da empresa A lê o canário; o convidado da A, cadastrado com o e-mail

@@ -1,5 +1,7 @@
-// A caixa de pendências: o que uma rodada (sobretudo a automática, pela agenda) precisa que a pessoa decida,
-// confira ou revise. A rodada nunca para esperando resposta: faz o que pode, deixa a pergunta aqui e segue. A
+// A caixa de pendências: o que uma rodada precisa que a pessoa decida (uma regra do negócio que só ela sabe, o
+// conserto que muda o que alguém com direito faz), confira (uma PR esperando revisão) ou saiba (um aviso). É o que
+// espera a pessoa, nunca uma pergunta técnica,
+// e a rodada nunca para esperando resposta: faz o que pode, deixa a pergunta aqui e segue. A
 // pessoa responde quando puder (pelo Claude ou pelo `pendencia responder`), e a rodada seguinte lê a resposta,
 // age e marca a pendência como resolvida, dizendo o que fez. O painel `situacao` mostra a caixa no topo.
 //
@@ -37,20 +39,12 @@ export interface Pendencia {
   achados?: string[];
   /** A branch ou a PR que espera a pessoa (tipo revisar). */
   onde?: string;
-  /** Quem deixou: "rodada automática", "inspeção", "conserto"... */
+  /** Quem deixou: "inspeção", "conserto"... */
   origem?: string;
-  /** Proposta de classe para o catálogo do projeto: o id, o rascunho (relativo à pasta dos dados) e o tipo de furo. */
-  proposta?: PropostaDeClasse;
   criada: string;
   estado: EstadoDePendencia;
   resposta?: { texto: string; quando: string };
   resolucao?: { texto: string; quando: string };
-}
-
-export interface PropostaDeClasse {
-  classe: string;
-  arquivo: string;
-  kind?: string;
 }
 
 export class PendenciaError extends Error {
@@ -106,7 +100,6 @@ export interface NovaPendencia {
   achados?: string[];
   onde?: string;
   origem?: string;
-  proposta?: PropostaDeClasse;
 }
 
 const normal = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -137,7 +130,6 @@ export function novaPendencia(dadosDir: string, locksDir: string, nova: NovaPend
         ...(nova.achados?.length ? { achados: [...new Set(nova.achados)] } : {}),
         ...(texto(nova.onde) ? { onde: nova.onde.trim() } : {}),
         ...(texto(nova.origem) ? { origem: nova.origem.trim() } : {}),
-        ...(nova.proposta ? { proposta: nova.proposta } : {}),
         criada: agora.toISOString(),
         estado: 'aberta',
       };
@@ -207,7 +199,6 @@ export function pendenciaEmTexto(p: Pendencia): string[] {
   const meta = [p.area ? `área ${p.area}` : '', p.achados?.length ? p.achados.join(', ') : '', p.onde ? `em ${p.onde}` : '', p.origem ? `de: ${p.origem}` : '', `desde ${p.criada.slice(0, 16).replace('T', ' ')}`].filter(Boolean);
   out.push(`  ${meta.join(' · ')}`);
   if (p.detalhe) out.push(`  ${p.detalhe}`);
-  if (p.proposta) out.push(`  O texto da classe: .ronda/dados/${p.proposta.arquivo}`);
   p.opcoes?.forEach((o, n) => out.push(`  ${n + 1}. ${o}`));
   if (p.padrao) out.push(`  Sem resposta: ${p.padrao}`);
   if (p.resposta) out.push(`  Resposta (${p.resposta.quando.slice(0, 16).replace('T', ' ')}): ${p.resposta.texto}`);

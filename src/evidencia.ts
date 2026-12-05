@@ -1,263 +1,233 @@
-// A evidência: cada requisição que o `req` manda vira um arquivo em
-//   <projeto>/.ronda/dados/evidencias/<área>/<AAAA-MM-DD>/<NNN>-<rotulo>.json
-// com quem mandou, o pedido (com as marcas e já preenchido), a resposta, as linhas de antes de cada escrita e
-// o curl pronto para refazer no terminal. O id dela é "<AAAA-MM-DD>/<NNN>", e é por ele que a rodada e o
-// relatório a citam. Sem evidência gravada, nada vira vazou nem protegido.
+// A evidência: o que torna "comprovada" verificável, e não só a palavra do Claude.
 //
-// Token nunca vai para o arquivo: nem o do pedido (o curl usa $ANON_KEY e $TOKEN_<CONTA>), nem o que vier na
-// resposta (um login devolve access_token e refresh_token), nem senha num campo JSON.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+// Quem faz a requisição é o Claude da pessoa, do jeito que servir ao projeto dela (HTTP para uma API própria, a
+// API do banco, a SDK do provedor, um WebSocket). O Ronda é o lugar único onde a prova fica, no mesmo formato
+// para qualquer stack:
+//
+//   - o controle: o que quem tem direito vê ou consegue, pela mesma via;
+//   - a tentativa: o que quem não devia conseguiu (ou não conseguiu);
+//   - na escrita, o desfazer;
+//   - de cada passo, o pedido (a via, o método, o endereço, o corpo) e a resposta (o status e o corpo).
+//
+// Fica em <projeto>/.ronda/dados/evidencias/E-NNN.json (fora do git do projeto), numerada com a trava. Nada de
+// segredo vai para o arquivo: os cabeçalhos não vão (só os que ajudam a julgar), todo campo com nome de
+// segredo vira <apagado> e todo texto passa por `mascarar`. O juiz (skills/ronda/JUIZ.md) decide
+// "comprovada" só a partir de uma evidência gravada assim.
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { withLock } from './lock.ts';
+import { mascarar } from './guard.ts';
+import { withLock, writeFileAtomic } from './lock.ts';
 
-/** Até onde o corpo da resposta vai para o arquivo (o resto é cortado, e a evidência diz que cortou). */
-export const BODY_LIMIT = 20_000;
-/** Os cabeçalhos da resposta que ajudam a julgar; o resto (cookies, servidor...) não vai. */
-export const KEPT_HEADERS = ['content-type', 'content-range', 'location', 'preference-applied', 'retry-after', 'x-ratelimit-limit', 'x-ratelimit-remaining', 'www-authenticate'];
+export const PROVAS = ['leitura', 'diferencial', 'enumeracao', 'limite', 'escrita'] as const;
+export type Prova = (typeof PROVAS)[number];
+export const VEREDITOS = ['vazou', 'protegido', 'inconclusivo'] as const;
+export type Veredito = (typeof VEREDITOS)[number];
 
-export interface ArquivoEnviado {
-  nome: string;
-  /** O caminho como foi passado no --arquivo. */
-  caminho: string;
-  tipo: string;
-  bytes: number;
-  sha256: string;
-  /** Só quando é texto de até ARQUIVO_TEXTO_LIMITE bytes; arquivo maior ou binário nunca vai inteiro. */
-  conteudo?: string;
+/** Até onde um corpo vai para o arquivo; o resto é cortado, e a evidência diz que cortou. */
+export const LIMITE_DO_CORPO = 20_000;
+/** Os cabeçalhos da resposta que ajudam a julgar; o resto não vai. */
+export const CABECALHOS_GUARDADOS = ['content-type', 'content-range', 'content-length', 'location', 'retry-after', 'www-authenticate', 'x-ratelimit-limit', 'x-ratelimit-remaining'];
+const CAMPO_DE_SEGREDO = /^(access_?token|refresh_?token|id_?token|token|api_?key|apikey|secret|client_secret|password|senha|passwd|authorization|cookie|set-cookie|session|sessao|jwt|private_?key)$/i;
+
+export interface Pedido {
+  /** Por onde: http, sdk, sql, websocket, outro. */
+  via?: string;
+  metodo?: string;
+  /** O endereço, a rota, a coleção ou a função chamada. */
+  endereco: string;
+  corpo?: unknown;
 }
 
-/** Um campo do formulário multipart: o texto que foi, ou o resumo do arquivo. */
-export type CampoEnviado = { nome: string; valor: string } | { nome: string; arquivo: ArquivoEnviado };
-
-/** Um envio do lote, quando cada um leva valores novos. */
-export interface EnvioDoLote {
-  /** O número do envio ({{n}}), de 1 a N. */
-  n: number;
-  status: number;
-  pathSent: string;
-  bodySent?: unknown;
-  headers?: Record<string, string>;
-  campos?: CampoEnviado[];
-  /** O e-mail que o {{email_novo}} gerou para este envio. */
-  contaNova?: string;
+export interface Resposta {
+  status: number | string;
+  cabecalhos?: Record<string, string>;
+  corpo?: unknown;
+  /** O corpo foi cortado no limite. */
+  cortado?: boolean;
 }
 
-/** Até quantos bytes um arquivo de texto vai inteiro para a evidência. */
-export const ARQUIVO_TEXTO_LIMITE = 2_000;
-
-export interface Before {
-  table: string;
-  rows: unknown[];
-  /** O filtro pegava mais linhas que o limite: só as primeiras foram guardadas. */
-  cut?: boolean;
-  /** Não deu para ler: o motivo. */
-  note?: string;
+export interface Passo {
+  /** O ator do mapa do negócio (ou sem-login). */
+  ator: string;
+  /** A conta de teste que o Claude criou (o e-mail de domínio de teste), nunca a senha. */
+  conta?: string;
+  pedido: Pedido;
+  resposta: Resposta;
+  /** Na prova de limite: quantas vezes, em paralelo ou não, e quantas respostas de cada status. */
+  repeticoes?: { vezes: number; paralelo?: boolean; status: Record<string, number> };
+  /** O que este passo mostrou, numa frase ("a resposta trouxe o pedido da conta A"). */
+  observado: string;
 }
 
-export interface Evidence {
-  /** "<AAAA-MM-DD>/<NNN>" */
+export interface Evidencia {
+  versao: 1;
   id: string;
-  area: string;
-  /** Data e hora ISO do envio. */
-  date: string;
-  /** Quem mandou: sem-login ou o apelido da conta do cenário. */
-  como: string;
-  /** A pista do cenário em que foi mandada (src/pista.ts): as contas e as marcas são as dela. Sem ela, a 1. */
-  pista?: number;
-  rotulo: string;
-  /** O pedido escreve (não é GET, ou é Auth ou Edge Function)? */
-  writes: boolean;
-  request: {
-    method: string;
-    /** Como foi escrito, com as marcas. */
-    path: string;
-    body?: unknown;
-    /** O que foi de fato. */
-    pathSent: string;
-    bodySent?: unknown;
-    headers?: Record<string, string>;
-    /** Com --arquivo: o que subiu (o conteúdo só se for texto curto). */
-    arquivo?: ArquivoEnviado;
-    /** Com --campo: o formulário multipart que foi, campo a campo (o arquivo, pelo resumo com o sha256). */
-    campos?: CampoEnviado[];
-    /** Com --autorizacao: o nome do Authorization próprio do cenário (o valor nunca vai para o arquivo). */
-    autorizacao?: string;
-  };
-  /** O alvo fala com serviço de fora (a Edge, a função do banco ou o gatilho da tabela): os hosts. */
-  servicosDeFora?: { hosts: string[]; deTeste?: string[]; doPerfil?: string[]; nota?: string };
-  /** O lote para um alvo que fala com fora: a aprovação do dia que o deixou rodar. */
-  aprovacao?: { por: string; dia: string; vezes: number };
-  /** O alvo é do Auth: o limite de tentativas que vale no local (do config.toml, ou o padrão do Supabase). */
-  limiteDoAuth?: string;
-  /** A conta nova do envio: a que ele cadastrou ({{email_novo}}) ou a que mandou (--como nova). */
-  contaNova?: { email: string; uso: 'cadastrada neste envio' | 'mandou'; confirmacao?: string };
-  /** Antes de escrever: as linhas que o filtro pegava, lidas do banco (só leitura), para desfazer. */
-  before?: Before;
-  response: {
-    status: number;
-    headers: Record<string, string>;
-    body: string;
-    /** Tamanho do corpo inteiro, antes do corte. */
-    bodyLength: number;
-    cut: boolean;
-  };
-  /** Os canários do cenário que vieram na resposta (ajuda a ler; não é veredito). */
-  canarios?: string[];
-  /** Os canários de OUTRAS pistas na resposta: a leitura alcança o cenário de outra pista (no controle, é colisão). */
-  outrasPistas?: Array<{ pista: number; textos: string[] }>;
-  /** Só com --repetir: o status de cada tentativa e a contagem. */
-  repeat?: {
-    times: number;
-    parallel: boolean;
-    statuses: number[];
-    counts: Record<string, number>;
-    distinctBodies: number;
-    /** Com {{n}} ou {{email_novo}}: o que foi de fato em cada envio (o número, o status e o que mudou). */
-    envios?: EnvioDoLote[];
-    /** As respostas diferentes (status e corpo, fora id, data e e-mail gerado), com os envios de cada uma: a recusa também é prova. */
-    variantes?: Array<{ status: number; vezes: number; envios: number[]; body: string }>;
-  };
-  /** Só no `canal` (o Realtime, por WebSocket): a entrada, o que chegou e o pedido para refazer. */
-  realtime?: EvidenciaDoCanal;
-  curl: string;
+  data: string;
+  /** A parte do sistema (o id ou o nome de partes.json) e a área. */
+  parte: string;
+  area?: string;
+  prova: Prova;
+  veredito: Veredito;
+  /** O controle: quem tem direito, pela mesma via. Na escrita, a leitura depois por quem tem direito. */
+  controle?: Passo;
+  tentativa: Passo;
+  /** Na escrita que vazou: o que foi desfeito, e a leitura que mostra que voltou. */
+  desfazer?: Passo;
+  /** O veredito em uma ou duas frases (no inconclusivo, o que faltou para decidir). */
+  conclusao: string;
+  /** O achado que esta evidência sustenta (ou fecha). */
+  achado?: string;
 }
 
-/** O que a evidência do `canal` guarda além do pedido e da resposta. */
-export interface EvidenciaDoCanal {
-  /** As contas que ouviram juntas, na mesma janela, têm o mesmo grupo. */
-  grupo: string;
-  /** O tópico do Phoenix: "realtime:<nome>". */
-  canal: string;
-  privado: boolean;
-  /** O que o Realtime respondeu à entrada no canal. */
-  entrou: 'ok' | 'erro' | 'sem resposta';
-  /** Na tabela: a assinatura no banco (o "Subscribed to PostgreSQL"). */
-  postgres?: 'ok' | 'erro' | 'sem resposta';
-  segundos: number;
-  /** Quantas mudanças, recados ou presenças chegaram a esta conta. */
-  entregas: number;
-  /** Todas as contas que ouviram juntas. */
-  ouvintes: string[];
-  /** A evidência do `req` que provocou a mudança no meio da janela. */
-  provocacao?: string;
-  /** Esta conta entrou na sala (presence track) para provocar. */
-  presenca?: boolean;
-  /** O pedido, com as marcas, para refazer o canal inteiro (as mesmas contas, a mesma provocação). */
-  pedido: import('./comandos/canal.ts').CanalPedido;
+export class EvidenciaInvalida extends Error {
+  override name = 'EvidenciaInvalida';
 }
 
-const JWT = /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+/g;
-/** As chaves novas do Supabase (sb_publishable_…, sb_secret_…): nem a pública vai para o arquivo. */
-const SB_KEY = /\bsb_(?:publishable|secret)_[A-Za-z0-9_-]{8,}/g;
-const SECRET_FIELDS = /("(?:access_token|refresh_token|provider_token|provider_refresh_token|token_hash|confirmation_token|recovery_token|email_change_token_new|email_change_token_current|reauthentication_token)"\s*:\s*)"[^"]*"/g;
-/** O mesmo token no formato de endereço (o link do e-mail, o Location do Auth), também dentro de HTML. */
-const SECRET_PARAMS = /((?:^|[?&#;\s"'])(?:access_token|refresh_token|provider_token|provider_refresh_token|token_hash|token)=)[^&#\s"'<>]+/g;
-/** A senha num campo JSON, no JSON comum e no escapado dentro de outra string (o -d do curl). */
-const PASSWORD_FIELDS =
-  /((\\?)"(?:p_)?(?:(?:new|old|current|confirm|nova)_)?(?:password|senha|passwd)(?:_(?:nova|atual|confirmation|confirmacao|confirm|new|again))?\2"\s*:\s*)\2"(?!\{\{)(?:[^"\\]|\\.)*?\2"/gi;
+const ID = /^E-\d{3,}$/;
+const texto = (x: unknown): x is string => typeof x === 'string' && x.trim().length > 0;
 
-/** Tira de um texto todo token (JWT, chave sb_…, os campos de token do Auth e os mesmos em endereço) e toda senha em campo JSON. */
-export function redact(text: string): string {
-  return text
-    .replace(JWT, '<token apagado>')
-    .replace(SB_KEY, '<chave apagada>')
-    .replace(SECRET_FIELDS, '$1"<apagado>"')
-    .replace(SECRET_PARAMS, '$1<apagado>')
-    .replace(PASSWORD_FIELDS, '$1$2"<senha apagada>$2"');
-}
-
-/** O texto ainda carrega um token? (A última conferência antes de gravar.) */
-export function hasToken(text: string): boolean {
-  return new RegExp(JWT.source).test(text) || new RegExp(SB_KEY.source).test(text);
-}
-
-/** A data local AAAA-MM-DD (é a da pasta da evidência). */
-export function localDate(d = new Date()): string {
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-
-/** O rótulo vira nome de arquivo: sem acento, minúsculo, só letras, números e hífen. */
-export function slug(text: string): string {
-  return (
-    text
-      .normalize('NFD')
-      .replace(/[̀-ͯ]/g, '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 60)
-      .replace(/-+$/, '') || 'req'
-  );
-}
-
-/** O próximo número do dia na área: 001, 002... 999, 1000 (o de quatro dígitos conta também). */
-export function nextNumber(dayDir: string): string {
-  const used = existsSync(dayDir)
-    ? readdirSync(dayDir)
-        .map((f) => /^(\d{3,})-.*\.json$/.exec(f)?.[1])
-        .filter((n): n is string => n !== undefined)
-        .map(Number)
-    : [];
-  return String((used.length ? Math.max(...used) : 0) + 1).padStart(3, '0');
-}
-
-/** O corpo da resposta como vai para o arquivo: sem token e cortado no limite. */
-export function storedBody(body: string, limit = BODY_LIMIT): string {
-  const clean = redact(body);
-  return clean.length > limit ? `${clean.slice(0, limit)}\n…(cortado: ${limit} de ${clean.length} caracteres)` : clean;
-}
-
-export function keptHeaders(headers: Headers): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const name of KEPT_HEADERS) {
-    const v = headers.get(name);
-    if (v !== null) out[name] = redact(v);
+/** Tira do valor (JSON ou texto) todo segredo: o campo com nome de segredo inteiro, e o resto por `mascarar`. */
+export function limpar(v: unknown): unknown {
+  if (typeof v === 'string') return mascarar(v);
+  if (Array.isArray(v)) return v.map(limpar);
+  if (v && typeof v === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) out[k] = CAMPO_DE_SEGREDO.test(k) ? '<apagado>' : limpar(x);
+    return out;
   }
-  return out;
+  return v;
 }
 
-const AREA = /^[a-z0-9][a-z0-9-]*$/;
-
-/** A área vira pasta: só minúsculas, números e hífen. */
-export function checkArea(area: string): string {
-  if (!AREA.test(area)) throw new Error(`área "${area}": use minúsculas, números e hífen (ex.: tarefas).`);
-  return area;
+function corpoGuardado(corpo: unknown): { corpo?: unknown; cortado?: boolean } {
+  if (corpo === undefined) return {};
+  const limpo = limpar(corpo);
+  const t = typeof limpo === 'string' ? limpo : JSON.stringify(limpo);
+  if (t.length <= LIMITE_DO_CORPO) return { corpo: limpo };
+  return { corpo: t.slice(0, LIMITE_DO_CORPO), cortado: true };
 }
 
-/** Grava a evidência na pasta do dia e devolve o id e o arquivo. O número é escolhido segurando a trava do dia. */
-export function writeEvidence(ev: Omit<Evidence, 'id'>, root: string, locksDir: string): { id: string; file: string } {
-  checkArea(ev.area);
-  const day = localDate(new Date(ev.date));
-  const dayDir = join(root, ev.area, day);
-  mkdirSync(dayDir, { recursive: true });
-  return withLock(
-    `evidencias-${ev.area}-${day}`,
-    () => {
-      const number = nextNumber(dayDir);
-      const id = `${day}/${number}`;
-      const file = join(dayDir, `${number}-${slug(ev.rotulo)}.json`);
-      // Última passada antes de gravar: nenhum token sai daqui, venha de onde vier.
-      const text = redact(JSON.stringify({ id, ...ev }, null, 2));
-      if (hasToken(text)) throw new Error('a evidência ainda tinha um token; não foi gravada.');
-      writeFileSync(file, `${text}\n`, { encoding: 'utf8', flag: 'wx' });
-      return { id, file };
+function conferirPasso(nome: string, raw: unknown, problemas: string[], prova: Prova | undefined): Passo | undefined {
+  if (raw === undefined) return undefined;
+  const p = raw as Partial<Passo> & { pedido?: Partial<Pedido>; resposta?: Partial<Resposta> };
+  if (!p || typeof p !== 'object') {
+    problemas.push(`"${nome}" precisa ser um objeto.`);
+    return undefined;
+  }
+  if (!texto(p.ator)) problemas.push(`${nome}: falta "ator" (o id do ator no mapa do negócio, ou sem-login).`);
+  if (!p.pedido || !texto(p.pedido.endereco)) problemas.push(`${nome}: falta "pedido.endereco" (a rota, o endereço, a coleção ou a função).`);
+  if (!p.resposta || (typeof p.resposta.status !== 'number' && !texto(p.resposta.status))) problemas.push(`${nome}: falta "resposta.status" (o status HTTP, ou o resultado da SDK: "ok", "permission-denied").`);
+  if (!texto(p.observado)) problemas.push(`${nome}: falta "observado" (o que este passo mostrou, numa frase).`);
+  if (nome === 'tentativa' && prova === 'limite' && !(p.repeticoes && Number.isInteger(p.repeticoes.vezes) && p.repeticoes.vezes >= 2)) {
+    problemas.push('na prova de limite, a tentativa leva "repeticoes" (vezes, paralelo, e quantas respostas de cada status).');
+  }
+  if (problemas.length) return undefined;
+  const cab = Object.fromEntries(Object.entries(p.resposta!.cabecalhos ?? {}).filter(([k]) => CABECALHOS_GUARDADOS.includes(k.toLowerCase())).map(([k, v]) => [k.toLowerCase(), mascarar(String(v))]));
+  return {
+    ator: p.ator!.trim(),
+    ...(texto(p.conta) ? { conta: mascarar(p.conta.trim()) } : {}),
+    pedido: {
+      ...(texto(p.pedido!.via) ? { via: p.pedido!.via!.trim() } : {}),
+      ...(texto(p.pedido!.metodo) ? { metodo: p.pedido!.metodo!.trim().toUpperCase() } : {}),
+      endereco: mascarar(p.pedido!.endereco!.trim()),
+      ...(p.pedido!.corpo !== undefined ? { corpo: limpar(p.pedido!.corpo) } : {}),
     },
-    { dir: locksDir, what: `gravar evidência em ${ev.area}` },
+    resposta: { status: p.resposta!.status!, ...(Object.keys(cab).length ? { cabecalhos: cab } : {}), ...corpoGuardado(p.resposta!.corpo) },
+    ...(p.repeticoes ? { repeticoes: { vezes: p.repeticoes.vezes, ...(p.repeticoes.paralelo ? { paralelo: true } : {}), status: p.repeticoes.status ?? {} } } : {}),
+    observado: mascarar(p.observado!.trim()),
+  };
+}
+
+/**
+ * Confere a forma e devolve a evidência limpa (sem segredo), ou os problemas. As regras do juiz que a forma
+ * alcança: a tentativa sempre; o controle sempre, menos na prova de limite (regra 8); na escrita que vazou, o
+ * desfazer (regra 9); e o inconclusivo diz o que faltou.
+ */
+export function conferirEvidencia(raw: unknown): { evidencia?: Omit<Evidencia, 'id' | 'data' | 'versao'>; problemas: string[] } {
+  const problemas: string[] = [];
+  const e = raw as Partial<Evidencia>;
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return { problemas: ['a evidência é um objeto JSON (veja skills/ronda/FORMATOS.md).'] };
+  if (!texto(e.parte)) problemas.push('falta "parte" (o id ou o nome da parte em partes.json).');
+  if (!PROVAS.includes(e.prova as Prova)) problemas.push(`"prova" é ${PROVAS.join(', ')}.`);
+  if (!VEREDITOS.includes(e.veredito as Veredito)) problemas.push(`"veredito" é ${VEREDITOS.join(', ')}.`);
+  if (!texto(e.conclusao)) problemas.push('falta "conclusao" (o veredito em uma ou duas frases; no inconclusivo, o que faltou para decidir).');
+  if (e.achado !== undefined && !/^F-\d{3,}$/.test(String(e.achado))) problemas.push('"achado" é F-NNN.');
+  if (e.tentativa === undefined) problemas.push('falta "tentativa": o pedido de quem não devia conseguir e a resposta.');
+  if (e.controle === undefined && e.prova !== 'limite' && e.veredito !== 'inconclusivo') problemas.push('falta "controle": sem quem tem direito conseguindo pela mesma via, o veredito é inconclusivo (regra 1 do juiz).');
+  if (e.prova === 'escrita' && e.veredito === 'vazou' && e.desfazer === undefined) problemas.push('a escrita que vazou leva "desfazer": o que foi desfeito e a leitura que mostra que voltou (regra 9 do juiz).');
+  const prova = PROVAS.includes(e.prova as Prova) ? (e.prova as Prova) : undefined;
+  const ps: string[] = [];
+  const tentativa = conferirPasso('tentativa', e.tentativa, ps, prova);
+  const controle = conferirPasso('controle', e.controle, ps, prova);
+  const desfazer = conferirPasso('desfazer', e.desfazer, ps, prova);
+  problemas.push(...ps);
+  if (problemas.length) return { problemas };
+  return {
+    evidencia: {
+      parte: e.parte!.trim(),
+      ...(texto(e.area) ? { area: e.area.trim() } : {}),
+      prova: prova!,
+      veredito: e.veredito as Veredito,
+      ...(controle ? { controle } : {}),
+      tentativa: tentativa!,
+      ...(desfazer ? { desfazer } : {}),
+      conclusao: mascarar(e.conclusao!.trim()),
+      ...(e.achado ? { achado: String(e.achado) } : {}),
+    },
+    problemas: [],
+  };
+}
+
+/** A pasta das evidências, ao lado de achados.json. */
+export const pastaDasEvidencias = (dadosDir: string): string => join(dadosDir, 'evidencias');
+
+/** As evidências do 1.0 (E-NNN.json). As da 0.x ficam nas subpastas por área e continuam lá, só para leitura. */
+export function lerEvidencias(dadosDir: string): Evidencia[] {
+  const dir = pastaDasEvidencias(dadosDir);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((f) => /^E-\d{3,}\.json$/.test(f))
+    .map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')) as Evidencia)
+    .sort((a, b) => a.id.localeCompare(b.id, 'pt-BR', { numeric: true }));
+}
+
+export function lerEvidencia(dadosDir: string, id: string): Evidencia | undefined {
+  if (!ID.test(id)) return undefined;
+  const f = join(pastaDasEvidencias(dadosDir), `${id}.json`);
+  return existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as Evidencia) : undefined;
+}
+
+/** Grava a evidência com o próximo número. Recusa a que não passa na conferência. */
+export function gravarEvidencia(dadosDir: string, locksDir: string, raw: unknown, agora = new Date()): Evidencia {
+  const { evidencia, problemas } = conferirEvidencia(raw);
+  if (!evidencia) throw new EvidenciaInvalida(`a evidência não foi gravada:\n  - ${problemas.join('\n  - ')}`);
+  const dir = pastaDasEvidencias(dadosDir);
+  return withLock(
+    'evidencias',
+    () => {
+      mkdirSync(dir, { recursive: true });
+      const max = readdirSync(dir)
+        .map((f) => /^E-(\d{3,})\.json$/.exec(f)?.[1])
+        .reduce((m, n) => Math.max(m, n ? Number(n) : 0), 0);
+      const e: Evidencia = { versao: 1, id: `E-${String(max + 1).padStart(3, '0')}`, data: agora.toISOString(), ...evidencia };
+      writeFileAtomic(join(dir, `${e.id}.json`), `${JSON.stringify(e, null, 2)}\n`);
+      return e;
+    },
+    { dir: locksDir, what: 'gravar uma evidência' },
   );
 }
 
-/** Acha o arquivo de uma evidência pelo id ("<AAAA-MM-DD>/<NNN>"). */
-export function evidenceFile(area: string, id: string, root: string): string | undefined {
-  const m = /^(\d{4}-\d{2}-\d{2})\/(\d{3,})$/.exec(id);
-  if (!m || !AREA.test(area)) return undefined;
-  const dayDir = join(root, area, m[1]!);
-  if (!existsSync(dayDir)) return undefined;
-  const f = readdirSync(dayDir).find((x) => x.startsWith(`${m[2]}-`) && x.endsWith('.json'));
-  return f ? join(dayDir, f) : undefined;
+/** Uma linha de um passo: quem, o pedido e o que voltou. */
+export function passoEmTexto(p: Passo): string {
+  const rep = p.repeticoes ? ` (${p.repeticoes.vezes} vezes${p.repeticoes.paralelo ? ', em paralelo' : ''}: ${Object.entries(p.repeticoes.status).map(([s, n]) => `${n}× ${s}`).join(', ')})` : '';
+  return `${p.ator}${p.conta ? ` (${p.conta})` : ''}: ${[p.pedido.via, p.pedido.metodo, p.pedido.endereco].filter(Boolean).join(' ')} → ${p.resposta.status}${rep}. ${p.observado}`;
 }
 
-export function readEvidence(area: string, id: string, root: string): Evidence | undefined {
-  const file = evidenceFile(area, id, root);
-  return file ? (JSON.parse(readFileSync(file, 'utf8')) as Evidence) : undefined;
+export function evidenciaEmTexto(e: Evidencia): string[] {
+  return [
+    `${e.id} [${e.prova}, ${e.veredito}] ${e.parte}${e.achado ? ` (${e.achado})` : ''} · ${e.data.slice(0, 16).replace('T', ' ')}`,
+    ...(e.controle ? [`  controle: ${passoEmTexto(e.controle)}`] : []),
+    `  tentativa: ${passoEmTexto(e.tentativa)}`,
+    ...(e.desfazer ? [`  desfazer: ${passoEmTexto(e.desfazer)}`] : []),
+    `  ${e.conclusao}`,
+  ];
 }

@@ -111,7 +111,7 @@ inteiro. A função pública devolve só os campos que a página mostra, com os 
 
 ## Como provar que fechou
 
-- **O ataque recusado:** o papel restrito (ou sem login), pela mesma requisição, recebe 403 no campo pedido
+- **A tentativa recusada:** o papel restrito (ou sem login), pela mesma requisição, recebe 403 no campo pedido
   pelo nome, ou a resposta sem o campo sensível; a junção também não o traz.
 - **O controle ainda passa:** o dono da empresa A, pela mesma requisição (ou pela função que agora corta),
   recebe o campo preenchido; e cada tela do "Quem chama" continua mostrando o que mostrava, para cada papel.

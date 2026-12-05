@@ -1,100 +1,145 @@
-// A cobertura por objeto: os objetos que o mapa da área diz que a API alcança, contra os que alguma evidência
-// do projeto tocou (o `req` grava o caminho de cada pedido). Num projeto grande a área tem centenas de objetos
-// e quem inspeciona escolhe por onde ir; o que ficou sem nenhuma requisição precisa estar escrito, com o
-// motivo, em "untested" da rodada. Sem isso o `fechar` recusa: o objeto que ninguém tocou não some calado.
+// A cobertura: o que foi olhado, parte por parte, e o que faltou.
 //
-// Tudo aqui é puro, menos `objetosTocados`, que lê as evidências gravadas.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+// Uma rodada abre com um escopo (uma ou mais áreas, ou o sistema inteiro). Cada parte do escopo precisa sair da
+// rodada olhada (com o resultado) ou pulada (com o motivo). O `fechar` recusa enquanto faltar alguma: a parte
+// que ninguém olhou não some calada, e "olhei uma amostra" não fecha rodada. É o mesmo mecanismo que fechou o
+// buraco da amostra no projeto grande, agora sem depender de stack: as partes vêm de .ronda/partes.json.
+//
+//   .ronda/dados/rodada.json     a rodada aberta (escopo, quando abriu, a versão do que está no ar)
+//   .ronda/dados/cobertura.json  a última olhada de cada parte (data, versão, resultado, nota, achados)
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PROJETO_INTEIRO } from './agenda.ts';
-import type { Descoberta } from './descoberta.ts';
-import { avaliarBucket, avaliarEdge, avaliarFuncao, fatos, mapaDaArea, mapaDoProjeto, type ItemDoMapa } from './mapa.ts';
-import type { Perfil } from './perfil-projeto.ts';
+import type { Inspection } from './achados.ts';
+import { mascarar } from './guard.ts';
+import { writeFileAtomic } from './lock.ts';
+import { partesAtivas, type AreaDoSistema, type Partes } from './partes.ts';
+import { lerJsonSe } from './projeto.ts';
 
-/** O nome do objeto, sem schema, sem a nota entre parênteses e sem maiúsculas: "public.x (escrita)" → "x". */
-export function nomeDoObjeto(alvo: string): string {
-  return alvo
-    .trim()
-    .replace(/\s*\(.*\)\s*$/, '')
-    .replace(/^[a-z_]+\./i, '')
-    .toLowerCase();
+export const RESULTADOS = ['sem-vulnerabilidade', 'vulneravel', 'suspeita', 'pulada'] as const;
+export type Resultado = (typeof RESULTADOS)[number];
+
+export interface Olhada {
+  data: string;
+  resultado: Resultado;
+  /** O que foi olhado e como; na pulada, o motivo (obrigatório). */
+  nota?: string;
+  achados?: string[];
+  /** A versão do que estava no ar (o commit curto), quando havia. */
+  versao?: string;
 }
 
-/**
- * Os objetos que um caminho da API toca: a tabela ou view (e as que vêm pelo embed do `select`), a função
- * (`rpc/`), a Edge (`functions/v1/`) e o bucket (`storage/v1/`).
- */
-export function objetosDoCaminho(caminho: string): string[] {
-  const [rota = '', busca = ''] = caminho.split('?');
-  const out: string[] = [];
-  let m: RegExpExecArray | null;
-  if ((m = /\/rest\/v1\/rpc\/([^/]+)/.exec(rota))) out.push(m[1]!);
-  else if ((m = /\/rest\/v1\/([^/]+)/.exec(rota))) {
-    out.push(m[1]!);
-    const select = /(?:^|&)select=([^&]*)/.exec(busca)?.[1];
-    if (select) {
-      const texto = decodeURIComponent(select);
-      for (const e of texto.matchAll(/(?:^|[,(!:])\s*([a-z_][a-z0-9_]*)\s*(?:!inner|!left)?\s*\(/gi)) out.push(e[1]!);
+export interface Cobertura {
+  versao: 1;
+  olhadas: Record<string, Olhada>;
+}
+
+export interface RodadaAberta {
+  versao: 1;
+  aberta_em: string;
+  /** As áreas do escopo. */
+  areas: string[];
+  por?: string;
+  /** O commit do que está no ar quando a rodada abriu. */
+  commit?: string;
+}
+
+export class RodadaError extends Error {
+  override name = 'RodadaError';
+}
+
+export function lerCobertura(arquivo: string): Cobertura {
+  const c = lerJsonSe<Cobertura>(arquivo);
+  return c && typeof c.olhadas === 'object' && c.olhadas ? c : { versao: 1, olhadas: {} };
+}
+
+export function lerRodada(arquivo: string): RodadaAberta | undefined {
+  const r = lerJsonSe<RodadaAberta>(arquivo);
+  return r && Array.isArray(r.areas) && typeof r.aberta_em === 'string' ? r : undefined;
+}
+
+/** As partes do escopo (as das áreas dadas). */
+export function partesDoEscopo(partes: Pick<Partes, 'partes'> & { areas?: readonly AreaDoSistema[] }, areas: readonly string[]) {
+  return partesAtivas(partes).filter((p) => areas.includes(p.area));
+}
+
+export interface ItemOlhado {
+  parte: string;
+  resultado: string;
+  nota?: string;
+  achados?: string[];
+}
+
+/** Confere e grava as olhadas (uma ou muitas de uma vez). Devolve os problemas; com problema, nada é gravado. */
+export function registrarOlhadas(itens: readonly ItemOlhado[], partes: Pick<Partes, 'partes'>, arquivo: string, opcoes: { agora?: Date; versao?: string } = {}): string[] {
+  const ids = new Map(partes.partes.map((p) => [p.id, p]));
+  const porNome = new Map(partes.partes.map((p) => [p.nome.toLowerCase(), p]));
+  const problemas: string[] = [];
+  const validos: Array<[string, Olhada]> = [];
+  const data = (opcoes.agora ?? new Date()).toISOString();
+  itens.forEach((it, i) => {
+    const onde = `item ${i + 1}${it.parte ? ` (${it.parte})` : ''}`;
+    const p = ids.get(it.parte) ?? porNome.get(String(it.parte ?? '').toLowerCase());
+    if (!p) {
+      problemas.push(`${onde}: não é uma parte de partes.json (use o id ou o nome).`);
+      return;
     }
-  } else if ((m = /\/functions\/v1\/([^/]+)/.exec(rota))) out.push(m[1]!);
-  else if ((m = /\/storage\/v1\/bucket\/([^/]+)/.exec(rota))) out.push(m[1]!);
-  else if ((m = /\/storage\/v1\/object\/(?:(?:public|sign|authenticated|info|list|upload\/sign)\/)?([^/]+)/.exec(rota))) out.push(m[1]!);
-  return [...new Set(out.map((o) => nomeDoObjeto(decodeURIComponent(o))))].filter(Boolean);
-}
-
-/** Os objetos que alguma evidência do projeto tocou (todas as áreas, todos os dias). */
-export function objetosTocados(evidenceRoot: string): Set<string> {
-  const out = new Set<string>();
-  if (!existsSync(evidenceRoot)) return out;
-  const anda = (dir: string) => {
-    for (const e of readdirSync(dir, { withFileTypes: true })) {
-      const p = join(dir, e.name);
-      if (e.isDirectory()) anda(p);
-      else if (e.name.endsWith('.json') && !e.name.startsWith('_')) {
-        try {
-          const ev = JSON.parse(readFileSync(p, 'utf8')) as { request?: { path?: string; pathSent?: string } };
-          for (const c of [ev.request?.path, ev.request?.pathSent]) if (typeof c === 'string') for (const o of objetosDoCaminho(c)) out.add(o);
-        } catch {
-          // evidência ilegível não conta como toque
-        }
-      }
+    if (!RESULTADOS.includes(it.resultado as Resultado)) {
+      problemas.push(`${onde}: "resultado" é ${RESULTADOS.join(', ')}.`);
+      return;
     }
-  };
-  anda(evidenceRoot);
-  return out;
+    if ((it.resultado === 'pulada' || it.resultado === 'sem-vulnerabilidade') && !it.nota?.trim()) {
+      problemas.push(`${onde}: ${it.resultado === 'pulada' ? 'pulada precisa do motivo' : '"sem vulnerabilidade" precisa dizer o que foi olhado'} (nota).`);
+      return;
+    }
+    if ((it.resultado === 'vulneravel' || it.resultado === 'suspeita') && !it.achados?.some((a) => /^F-\d{3,}$/.test(a))) {
+      problemas.push(`${onde}: "${it.resultado}" cita o achado (achados: ["F-NNN"]); registre o achado antes.`);
+      return;
+    }
+    validos.push([
+      p.id,
+      {
+        data,
+        resultado: it.resultado as Resultado,
+        ...(it.nota?.trim() ? { nota: mascarar(it.nota.trim()) } : {}),
+        ...(it.achados?.length ? { achados: it.achados } : {}),
+        ...(opcoes.versao ? { versao: opcoes.versao } : {}),
+      },
+    ]);
+  });
+  if (problemas.length) return problemas;
+  const c = lerCobertura(arquivo);
+  for (const [id, o] of validos) c.olhadas[id] = o;
+  writeFileAtomic(arquivo, `${JSON.stringify(c, null, 2)}\n`);
+  return [];
 }
 
-/** Os objetos que a API alcança numa lista do mapa (gatilho e "fora" não entram). */
-export function objetosExigidos(itens: readonly ItemDoMapa[]): string[] {
-  return [...new Set(itens.filter((i) => i.risco !== 'fora' && i.tipo !== 'gatilho').map((i) => nomeDoObjeto(i.nome)))].sort();
+/** As partes do escopo que ainda não foram olhadas nem puladas desde que a rodada abriu. */
+export function faltamNaRodada(rodada: RodadaAberta, partes: Pick<Partes, 'partes'> & { areas?: readonly AreaDoSistema[] }, cobertura: Cobertura) {
+  return partesDoEscopo(partes, rodada.areas).filter((p) => {
+    const o = cobertura.olhadas[p.id];
+    return !o || o.data < rodada.aberta_em;
+  });
 }
 
-/**
- * O que a rodada de uma área precisa tocar ou explicar: os objetos que o perfil declara na área e que a API
- * alcança. As funções que só "tocam" numa tabela da área não entram: num projeto grande são centenas, de
- * todas as áreas. Na rodada projeto-inteiro: o que a API alcança e que nenhuma área do perfil declara (é
- * ali que o objeto sem dono costumava cair entre as cadeiras). Área que o perfil não tem: nada.
- */
-export function exigidosDaRodada(area: string, d: Descoberta, perfil: Perfil): string[] | undefined {
-  const f = fatos(d, perfil);
-  if (area === PROJETO_INTEIRO) {
-    const declarados = new Set(perfil.areas.flatMap((a) => [...a.tabelas, ...a.funcoes, ...a.edges, ...a.buckets].map(nomeDoObjeto)));
-    const schemas = perfil.dados.schemas;
-    const itens = [
-      ...mapaDoProjeto(d, perfil).sem_area,
-      ...d.banco.funcoes.filter((x) => schemas.includes(x.schema)).map((x) => avaliarFuncao(x, f)),
-      ...d.edges.filter((e) => !e.compartilhada).map((e) => avaliarEdge(e)),
-      ...(d.banco.buckets ?? []).map((b) => avaliarBucket(b, d)),
-    ];
-    return objetosExigidos(itens).filter((o) => !declarados.has(o));
+/** A conta do painel: quantas partes têm olhada (pulada não conta como conferida). As das áreas arquivadas saem da conta. */
+export function percentualConferido(partes: (Pick<Partes, 'partes'> & { areas?: readonly AreaDoSistema[] }) | undefined, cobertura: Cobertura): { total: number; conferidas: number; puladas: number; pct: number } {
+  const valem = partes ? partesAtivas(partes) : [];
+  const total = valem.length;
+  let conferidas = 0;
+  let puladas = 0;
+  for (const p of valem) {
+    const o = cobertura.olhadas[p.id];
+    if (!o) continue;
+    if (o.resultado === 'pulada') puladas++;
+    else conferidas++;
   }
-  const a = perfil.areas.find((x) => x.nome === area);
-  if (!a) return undefined;
-  return objetosExigidos(mapaDaArea(a, d, perfil, f).itens.filter((i) => i.de_onde.includes('perfil')));
+  return { total, conferidas, puladas, pct: total ? Math.round((conferidas / total) * 100) : 0 };
 }
 
-/** Os exigidos que nenhuma evidência tocou, nenhum resultado cita e "untested" não explica. */
-export function objetosSemProva(exigidos: readonly string[], tocados: ReadonlySet<string>, explicados: readonly string[]): string[] {
-  const ok = new Set([...tocados, ...explicados.map(nomeDoObjeto)]);
-  return exigidos.filter((o) => !ok.has(o));
+/** Grava o registro de uma área (o painel lê daqui a data e a versão da última inspeção). */
+export function gravarInspecao(dir: string, i: Inspection): string {
+  mkdirSync(dir, { recursive: true });
+  const arquivo = join(dir, `${i.date.slice(0, 19).replace(/[:T]/g, '-')}-${i.area}.json`);
+  writeFileSync(arquivo, `${JSON.stringify(i, null, 2)}\n`, 'utf8');
+  return arquivo;
 }

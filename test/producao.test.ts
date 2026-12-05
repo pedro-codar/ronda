@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { addFinding, loadFindingStates, registrarCorrecao } from '../src/achados.ts';
-import { gravarInspecaoDaArea, gravarMapa, type MapaDeAreas } from '../src/areas.ts';
+import { gravarInspecao } from '../src/cobertura.ts';
+import { runPartes } from '../src/comandos/mapa.ts';
 import { runProducao } from '../src/comandos/producao.ts';
-import { abrirRaiz, runRapidoLer } from '../src/comandos/rapido.ts';
 import { lerSituacao } from '../src/painel/dados.ts';
-import { paginaDaSituacao, resposta } from '../src/painel/pagina.ts';
+import { paginaDaSituacao } from '../src/painel/pagina.ts';
 import {
   areasDesatualizadas,
   branchesDoPush,
@@ -19,21 +19,15 @@ import {
   gitDe,
   lerCodigoLido,
   lerProducao,
-  migrationsForaDoAr,
   pastasDaProducao,
   prepararCodigo,
   sinaisDoRepositorio,
   sinaisDoWorkflow,
   tocaAArea,
-  versoesNoAr,
   type CodigoLido,
 } from '../src/producao.ts';
-import { pastasDoRapido } from '../src/rapido/de-fora.ts';
-import type { Leitura } from '../src/rapido/leitura.ts';
-
-const jwt = (payload: object) =>
-  `${Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url')}.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.${'a'.repeat(43)}`;
-const ANON = jwt({ iss: 'supabase', ref: 'abcdefghijklmnop', role: 'anon' });
+import { abrirPasta } from '../src/projeto.ts';
+import { evidenciaDeTeste } from './apoio.ts';
 
 const BASE = `create table public.contas (id uuid primary key, dona uuid);
 alter table public.contas enable row level security;
@@ -79,7 +73,6 @@ function repositorio(arquivos: Record<string, string> = {}): { base: string; rem
   const outra = join(base, 'outra');
   git(base, 'clone', '--quiet', remoto, trabalho);
   git(base, 'clone', '--quiet', remoto, outra);
-  escrever(trabalho, 'app/.env', `VITE_SUPABASE_URL=https://abcdefghijklmnop.supabase.co\nVITE_SUPABASE_ANON_KEY=${ANON}\n`);
   return { base, remoto, trabalho, outra };
 }
 
@@ -94,7 +87,6 @@ function publicar(outra: string, rel: string, texto: string, msg = 'publica'): s
 
 // ---------------------------------------------------------------------------------------------------------
 // A descoberta da branch de produção
-
 test('o push do workflow: lista, em linha, fluxo, sem filtro, só tag', () => {
   assert.deepEqual(branchesDoPush('on:\n  push:\n    branches:\n      - main\n      - "release"\n'), ['main', 'release']);
   assert.deepEqual(branchesDoPush('on:\n  push:\n    branches: [ producao ]\n  workflow_dispatch:\n'), ['producao']);
@@ -175,100 +167,96 @@ test('a descoberta: com pista forte, com plataforma, sem pista (a branch padrão
 // ---------------------------------------------------------------------------------------------------------
 // A leitura pela produção
 
-test('a leitura lê o que está no ar: a mudança só na pasta (sem commit, ou commitada sem push) não entra; o .env vem da pasta', () => {
+// ---------------------------------------------------------------------------------------------------------
+// A leitura pela produção
+
+const pasta = (raiz: string) => abrirPasta(raiz);
+
+test('o código lido é o que está no ar: a mudança só na pasta (sem commit, ou commitada sem push) não entra', () => {
   const { trabalho } = repositorio();
-  // Na pasta de trabalho: uma migration sem commit e outra commitada sem push, as duas com a tabela sem RLS.
   escrever(trabalho, 'supabase/migrations/20260201000000_local.sql', SEM_RLS);
   escrever(trabalho, 'supabase/migrations/20260202000000_commitada.sql', SEM_RLS.replaceAll('rascunhos', 'anotacoes'));
   git(trabalho, 'add', 'supabase/migrations/20260202000000_commitada.sql');
   git(trabalho, 'commit', '--quiet', '-m', 'só aqui');
   const linhas: string[] = [];
-  runRapidoLer(trabalho, { ronda: 'x' }, (t) => linhas.push(t));
-  const l = JSON.parse(readFileSync(pastasDoRapido(join(trabalho, '.ronda')).leitura, 'utf8')) as Leitura;
-  assert.equal(l.codigo?.origem, 'producao');
-  assert.equal(l.codigo?.branch, 'main');
-  assert.equal(l.codigo?.commit, git(trabalho, 'rev-parse', 'origin/main'));
-  assert.notEqual(l.codigo?.commit, git(trabalho, 'rev-parse', 'HEAD'));
-  assert.equal(l.migrations, 1);
-  assert.ok(!l.suspeitas.some((s) => /rascunhos|anotacoes/.test(s.objeto)), 'a mudança local entrou na leitura');
-  assert.ok(linhas.some((x) => /^Código lido: o que está no ar, a branch main, versão [0-9a-f]{7}/.test(x)));
-  // O projeto hospedado vem do .env da pasta (o .env não vai ao git).
-  assert.ok('host' in l.projeto && l.projeto.host === 'abcdefghijklmnop.supabase.co');
-  // A árvore fica em .ronda/dados/producao/codigo, fora do git do projeto.
+  assert.equal(runProducao(trabalho, undefined, {}, (t) => linhas.push(t)), 0);
   const c = lerCodigoLido(join(trabalho, '.ronda', 'dados'))!;
+  assert.equal(c.origem, 'producao');
+  assert.equal(c.branch, 'main');
+  assert.equal(c.commit, git(trabalho, 'rev-parse', 'origin/main'));
+  assert.notEqual(c.commit, git(trabalho, 'rev-parse', 'HEAD'));
   assert.equal(c.pasta, pastasDaProducao(join(trabalho, '.ronda', 'dados')).codigo);
   assert.ok(existsSync(join(c.pasta, 'supabase', 'migrations', '20260101000000_base.sql')));
   assert.ok(!existsSync(join(c.pasta, 'supabase', 'migrations', '20260201000000_local.sql')));
-  // No git do projeto, do .ronda só aparecem o perfil (a descoberta, que é do projeto) e o .gitignore dos dados.
+  assert.ok(!existsSync(join(c.pasta, 'supabase', 'migrations', '20260202000000_commitada.sql')));
+  assert.ok(linhas.some((x) => x.includes(`O código do que está no ar está em ${c.pasta}`)));
+  // No git do projeto, do .ronda só aparecem a descoberta (que é do projeto) e o .gitignore dos dados.
   assert.deepEqual(git(trabalho, 'status', '--porcelain', '--untracked-files=all', '--', '.ronda').split(/\r?\n/).sort(), ['?? .ronda/.gitignore', '?? .ronda/producao.json']);
-  // A descoberta ficou gravada, com a evidência, e não se pergunta nada.
   assert.equal(lerProducao(join(trabalho, '.ronda'))?.branch, 'main');
   assert.match(fraseDoAr(c), /^Reflete a branch principal do repositório, main \(versão [0-9a-f]{7}, de \d{2}\/\d{2}\/\d{4}\)/);
+  // O inventário das partes lê o que está no ar, não a pasta.
+  const saida: string[] = [];
+  runPartes(trabalho, 'ver', (t) => saida.push(t));
+  assert.ok(saida.some((x) => /tabela: contas/.test(x)));
+  assert.ok(!saida.some((x) => /rascunhos|anotacoes/.test(x)), 'a mudança local entrou no inventário');
 });
 
-test('sem git, a leitura cai na pasta e diz isso', () => {
+test('sem git, o Ronda lê a pasta e diz isso', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ronda-pasta-'));
-  escrever(dir, 'supabase/migrations/20260101000000_base.sql', SEM_RLS);
-  const linhas: string[] = [];
-  runRapidoLer(dir, { ronda: 'x' }, (t) => linhas.push(t));
+  escrever(dir, 'db/esquema.sql', SEM_RLS);
+  runProducao(dir, undefined, {}, () => undefined);
   const c = lerCodigoLido(join(dir, '.ronda', 'dados'))!;
   assert.equal(c.origem, 'pasta');
   assert.match(fraseDoAr(c), /Reflete o código desta pasta, não necessariamente o que está no ar: a pasta não é um repositório git/);
-  assert.ok(linhas.some((x) => /Código lido: o da pasta do projeto/.test(x)));
 });
 
-test('a produção andou: o producao avisa, lê de novo e marca as áreas cujos objetos mudaram como desatualizadas', () => {
+test('a produção andou: o producao marca as áreas cujas partes mudaram no ar depois da inspeção', () => {
   const { trabalho, outra } = repositorio();
-  const r = abrirRaiz(trabalho);
-  runRapidoLer(trabalho, { ronda: 'x' }, () => undefined);
-  const antes = lerCodigoLido(r.dadosDir)!;
-  const mapa: MapaDeAreas = {
-    versao: 1,
-    gravado_em: '2026-12-04T10:00:00Z',
-    areas: [
-      { nome: 'contas', titulo: 'Contas', telas: [], tabelas: ['contas'], funcoes: [], edges: [], buckets: [], app: ['app/contas'] },
-      { nome: 'relatorios', titulo: 'Relatórios', telas: [], tabelas: ['relatorios'], funcoes: [], edges: [], buckets: [], app: ['app/relatorios'] },
-    ],
-    ordem: ['contas', 'relatorios'],
-    aprovado: { por: 'a pessoa', data: '2026-12-04T10:00:00Z' },
-  };
-  gravarMapa(r.dadosDir, mapa);
-  for (const a of mapa.areas) gravarInspecaoDaArea(r.dadosDir, { area: a.nome, inicio: '2026-12-04T10:00:00Z', fim: '2026-12-04T11:00:00Z', por: 'a pessoa', julgamentos: [], commit: antes.commit! });
+  const p = pasta(trabalho);
+  runProducao(trabalho, undefined, {}, () => undefined);
+  const antes = lerCodigoLido(p.dadosDir)!;
+  writeFileSync(
+    join(p.rondaDir, 'partes.json'),
+    JSON.stringify({
+      versao: 1,
+      areas: [{ nome: 'contas', titulo: 'Contas' }, { nome: 'relatorios', titulo: 'Relatórios' }],
+      partes: [
+        { id: 'tabela contas', tipo: 'tabela', nome: 'contas', area: 'contas', onde: ['app/contas'] },
+        { id: 'tela relatorios', tipo: 'tela', nome: 'relatorios', area: 'relatorios', onde: ['app/relatorios/'] },
+      ],
+    }),
+  );
+  for (const area of ['contas', 'relatorios']) gravarInspecao(join(p.dadosDir, 'inspecoes'), { date: '2026-12-04T11:00:00.000Z', area, scope: 'x', who: 'a', commit: antes.commit! });
   // Publicaram uma migration que mexe só nas contas.
   publicar(outra, 'supabase/migrations/20260301000000_contas.sql', 'alter table public.contas disable row level security;\n');
   const linhas: string[] = [];
-  runProducao(trabalho, undefined, { ronda: 'x' }, (t) => linhas.push(t));
-  const depois = lerCodigoLido(r.dadosDir)!;
+  runProducao(trabalho, undefined, {}, (t) => linhas.push(t));
+  const depois = lerCodigoLido(p.dadosDir)!;
   assert.notEqual(depois.commit, antes.commit);
   assert.equal(depois.anterior?.commit, antes.commit);
-  assert.ok(linhas.some((x) => x.includes(`A produção andou desde a última leitura: de ${antes.curto} para ${depois.curto}`)));
-  assert.ok(linhas.some((x) => /ÁREAS DESATUALIZADAS \(1\)/.test(x)));
+  assert.ok(linhas.some((x) => /ÁREAS DESATUALIZADAS \(1\)/.test(x)), linhas.join('\n'));
   assert.ok(linhas.some((x) => /Contas \[contas\]: supabase\/migrations\/20260301000000_contas\.sql/.test(x)));
-  // A leitura gravada já é a nova (a pista da tabela que perdeu o RLS aparece).
-  const l = JSON.parse(readFileSync(pastasDoRapido(r.rondaDir).leitura, 'utf8')) as Leitura;
-  assert.equal(l.codigo?.commit, depois.commit);
-  // O painel: a frase do ar, a área desatualizada, o aviso.
-  const s = lerSituacao(r, new Map());
+  // O painel marca a mesma área.
+  const s = lerSituacao(p);
   assert.deepEqual(s.areas.find((a) => a.nome === 'contas')?.desatualizada, ['supabase/migrations/20260301000000_contas.sql']);
   assert.equal(s.areas.find((a) => a.nome === 'relatorios')?.desatualizada, undefined);
-  const html = paginaDaSituacao(s);
-  assert.match(html, /<p class="ar">Reflete a branch principal do repositório, main \(versão [0-9a-f]{7}/);
-  assert.match(html, /O que está no ar mudou desde a última inspeção\./);
-  assert.match(html, /<span class="chip-velha">desatualizada<\/span>/);
 });
 
-test('o que toca a área: o app dela, as Edges dela e o _shared, e a migration que cita um objeto dela', () => {
-  const a = { nome: 'vendas', tabelas: ['public.pedidos'], funcoes: ['fecha_pedido'], edges: ['cobra'], buckets: ['bucket:notas'], app: ['app/vendas/'] };
-  const sql: Record<string, string> = { 'supabase/migrations/1_a.sql': 'create policy x on public.pedidos for select using (true);', 'supabase/migrations/2_b.sql': 'create table public.pedidos_antigos (id int);' };
-  const mudou = ['app/vendas/tela.ts', 'app/outra/x.ts', 'supabase/functions/cobra/index.ts', 'supabase/functions/_shared/auth.ts', 'supabase/functions/outra/index.ts', 'supabase/migrations/1_a.sql', 'supabase/migrations/2_b.sql', 'supabase/config.toml'];
-  assert.deepEqual(tocaAArea(a, mudou, (f) => sql[f]), ['app/vendas/tela.ts', 'supabase/functions/cobra/index.ts', 'supabase/functions/_shared/auth.ts', 'supabase/migrations/1_a.sql']);
-  assert.deepEqual(tocaAArea({ ...a, nome: 'projeto-inteiro', app: [], edges: [] }, ['supabase/config.toml'], () => undefined, true), ['supabase/config.toml']);
+test('o que toca a área: os caminhos das partes dela e o arquivo de esquema que cita uma parte dela', () => {
+  const a = { nome: 'vendas', caminhos: ['src/vendas/', './api/cobranca.ts'], nomes: ['public.pedidos', 'fecha_pedido', 'POST /api/x'] };
+  const textos: Record<string, string> = {
+    'db/1_a.sql': 'create policy x on public.pedidos for select using (true);',
+    'db/2_b.sql': 'create table public.pedidos_antigos (id int);',
+    'prisma/schema.prisma': 'model Outro { id Int @id }',
+  };
+  const mudou = ['src/vendas/tela.ts', 'src/outra/x.ts', 'api/cobranca.ts', 'api/cobranca.ts.bak', 'db/1_a.sql', 'db/2_b.sql', 'prisma/schema.prisma'];
+  assert.deepEqual(tocaAArea(a, mudou, (f) => textos[f]), ['src/vendas/tela.ts', 'api/cobranca.ts', 'db/1_a.sql']);
   // Sem a produção lida, nenhuma área fica desatualizada.
   assert.equal(areasDesatualizadas('.', [a], new Map([['vendas', { commit: 'abc' }]]), undefined).size, 0);
 });
 
 // ---------------------------------------------------------------------------------------------------------
-// A correção só vale no ar
+// O conserto só vale no ar
 
 test('a correção vale quando chega à branch de produção: merge, squash; numa branch que não entrou, não', () => {
   const { trabalho, outra } = repositorio();
@@ -280,66 +268,39 @@ test('a correção vale quando chega à branch de produção: merge, squash; num
   const conserto = git(trabalho, 'rev-parse', 'HEAD');
   git(trabalho, 'fetch', '--quiet');
   assert.equal(correcaoPublicada(g, conserto, 'origin/main'), false);
-  // Entrou por squash (outro commit, o mesmo arquivo com o mesmo conteúdo).
   publicar(outra, 'supabase/migrations/20260401000000_conserto.sql', 'alter table public.contas force row level security;\n', 'squash do conserto');
   git(trabalho, 'fetch', '--quiet');
   assert.equal(correcaoPublicada(g, conserto, 'origin/main'), true);
-  // O commit que não existe aqui: não dá para saber.
   assert.equal(correcaoPublicada(g, 'f'.repeat(40), 'origin/main'), undefined);
-  // Por merge: o próprio commit dentro da branch.
   git(trabalho, 'push', '--quiet', 'origin', 'conserto:main', '--force');
   git(trabalho, 'fetch', '--quiet');
   assert.equal(correcaoPublicada(g, conserto, 'origin/main'), true);
 });
 
-test('o painel: "corrigida no código, aguardando publicação" até a correção ir ao ar; depois, "corrigida"', () => {
+test('o painel: "aguardando publicação" até o conserto ir ao ar; depois, sai da contagem', () => {
   const { trabalho, outra } = repositorio();
-  const r = abrirRaiz(trabalho);
-  const files = { findings: join(r.dadosDir, 'achados.json'), inspections: join(r.dadosDir, 'inspecoes'), locks: join(r.dadosDir, 'travas') };
-  const f = addFinding({ area: 'contas', target: 'contas', attacker: 'outra-conta', danger: 'alto', note: 'Confirmada pela leitura do código (x). A policy deixa outra empresa ler.', nivel: 'confirmada pelo código' }, files);
-  // A correção, commitada na pasta, sem ir ao ar.
+  const p = pasta(trabalho);
+  const files = { findings: join(p.dadosDir, 'achados.json'), locks: join(p.dadosDir, 'travas') };
+  const f = addFinding({ area: 'contas', target: 'contas', attacker: 'cliente', danger: 'alto', nivel: 'comprovada', evidencias: [evidenciaDeTeste(files, { parte: 'contas' })], texto: { titulo: 'Um cliente vê a conta de outro cliente' } }, files);
   escrever(trabalho, 'supabase/migrations/20260501000000_corrige.sql', 'drop policy contas_dona on public.contas;\n');
   git(trabalho, 'add', 'supabase/migrations/20260501000000_corrige.sql');
   git(trabalho, 'commit', '--quiet', '-m', 'corrige');
   registrarCorrecao(f.id, git(trabalho, 'rev-parse', 'HEAD'), files, '2026-12-04');
-  assert.equal(loadFindingStates(files.findings)[0]!.status, 'aberto');
-  prepararCodigo(r, { fetch: 'sempre' });
-  let s = lerSituacao(r, new Map());
-  let a = s.achados.find((x) => x.id === f.id)!;
-  assert.equal(a.publicacao?.estado, 'aguardando');
-  assert.equal(a.exposto, true);
-  assert.match(paginaDaSituacao(s), /Corrigida no código, aguardando publicação/);
-  assert.match(resposta(s).detalhe, /já está corrigida no código e aguarda a publicação/);
-  // Publicaram (o mesmo arquivo, num squash): vira corrigida e sai da contagem.
+  assert.equal(loadFindingStates(files.findings)[0]!.status, 'corrigido');
+  prepararCodigo(p, { fetch: 'sempre' });
+  let s = lerSituacao(p);
+  assert.deepEqual(s.numeros, { vulnerabilidades: 0, suspeitas: 0, aguardandoPublicacao: 1 });
+  assert.match(paginaDaSituacao(s), /corrigida no código, aguardando publicação/);
   publicar(outra, 'supabase/migrations/20260501000000_corrige.sql', 'drop policy contas_dona on public.contas;\n');
-  prepararCodigo(r, { fetch: 'sempre' });
-  s = lerSituacao(r, new Map());
-  a = s.achados.find((x) => x.id === f.id)!;
-  assert.equal(a.publicacao?.estado, 'publicada');
-  assert.equal(a.exposto, false);
-  assert.match(paginaDaSituacao(s), new RegExp(`Já corrigidas nesta área: <code>${f.id}</code>`));
-  assert.doesNotMatch(paginaDaSituacao(s), /aguardando publicação/);
-});
-
-// ---------------------------------------------------------------------------------------------------------
-// As migrations fora do ar (opcional) e o fetch que falha
-
-test('as migrations da produção que o ar não tem: só com o CLI ligado; sem ele, nada', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ronda-mig-'));
-  const arvore = join(dir, 'arvore');
-  escrever(arvore, 'supabase/migrations/20260101000000_a.sql', '');
-  escrever(arvore, 'supabase/migrations/20260102000000_b.sql', '');
-  const saida = '\n   Local          | Remote         | Time (UTC)\n  ----------------|----------------|---------------------\n   20260101000000 | 20260101000000 | 2026-01-01 00:00:00\n   20260102000000 |                | 2026-01-02 00:00:00\n';
-  assert.deepEqual([...versoesNoAr(saida)], ['20260101000000']);
-  assert.equal(migrationsForaDoAr(dir, arvore, () => saida), undefined, 'sem o project-ref, o CLI não está ligado');
-  escrever(dir, 'supabase/.temp/project-ref', 'abcdefghijklmnop');
-  assert.deepEqual(migrationsForaDoAr(dir, arvore, () => saida), ['20260102000000_b.sql']);
-  assert.equal(migrationsForaDoAr(dir, arvore, () => { throw new Error('pediu a senha'); }), undefined);
+  prepararCodigo(p, { fetch: 'sempre' });
+  s = lerSituacao(p);
+  assert.deepEqual(s.numeros, { vulnerabilidades: 0, suspeitas: 0, aguardandoPublicacao: 0 });
+  assert.match(paginaDaSituacao(s), /corrigida no ar, falta refazer a comprovação/);
 });
 
 test('o fetch que falha não derruba: lê a versão do último fetch e o painel diz', () => {
   const { trabalho, remoto } = repositorio();
-  const r = abrirRaiz(trabalho);
+  const r = pasta(trabalho);
   const ok = prepararCodigo(r, { fetch: 'sempre', agora: new Date('2026-12-04T10:00:00Z') });
   assert.equal(ok.fetch, 'ok');
   // Comandos seguidos não buscam de novo.
@@ -350,3 +311,4 @@ test('o fetch que falha não derruba: lê a versão do último fetch e o painel 
   assert.equal(c.commit, ok.commit);
   assert.match(fraseDoAr(c), /Não consegui atualizar com o repositório agora; é a versão da última atualização, de 04\/12\/2026\./);
 });
+
