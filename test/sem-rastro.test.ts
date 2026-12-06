@@ -3,7 +3,6 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { test } from 'node:test';
-import { RONDA_DIR } from '../src/cli.ts';
 
 /**
  * O Ronda nasceu de uma ferramenta feita para um sistema só. Nada daquele sistema pode chegar aqui: nem nome,
@@ -28,10 +27,13 @@ const PROIBIDOS = [
 /** A convenção de nome de tabela daquele sistema (`<nome>_tb`). */
 const TABELA_COM_SUFIXO = /\b[a-z0-9_]+_tb\b/i;
 
-const ESTE_ARQUIVO = relative(RONDA_DIR, import.meta.filename).replaceAll('\\', '/');
+/** A raiz do repositório: o teste confere tudo, o plugin e o que fica fora dele (exemplos, testes, CI). */
+const RAIZ = join(import.meta.dirname, '..');
+
+const ESTE_ARQUIVO = relative(RAIZ, import.meta.filename).replaceAll('\\', '/');
 
 function git(args: string[]): string {
-  return execFileSync('git', args, { cwd: RONDA_DIR, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  return execFileSync('git', args, { cwd: RAIZ, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
 }
 
 function rastros(texto: string): string[] {
@@ -50,7 +52,7 @@ test('nenhum arquivo do repositório carrega rastro do sistema de origem', () =>
   for (const caminho of arquivos) {
     let texto: string;
     try {
-      texto = readFileSync(join(RONDA_DIR, caminho), 'utf8');
+      texto = readFileSync(join(RAIZ, caminho), 'utf8');
     } catch {
       continue; // apagado no disco e ainda no índice
     }

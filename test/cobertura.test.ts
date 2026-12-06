@@ -4,9 +4,9 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { addFinding } from '../src/achados.ts';
-import { faltamNaRodada, lerCobertura, percentualConferido, registrarOlhadas } from '../src/cobertura.ts';
-import { runRodada } from '../src/comandos/rodada.ts';
+import { addFinding } from '../plugin/src/achados.ts';
+import { faltamNaRodada, lerCobertura, percentualConferido, registrarOlhadas } from '../plugin/src/cobertura.ts';
+import { runRodada } from '../plugin/src/comandos/rodada.ts';
 import { evidenciaDeTeste } from './apoio.ts';
 
 const partes = {

@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
-import { addFinding, changeFinding, ehSuspeita, FindingError, loadFindingStates, nivelDe, registrarCorrecao, type StateFiles } from '../src/achados.ts';
-import { lerEvidencia } from '../src/evidencia.ts';
+import { addFinding, changeFinding, ehSuspeita, FindingError, loadFindingStates, nivelDe, registrarCorrecao, type StateFiles } from '../plugin/src/achados.ts';
+import { lerEvidencia } from '../plugin/src/evidencia.ts';
 import { evidenciaDeTeste } from './apoio.ts';
 
 const arquivos = (): StateFiles => {
@@ -115,7 +115,7 @@ test('o achados.json da 0.x continua legível: os níveis antigos contam como co
 
 test('duas sessões ao mesmo tempo recebem números diferentes e nenhuma apaga a outra', async () => {
   const f = arquivos();
-  const script = `import { addFinding } from ${JSON.stringify(new URL('../src/achados.ts', import.meta.url).href)};
+  const script = `import { addFinding } from ${JSON.stringify(new URL('../plugin/src/achados.ts', import.meta.url).href)};
 for (let i = 0; i < 5; i++) addFinding({ target: 'parte-' + process.argv[2] + '-' + i, area: 'a', attacker: 'x', danger: 'baixo', nivel: 'suspeita forte', motivo: 'p', texto: { titulo: 't' } }, ${JSON.stringify(f)});`;
   const arq = join(f.locks, '..', 'concorre.mts');
   writeFileSync(arq, script);

@@ -1,6 +1,6 @@
 // Apoio dos testes: grava uma evidência de leitura (o controle e a tentativa) ao lado de achados.json.
 import { dirname } from 'node:path';
-import { gravarEvidencia, type Veredito } from '../src/evidencia.ts';
+import { gravarEvidencia, type Veredito } from '../plugin/src/evidencia.ts';
 
 export interface OpcoesDaEvidencia {
   parte?: string;

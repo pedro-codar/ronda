@@ -5,12 +5,12 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { fraseDoErro, lerAtualizacao, ondeDoRemoto, tipoDoErro } from '../src/atualizacao.ts';
-import { runAtualizar } from '../src/comandos/atualizar.ts';
-import { lerSituacao, type Situacao } from '../src/painel/dados.ts';
-import { linhaAoVivo, paginaDaSituacao } from '../src/painel/pagina.ts';
-import { lerCodigoLido } from '../src/producao.ts';
-import { abrirPasta } from '../src/projeto.ts';
+import { fraseDoErro, lerAtualizacao, ondeDoRemoto, tipoDoErro } from '../plugin/src/atualizacao.ts';
+import { runAtualizar } from '../plugin/src/comandos/atualizar.ts';
+import { lerSituacao, type Situacao } from '../plugin/src/painel/dados.ts';
+import { linhaAoVivo, paginaDaSituacao } from '../plugin/src/painel/pagina.ts';
+import { lerCodigoLido } from '../plugin/src/producao.ts';
+import { abrirPasta } from '../plugin/src/projeto.ts';
 
 function git(dir: string, ...args: string[]): string {
   return execFileSync('git', ['-c', 'user.name=Teste', '-c', 'user.email=teste@exemplo.test', '-c', 'init.defaultBranch=main', '-c', 'core.autocrlf=false', '-C', dir, ...args], {

@@ -1,6 +1,6 @@
 {
   "name": "ronda",
-  "version": "1.9.1",
+  "version": "1.10.0",
   "license": "Apache-2.0",
   "private": true,
   "description": "Inspeção de segurança de qualquer projeto, pelo Claude Code: aprende o negócio do sistema, percorre cada parte com o catálogo de vulnerabilidades, comprova com o sim da pessoa, propõe o conserto e mostra tudo num painel em linguagem de negócio.",
@@ -9,10 +9,10 @@
     "node": ">=24"
   },
   "bin": {
-    "ronda": "src/cli.ts"
+    "ronda": "plugin/src/cli.ts"
   },
   "scripts": {
-    "ronda": "node src/cli.ts",
+    "ronda": "node plugin/src/cli.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"test/**/*.test.ts\"",
     "check": "npm run typecheck && npm test",

@@ -9,7 +9,7 @@
   "plugins": [
     {
       "name": "ronda",
-      "source": "./",
+      "source": "./plugin",
       "description": "Inspeção de segurança de qualquer projeto: o negócio no centro, cada parte do sistema conferida, comprovação com o sim da pessoa, conserto e painel."
     }
   ]

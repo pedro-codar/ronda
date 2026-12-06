@@ -1,9 +1,9 @@
 // O mapa do negócio e a lista das partes: a forma, as regras ligadas aos achados e o inventário genérico.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { conferirNegocio, estadoDaRegra, type Regra } from '../src/negocio.ts';
-import { partesDoEscopo, percentualConferido } from '../src/cobertura.ts';
-import { candidatosDoArquivo, candidatosSemParte, conferirPartes, partesAtivas, telasQueSumiram } from '../src/partes.ts';
+import { conferirNegocio, estadoDaRegra, type Regra } from '../plugin/src/negocio.ts';
+import { partesDoEscopo, percentualConferido } from '../plugin/src/cobertura.ts';
+import { candidatosDoArquivo, candidatosSemParte, conferirPartes, partesAtivas, telasQueSumiram } from '../plugin/src/partes.ts';
 
 const negocio = (regras: unknown[], extra: Record<string, unknown> = {}) => ({
   versao: 1,

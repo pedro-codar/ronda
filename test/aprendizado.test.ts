@@ -4,9 +4,9 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { aprender, lerAprendizado } from '../src/aprendizado.ts';
-import { autorizar, lerAutorizacao, retirarAutorizacao } from '../src/autorizacao.ts';
-import { mascarar } from '../src/guard.ts';
+import { aprender, lerAprendizado } from '../plugin/src/aprendizado.ts';
+import { autorizar, lerAutorizacao, retirarAutorizacao } from '../plugin/src/autorizacao.ts';
+import { mascarar } from '../plugin/src/guard.ts';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'ronda-auto-'));
 

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
-import { conferirEvidencia, EvidenciaInvalida, gravarEvidencia, LIMITE_DO_CORPO, lerEvidencias } from '../src/evidencia.ts';
+import { conferirEvidencia, EvidenciaInvalida, gravarEvidencia, LIMITE_DO_CORPO, lerEvidencias } from '../plugin/src/evidencia.ts';
 
 const passo = (extra: Record<string, unknown> = {}) => ({
   ator: 'cliente',
@@ -68,7 +68,7 @@ test('a numeração: E-001, E-002..., sem repetir com sessões ao mesmo tempo; a
   const script = join(dados, 'concorre.mts');
   writeFileSync(
     script,
-    `import { gravarEvidencia } from ${JSON.stringify(new URL('../src/evidencia.ts', import.meta.url).href)};
+    `import { gravarEvidencia } from ${JSON.stringify(new URL('../plugin/src/evidencia.ts', import.meta.url).href)};
 for (let i = 0; i < 4; i++) gravarEvidencia(${JSON.stringify(dados)}, ${JSON.stringify(travas)}, ${JSON.stringify(base)});`,
   );
   await Promise.all(['1', '2', '3'].map(() => promisify(execFile)(process.execPath, [script])));
