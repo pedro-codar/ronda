@@ -1,2 +1,5 @@
 # O repositório guarda tudo com fim de linha LF, também quando o editor (ou a máquina) escreve CRLF.
 * text=auto eol=lf
+
+# Imagens são binárias: sem conversão de fim de linha.
+*.png binary
