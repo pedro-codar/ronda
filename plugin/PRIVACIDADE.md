@@ -10,6 +10,8 @@ telemetria nem coleta de dados. Esta página diz o que ele lê, o que manda e pa
 - **O remoto git do próprio projeto**, só para leitura: o `git fetch` da branch de produção, com as credenciais que o
   git da pessoa já tem. O Ronda nunca pede nem guarda senha, token ou chave.
 - **O nome configurado no git** (`git config user.name`), para registrar quem anotou cada achado.
+- **As mensagens dos commits que o git daqui já tem** (`git log`, sem buscar nada a mais), só para achar o commit do
+  conserto pela linha `Ronda: F-NNN` no fim da mensagem.
 
 ## O que o Ronda manda, e para onde
 

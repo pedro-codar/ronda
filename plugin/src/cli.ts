@@ -63,7 +63,9 @@ git dele) e em <projeto>/.ronda/dados/ (o que é desta máquina, fora do git).
   achado muda F-NNN --nota "..." [--estado aberto|fechado|aceito|descartado] [--nivel] [--evidencia] [--prova]
         [--motivo] [...]   (fechar uma comprovada: --estado fechado --evidencia <a refeita, "protegido">)
   achado correcao F-NNN --commit <hash>   |   achado brief F-NNN   |   achado ver [F-NNN ...]
-        o brief: o texto para outra sessão consertar sem conhecer o Ronda (.ronda/dados/briefs/)
+        o brief: o texto para outra sessão consertar sem conhecer o Ronda (.ronda/dados/briefs/). O commit do
+        conserto que termina a mensagem com a linha "Ronda: F-NNN" é ligado sozinho (atualizar, producao); o
+        correcao é para o commit sem ela
   pendencia nova --titulo "..." [--tipo decisao|duvida|revisar|aviso] [--opcao ...] | lista [--todas]
         | responder P-NNN --resposta "..." | resolver P-NNN --nota "..."
         o que espera a pessoa (uma decisão de negócio, uma PR para revisar), sem parar a rodada
@@ -79,7 +81,8 @@ git dele) e em <projeto>/.ronda/dados/ (o que é desta máquina, fora do git).
         grava a foto do painel (.ronda/dados/situacao.html, sem script) e diz o placar; --abrir abre o painel ao vivo
   atualizar
         o painel acompanhando o ar, sem IA: o git fetch da branch de produção e a foto de novo (áreas e partes que
-        mudaram, correções que chegaram ao ar, sistema conferido). Calado quando dá certo. O painel ao vivo o usa
+        mudaram, correções que chegaram ao ar, sistema conferido). Liga a correção do commit com a linha
+        "Ronda: F-NNN" e diz o que ligou; fora isso, calado quando dá certo. O painel ao vivo o usa
   versao | ajuda
 `;
 

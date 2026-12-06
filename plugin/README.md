@@ -119,8 +119,8 @@ Tudo num lugar só, para quem quer saber exatamente o que acontece na máquina:
   quem guarda os achados, a cobertura e o painel. É código TypeScript legível, que o Node 24 roda direto: nada é
   compilado, baixado ou instalado (sem `npm install`, sem `npx`, sem dependência). O plugin não tem hook, não tem
   servidor MCP e não muda as permissões do Claude Code. Além do Node, o código chama o `git` do projeto (ler a branch
-  de produção, o `git fetch` e o nome de quem registra o achado) e o comando do sistema que abre o navegador no
-  painel.
+  de produção, o `git fetch`, o `git log` local que acha o commit do conserto pela linha `Ronda: F-NNN` e o nome de
+  quem registra o achado) e o comando do sistema que abre o navegador no painel.
 - **Busca:** o `git fetch` da branch de produção no remoto do próprio repositório da pessoa, só para leitura, com as
   credenciais que o git dela já tem (o Ronda nunca pede nem guarda senha ou chave).
 - **Envia:** nada sai do código do Ronda para fora da máquina. Na **comprovação**, quem faz as requisições é o Claude,
@@ -157,13 +157,13 @@ Quem chama é o Claude; a lista completa está em `node "${CLAUDE_PLUGIN_ROOT}/s
 | `partes conferir\|ver` | confere a lista das partes contra o que o código mostra |
 | `rodada abrir\|olhei\|falta\|fechar\|ver` | a rodada e a cobertura; o `fechar` recusa enquanto faltar parte |
 | `evidencia grava\|ver` | a prova gravada de cada comprovação: o controle e a tentativa, sem segredo |
-| `achado novo\|muda\|correcao\|brief\|ver` | os achados: comprovada (com a evidência), confirmada pelo código ou suspeita forte (sempre com o motivo); o brief leva o conserto para outra sessão |
+| `achado novo\|muda\|correcao\|brief\|ver` | os achados: comprovada (com a evidência), confirmada pelo código ou suspeita forte (sempre com o motivo); o brief leva o conserto para outra sessão, e o commit do conserto com a linha `Ronda: F-NNN` no fim da mensagem é ligado sozinho (o `correcao` é para o commit sem ela) |
 | `pendencia nova\|lista\|responder\|resolver` | a decisão de negócio que espera a pessoa, sem parar a rodada |
 | `autorizar [ver\|retirar]` | o sim único para as comprovações |
 | `aprendi` | o aprendizado do projeto |
 | `painel` | o painel ao vivo: mostra o que está no ar e se atualiza enquanto estiver aberto |
 | `situacao [--abrir]` | a foto do painel e o placar; `--abrir` abre o painel ao vivo |
-| `atualizar` | a leitura do ar sem IA, que o painel ao vivo usa: o `git fetch` e a foto de novo |
+| `atualizar` | a leitura do ar sem IA, que o painel ao vivo usa: o `git fetch`, a correção dos commits com a linha `Ronda: F-NNN` e a foto de novo |
 
 ## Desenvolver
 

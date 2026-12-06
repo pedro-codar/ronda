@@ -185,14 +185,24 @@ corrija F-NNN", "corrija as vulnerabilidades"):
 4. **Diga como desfazer.** Toda correção leva o caminho de volta (a migration inversa, o commit a reverter, a
    configuração anterior), caso algo dê errado depois de publicada.
 5. **Nunca aplique em produção sem a pessoa:** nada de publicar, rodar migração no banco do ar ou mudar
-   configuração do ar por conta própria. Com o commit: `ronda achado correcao F-NNN --commit <hash>` (o painel diz
-   "aguardando publicação" até o commit chegar ao que está no ar). Depois de publicado, refaça a comprovação
-   (quando a original foi sem login, também com uma conta logada sem direito ao dado) e feche.
+   configuração do ar por conta própria. **O commit do conserto termina a mensagem com a linha `Ronda: F-NNN`**,
+   sozinha no último parágrafo, junto dos outros trailers (com mais de um achado: `Ronda: F-012, F-015`). O
+   `ronda atualizar` (que o painel ao vivo roda) e o `ronda producao` acham o commit em qualquer branch que o git
+   daqui conheça e ligam a correção sozinhos: o painel diz "aguardando publicação" até o commit chegar ao que está
+   no ar. Só essa linha conta: "F-NNN" no título ou no meio do texto não liga nada. Commit sem a linha: `ronda
+   achado correcao F-NNN --commit <hash>`. Depois de publicado, refaça a comprovação (quando a original foi sem
+   login, também com uma conta logada sem direito ao dado) e feche.
 
 Quando o conserto vai ser feito em outra sessão (um card, um colega, a PR de outra pessoa): `ronda achado brief
 F-NNN` escreve, em `.ronda/dados/briefs/F-NNN.md`, um texto que qualquer sessão do Claude Code executa sem conhecer
-o Ronda: a vulnerabilidade, a prova gravada, quem precisa continuar conseguindo, o conserto da classe e como provar
-que fechou.
+o Ronda: a vulnerabilidade, a prova gravada, quem precisa continuar conseguindo, o conserto da classe, a linha
+`Ronda: F-NNN` que o commit leva e como provar que fechou. A outra sessão não precisa do `.ronda/dados/`: a linha no
+commit basta para o painel saber.
+
+Quando a pessoa disser "consertaram o F-NNN" (ou o painel perguntar "conserto em andamento?", que aparece quando o
+brief saiu há dias e nenhuma correção foi ligada): rode `ronda atualizar`. Se ele não ligou, procure o commit do
+conserto no git (a branch da PR, a de produção; `git fetch` da branch, se for preciso) e ligue com `ronda achado
+correcao F-NNN --commit <hash>`. Sem commit nenhum, diga à pessoa que o conserto ainda não está no código.
 
 ## O que espera a pessoa
 

@@ -76,14 +76,15 @@ function pedido(frase: string, rotulo = 'Peça ao Claude Code'): string {
 
 function vulnerabilidade(a: AchadoNoPainel): string {
   const estado = a.publicacao === 'aguardando' ? 'corrigida no código, aguardando publicação' : a.publicacao === 'publicada' ? 'corrigida no ar, falta refazer a comprovação' : '';
+  const andamento = !estado && a.consertoEmAndamento;
   return `<details class="item" data-id="achado:${esc(a.id)}">
-    <summary><span class="sev s-${a.perigo ?? 'sem'}">${esc(GRAVIDADE[a.perigo ?? ''] ?? 'Sem gravidade')}</span><span class="titulo">${texto(a.titulo)}</span><span class="pequeno">${esc(COMO_FOI[a.nivel] ?? a.nivel)}${estado ? ` · ${esc(estado)}` : ''}</span><span class="fid">${esc(a.id)}</span></summary>
+    <summary><span class="sev s-${a.perigo ?? 'sem'}">${esc(GRAVIDADE[a.perigo ?? ''] ?? 'Sem gravidade')}</span><span class="titulo">${texto(a.titulo)}</span><span class="pequeno">${esc(COMO_FOI[a.nivel] ?? a.nivel)}${estado ? ` · ${esc(estado)}` : ''}</span>${andamento ? `<span class="chip-velha">${esc(CONSERTO_EM_ANDAMENTO)}</span>` : ''}<span class="fid">${esc(a.id)}</span></summary>
     <div class="corpo">
       ${a.descricao ? `<div><div class="rotulo">Descrição</div><div>${texto(a.descricao)}</div></div>` : ''}
       ${a.risco ? `<div><div class="rotulo">Risco</div><div>${texto(a.risco)}</div></div>` : ''}
       ${a.corrigir ? `<div><div class="rotulo">Como corrigir</div><div>${texto(a.corrigir)}</div></div>` : ''}
       ${!a.corrigir && a.classeConserto ? `<div><div class="rotulo">Como corrigir</div><div>${texto(a.classeConserto)}</div></div>` : ''}
-      ${estado ? '' : pedido(a.pedido)}
+      ${andamento ? `<div class="publicacao">O pedido de conserto saiu em ${esc(dia(andamento.briefEm))} e o Ronda ainda não viu a correção. Se ela já foi feita, o commit não trouxe a linha <code>Ronda: ${esc(a.id)}</code> no fim da mensagem.</div>${pedido(`Ronda, consertaram o ${a.id}?`, 'Confira com o Claude Code')}` : estado ? '' : pedido(a.pedido)}
       <details class="tecnico"><summary>Detalhes técnicos</summary><div class="tecnico-corpo">
         <div><b>Parte:</b> <code>${texto(a.parte)}</code>${a.objetos.length > 1 || a.objetos[0] !== a.parte ? ` · ${a.objetos.map((o) => `<code>${texto(o)}</code>`).join(' ')}` : ''}</div>
         <div><b>Quem consegue:</b> ${texto(a.atorNome ?? a.ator)}${a.regra ? ` · quebra a regra ${esc(a.regra)}` : ''}${a.classe ? ` · ${a.classeTitulo ? `${texto(a.classeTitulo)} (<code>${esc(a.classe)}</code>, do catálogo)` : `classe ${esc(a.classe)} do catálogo`}` : ''}</div>
@@ -111,6 +112,9 @@ function suspeita(a: AchadoNoPainel): string {
 export function fraseDasCorrecoes(n: number): string {
   return n === 1 ? '1 correção ainda não está no ar' : `${n} correções ainda não estão no ar`;
 }
+
+/** A etiqueta da vulnerabilidade com o brief do conserto antigo e nenhuma correção ligada. */
+export const CONSERTO_EM_ANDAMENTO = 'Conserto em andamento?';
 
 /** A etiqueta da área cujo código mudou no ar depois da inspeção. */
 export const MUDOU_NO_AR = 'Mudou no ar, falta conferir';

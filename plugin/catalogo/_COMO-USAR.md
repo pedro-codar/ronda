@@ -252,7 +252,9 @@ que o projeto já trabalha (a branch, os testes, a revisão); estas são as regr
    comprovação: contas de teste criadas pelo Claude, nada de dado real. Sem como testar antes, o Claude diz isso
    claramente à pessoa, com o risco e o que conferir logo depois de publicar.
 8. **Publicar é da pessoa.** Nada vai ao ar, nenhuma migração roda no banco do ar e nenhuma configuração do ar
-   muda sem ela. Com o commit, `ronda achado correcao F-NNN --commit <hash>`.
+   muda sem ela. O commit do conserto termina a mensagem com a linha `Ronda: F-NNN` (com mais de um achado,
+   `Ronda: F-012, F-015`): o `atualizar` e o `producao` acham o commit e ligam a correção sozinhos. Commit sem
+   ela: `ronda achado correcao F-NNN --commit <hash>`.
 9. **Provar que fechou, depois de publicado**, pela página da classe: a mesma comprovação recusada, o controle
    ainda passando, e cada caminho do passo 2 ainda funcionando para quem tem direito. Quando a comprovação
    original foi sem login, ou quando o conserto tira o acesso de quem não fez login, o reteste é feito também com

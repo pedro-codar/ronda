@@ -394,6 +394,28 @@ export function registrarCorrecao(id: string, commit: string, files: StateFiles,
   );
 }
 
+/**
+ * A correção achada pela marca no commit (src/marca.ts): como o `registrarCorrecao`, mas só no achado aberto e sem
+ * correção ligada, conferido dentro da trava (outra sessão pode ter mudado o achado). undefined quando não mexeu.
+ */
+export function ligarCorrecao(id: string, commit: string, files: StateFiles, data = hoje()): FindingState | undefined {
+  if (!/^[0-9a-f]{7,64}$/.test(commit)) return undefined;
+  return withLock(
+    STATE_LOCK,
+    () => {
+      const findings = loadFindingStates(files.findings);
+      const f = findings.find((x) => x.id === id);
+      if (!f || f.status !== 'aberto' || f.correcao) return undefined;
+      f.correcao = { commit, date: data };
+      f.status = 'corrigido';
+      f.history.push({ date: data, status: 'corrigido', note: `Conserto no código, no commit ${commit.slice(0, 7)}, achado pela marca "Ronda: ${id}" na mensagem: vale quando chegar ao que está no ar.` });
+      checkedSave(findings, files.findings);
+      return f;
+    },
+    { dir: files.locks, what: `ligar o conserto de ${id}` },
+  );
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // As inspeções (uma por área, por rodada fechada)
 
