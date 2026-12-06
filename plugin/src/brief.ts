@@ -12,6 +12,7 @@ import { DANGER_LABELS, nivelDe, type Danger, type FindingState } from './achado
 import { lerPagina } from './catalogo.ts';
 import { passoEmTexto, type Evidencia } from './evidencia.ts';
 import { mascarar } from './guard.ts';
+import { marcaDe } from './marca.ts';
 import type { Negocio } from './negocio.ts';
 
 export const PASTA_DOS_BRIEFS = 'briefs';
@@ -81,10 +82,20 @@ export function montarBrief(e: EntradaDoBrief): string {
     '- **Diga como desfazer** (a migration inversa, o commit a reverter) caso algo dê errado depois de publicado.',
     '- **Não aplique em produção sem a pessoa.**',
     '',
+    '## O commit do conserto',
+    '',
+    `Termine a mensagem do commit do conserto com esta linha, sozinha no último parágrafo (junto das outras linhas "Chave: valor", como o Co-Authored-By, se houver):`,
+    '',
+    '```',
+    marcaDe([f.id]),
+    '```',
+    '',
+    `É por ela que o Ronda acha o conserto sozinho e o painel passa a dizer "corrigida no código, aguardando publicação", até o commit chegar ao que está no ar. Só esta linha conta: "${f.id}" no título ou no meio do texto não liga nada. Um commit que conserta mais de um achado leva todos na mesma linha (\`${marcaDe([f.id, 'F-NNN'])}\`). Se a PR for mesclada com squash, confira que a linha ficou no fim da mensagem do commit final.`,
+    '',
     '## Como provar que fechou',
     '',
     ...(classe?.fechou ? [classe.fechou, ''] : []),
-    `Refaça a mesma prova${vazou[0] ? ` (${vazou[0].id})` : ''}: a mesma tentativa, agora recusada, e o controle ainda conseguindo. Se a tentativa foi sem login, ou se o conserto tira o acesso de quem não fez login, refaça também com uma conta logada sem direito ao dado (de outra empresa e, se o projeto tiver, de um papel externo): fechado só com as duas recusas. Grave o resultado no Ronda (\`evidencia grava\`, veredito "protegido") e feche: \`achado muda ${f.id} --estado fechado --evidencia E-NNN --nota "..."\`. Com o commit do conserto, antes: \`achado correcao ${f.id} --commit <hash>\`.`,
+    `Refaça a mesma prova${vazou[0] ? ` (${vazou[0].id})` : ''}: a mesma tentativa, agora recusada, e o controle ainda conseguindo. Se a tentativa foi sem login, ou se o conserto tira o acesso de quem não fez login, refaça também com uma conta logada sem direito ao dado (de outra empresa e, se o projeto tiver, de um papel externo): fechado só com as duas recusas. Grave o resultado no Ronda (\`evidencia grava\`, veredito "protegido") e feche: \`achado muda ${f.id} --estado fechado --evidencia E-NNN --nota "..."\`. Esses comandos rodam na pasta onde o Ronda roda (a que tem o \`.ronda/dados/\`); numa sessão sem ele, diga à pessoa que o conserto está pronto para refazer a prova. Commit sem a linha "${marcaDe([f.id])}": \`achado correcao ${f.id} --commit <hash>\`, na pasta do Ronda.`,
     '',
   ];
   return mascarar(linhas.join('\n'));

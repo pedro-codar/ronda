@@ -133,7 +133,7 @@ export function runAchado(pasta: string | undefined, sub: string | undefined, id
     }
     case 'correcao': {
       const id = ids[0];
-      if (!id || !o.commit) throw new UsageError('use: achado correcao F-NNN --commit <hash do commit do conserto>.');
+      if (!id || !o.commit) throw new UsageError('use: achado correcao F-NNN --commit <hash do commit do conserto>. O commit que termina a mensagem com a linha "Ronda: F-NNN" não precisa disto: o "atualizar" e o "producao" ligam sozinhos.');
       const f = registrarCorrecao(id, o.commit, files);
       out(`${f.id} corrigido no código (commit ${o.commit.slice(0, 7)}): o painel diz "aguardando publicação" até o commit chegar ao que está no ar. Depois, refaça a comprovação, grave com "evidencia grava" e feche com "achado muda ${f.id} --estado fechado --evidencia E-NNN".`);
       return 0;

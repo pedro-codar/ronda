@@ -2,15 +2,17 @@
 //
 //   atualizar (o padrão) descobre a branch de produção na primeira vez (sem perguntar nada), faz o fetch dela, tira
 //             o código de <remoto>/<branch> para .ronda/dados/producao/codigo e, se a produção andou desde a última
-//             inspeção de uma área, diz quais áreas ficaram desatualizadas (pelas partes de cada uma).
+//             inspeção de uma área, diz quais áreas ficaram desatualizadas (pelas partes de cada uma). Liga a
+//             correção dos achados abertos que um commit marca com "Ronda: F-NNN" (src/marca.ts).
 //   ver       o que foi lido da última vez, sem buscar nada
 //   descobrir refaz a descoberta da branch de produção (o deploy mudou) e atualiza
 import { loadInspections } from '../achados.ts';
 import { withLock } from '../lock.ts';
+import { fraseDaLigacao, ligarCorrecoesPelaMarca } from '../marca.ts';
 import { areasDesatualizadas, fraseDoAr, lerCodigoLido, lerProducao, prepararCodigo, type AreaParaConferir, type CodigoLido, type OpcoesDoCodigo } from '../producao.ts';
 import type { Partes } from '../partes.ts';
 import { lerPartesSe } from '../partes.ts';
-import { projetoDe, UsageError, type Saida } from './comum.ts';
+import { arquivosDoEstado, projetoDe, UsageError, type Saida } from './comum.ts';
 
 export interface OpcoesDaProducao {
   agora?: Date;
@@ -61,6 +63,10 @@ export function runProducao(pasta: string | undefined, sub: string | undefined, 
   // A mesma trava da atualização automática: as duas tiram o código do ar para a mesma pasta.
   const c = withLock('producao', () => prepararCodigo(p, { ...(opcoes.codigo ?? {}), fetch: opcoes.codigo?.fetch ?? 'sempre', ...(opcoes.agora ? { agora: opcoes.agora } : {}), descobrirDeNovo: sub === 'descobrir' }), { dir: p.arquivos.travas, what: 'ronda producao' });
   for (const l of linhasDoCodigo(c, p.rondaDir)) out(l);
+
+  // O conserto feito em outra sessão: o commit com a marca "Ronda: F-NNN" liga a correção sozinho.
+  const ligadas = ligarCorrecoesPelaMarca({ raiz: p.raiz, files: arquivosDoEstado(p) }, { ...(opcoes.agora ? { agora: opcoes.agora } : {}), ...(opcoes.codigo?.git ? { git: opcoes.codigo.git } : {}) });
+  for (const l of ligadas) out(fraseDaLigacao(l));
 
   const { partes } = lerPartesSe(p.arquivos.partes);
   if (partes && c.origem === 'producao') {

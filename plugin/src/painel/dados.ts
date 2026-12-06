@@ -3,10 +3,12 @@
 // O painel reflete o que está no ar: a versão vem de src/producao.ts, um conserto só conta como publicado quando
 // o commit dele chega à branch de produção, e uma parte só conta como conferida se a olhada dela ainda vale para o
 // código do ar. Nada aqui grava; arquivo estragado vira aviso, nunca erro.
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { DANGERS, ehSuspeita, estaAberto, loadFindingStates, loadInspections, nivelDe, type Danger, type FindingState, type Nivel } from '../achados.ts';
 import { erroAtual, lerAtualizacao, type ErroDaAtualizacao } from '../atualizacao.ts';
 import { lerAutorizacao } from '../autorizacao.ts';
+import { PASTA_DOS_BRIEFS } from '../brief.ts';
 import { lerCobertura, lerRodada, percentualConferido } from '../cobertura.ts';
 import { lerEvidencias, passoEmTexto, type Evidencia } from '../evidencia.ts';
 import { areasAntigas, olhadasAntigas } from '../legado.ts';
@@ -65,6 +67,11 @@ export interface AchadoNoPainel {
   fechamento?: string;
   /** O conserto no código: aguardando (ainda não está no ar) ou publicada. */
   publicacao?: 'aguardando' | 'publicada';
+  /**
+   * O brief do conserto saiu há dias (`briefEm`, ISO) e nenhuma correção foi ligada: "conserto em andamento?", para
+   * alguém conferir (o commit sem a marca "Ronda: F-NNN", ou o conserto que parou).
+   */
+  consertoEmAndamento?: { briefEm: string };
   /** A última linha do histórico. */
   ultimo: { data: string; nota: string };
   /** A frase pronta para pedir ao Claude Code. */
@@ -123,6 +130,9 @@ export interface Situacao {
 
 const PEDIDO_VULN = (f: Pick<AchadoNoPainel, 'id' | 'titulo'>) => `Ronda, corrija a vulnerabilidade ${f.id} (${f.titulo}).`;
 const PEDIDO_SUSP = (f: Pick<AchadoNoPainel, 'id' | 'titulo'>) => `Ronda, comprove a suspeita ${f.id} (${f.titulo}).`;
+
+/** Os dias desde o brief do conserto sem correção ligada até o painel perguntar "conserto em andamento?". */
+export const DIAS_DO_BRIEF_SEM_CORRECAO = 3;
 
 const ordemDoPerigo = (p?: Danger) => (p ? DANGERS.indexOf(p) : DANGERS.length);
 
@@ -187,6 +197,18 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
     if (!git || !codigo?.commit) return 'aguardando';
     return correcaoPublicada(git, f.correcao.commit, codigo.commit) ? 'publicada' : 'aguardando';
   };
+  // O brief saiu há dias e nenhum commit do conserto foi ligado: alguém confere.
+  const agoraMs = (opcoes.agora ?? new Date()).getTime();
+  const emAndamento = (f: FindingState): AchadoNoPainel['consertoEmAndamento'] => {
+    if (f.status !== 'aberto' || f.correcao) return undefined;
+    let briefEm: Date;
+    try {
+      briefEm = statSync(join(p.dadosDir, PASTA_DOS_BRIEFS, `${f.id}.md`)).mtime;
+    } catch {
+      return undefined;
+    }
+    return agoraMs - briefEm.getTime() >= DIAS_DO_BRIEF_SEM_CORRECAO * 86_400_000 ? { briefEm: briefEm.toISOString() } : undefined;
+  };
   const atorNome = new Map((negocio?.atores ?? []).map((a) => [a.id, a.nome]));
   const noPainel = (f: FindingState): AchadoNoPainel => {
     const titulo = f.texto?.titulo ?? f.history[0]?.note ?? f.target;
@@ -214,6 +236,7 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       evidencias: (f.evidencias ?? []).flatMap((id) => (evidencias.get(id) ? [evidenciaNoPainel(evidencias.get(id)!)] : [])),
       ...(f.fechamento ? { fechamento: f.fechamento } : {}),
       ...(publicacao(f) ? { publicacao: publicacao(f)! } : {}),
+      ...(emAndamento(f) ? { consertoEmAndamento: emAndamento(f)! } : {}),
       ultimo: { data: ult.date, nota: ult.note },
       pedido: ehSuspeita(f) ? PEDIDO_SUSP(base) : PEDIDO_VULN(base),
     };
