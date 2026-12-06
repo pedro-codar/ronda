@@ -42,4 +42,6 @@ aleatória no endereço. Ele só lê o projeto, só escreve em `.ronda/dados/` e
 
 ## Dúvidas
 
-Pelas issues do [repositório do Ronda](https://github.com/pedro-codar/ronda/issues).
+Pelo WhatsApp [(73) 9 9807-4737](https://wa.me/5573998074737) ou pelo e-mail
+[calmaraapp@gmail.com](mailto:calmaraapp@gmail.com). Use esses canais, e não as issues do repositório: as issues são
+públicas, e uma vulnerabilidade do seu sistema ficaria exposta.

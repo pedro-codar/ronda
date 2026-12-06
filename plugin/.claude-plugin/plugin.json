@@ -1,6 +1,6 @@
 {
   "name": "ronda",
-  "version": "1.10.0",
+  "version": "1.10.1",
   "license": "Apache-2.0",
   "description": "Inspeção de segurança de qualquer projeto, pelo Claude Code: aprende o negócio do sistema, percorre cada parte com o catálogo de vulnerabilidades, comprova com o sim da pessoa, propõe o conserto e mostra tudo num painel em linguagem de negócio.",
   "author": {

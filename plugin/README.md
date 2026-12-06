@@ -4,6 +4,30 @@ Inspeção de segurança de qualquer projeto, dentro do Claude Code. Qualquer st
 Docker: o Ronda é conhecimento (o que um inspetor de segurança sabe) e um lugar para guardar o que importa. O
 Claude da pessoa, que já conhece o repositório, escolhe o caminho.
 
+## Instale em 1 minuto
+
+Abra o Claude Code, cole a frase abaixo na conversa e, quando ele terminar, abra uma sessão nova. A página
+[pedro-codar.github.io/ronda](https://pedro-codar.github.io/ronda/) explica passo a passo, com o botão de copiar.
+
+```text
+Instale o plugin Ronda para mim, seguindo estes passos:
+1. Confira se tenho o git e o Node 24 ou mais novo. Se faltar algum, me ajude a instalar, com explicações simples, e só depois siga.
+2. Rode `claude plugin marketplace add pedro-codar/ronda` e depois `claude plugin install ronda@ronda`. Se o comando `claude` não existir neste computador, me peça para digitar aqui `/plugin marketplace add pedro-codar/ronda` e depois `/plugin install ronda@ronda`.
+3. Ligue a atualização automática: no arquivo `~/.claude/settings.json`, dentro de `extraKnownMarketplaces`, deixe a entrada `"ronda": { "source": { "source": "github", "repo": "pedro-codar/ronda" }, "autoUpdate": true }`. Mescle com o que já existe no arquivo, sem apagar nada.
+4. No fim, me diga para abrir uma sessão nova do Claude Code (ou digitar `/reload-plugins`) e depois digitar `/ronda` na pasta do meu projeto.
+```
+
+A frase liga a atualização automática, para as versões novas chegarem sozinhas. Ela vem depois do `marketplace add`
+porque esse comando regrava a entrada do marketplace sem o `autoUpdate`.
+
+## Suporte
+
+Dúvidas e problemas, de graça, pelo WhatsApp [(73) 9 9807-4737](https://wa.me/5573998074737) ou pelo e-mail
+[calmaraapp@gmail.com](mailto:calmaraapp@gmail.com). Use esses canais, e não as issues do repositório: as issues são
+públicas, e uma vulnerabilidade do seu sistema ficaria exposta.
+
+## O que o Ronda faz
+
 Numa rodada, o Claude:
 
 1. lê **o que está no ar** (a branch que vai para produção, descoberta sozinha), não a pasta de trabalho;
@@ -47,7 +71,9 @@ claude plugin marketplace add pedro-codar/ronda
 claude plugin install ronda@ronda
 ```
 
-Sem `npm install`, sem Docker, sem conta de teste. Para atualizar: `claude plugin update ronda@ronda`.
+Sem `npm install`, sem Docker, sem conta de teste. Para as versões novas chegarem sozinhas, ligue a atualização
+automática: `/plugin` → Marketplaces → ronda (ou use a frase de [Instale em 1 minuto](#instale-em-1-minuto), que já
+liga). Para atualizar na hora: `claude plugin update ronda@ronda`.
 
 ## Usar
 

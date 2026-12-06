@@ -2,7 +2,8 @@
 
 Inspeção de segurança de qualquer projeto, dentro do Claude Code. O que o plugin faz, como instalar e o que ele roda,
 envia e busca estão em [`plugin/README.md`](plugin/README.md); a política de privacidade, em
-[`plugin/PRIVACIDADE.md`](plugin/PRIVACIDADE.md).
+[`plugin/PRIVACIDADE.md`](plugin/PRIVACIDADE.md). Para quem não é técnico, a página
+[pedro-codar.github.io/ronda](https://pedro-codar.github.io/ronda/) explica o que é, como instalar e como usar.
 
 ```sh
 claude plugin marketplace add pedro-codar/ronda
@@ -15,6 +16,7 @@ claude plugin install ronda@ronda
 | --- | --- |
 | `plugin/` | o plugin, e só ele: é o que se instala (`.claude-plugin/plugin.json`, `skills/`, `src/`, `catalogo/`, `assets/`, README, licença, privacidade) |
 | `.claude-plugin/marketplace.json` | o marketplace `ronda`, que aponta para `./plugin` |
+| `site/` | a página do link da bio (`index.html` e o ícone), para o GitHub Pages |
 | `test/` | os testes (`node --test`) e os gabaritos dos exemplos |
 | `exemplo/`, `exemplo-api/` | os sistemas-exemplo, com vulnerabilidades plantadas de propósito |
 | `package.json`, `tsconfig.json` | só para desenvolver (TypeScript e tipos do Node); quem instala não precisa |
