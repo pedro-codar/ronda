@@ -56,17 +56,21 @@ se forem pequenas: uma tela de duas partes não pede rodada própria), e vai at�
 verdade, cada classe que vale testada, a comprovação ao vivo feita. Rodada larga e rasa não serve: é melhor uma
 área inspecionada por inteiro do que nove pela metade.
 
-- **O primeiro `/ronda`** (sem `.ronda/`): monte o mapa inteiro (passos 1 a 3), mostre as áreas no painel na ordem
-  da importância (o dinheiro e os dados pessoais primeiro) e diga à pessoa, sem perguntar, por qual vai começar e
-  por quê, numa linha. Depois, a primeira área até o fim.
-- **Cada `/ronda` seguinte:** comece por `ronda producao` e siga na próxima área (`ronda rodada abrir`, sem
-  `--area`, abre a próxima da lista). Se o `producao` listar uma área desatualizada ou a pessoa tiver respondido
+- **O primeiro `/ronda` só estrutura, não inspeciona nada** (sem o mapa pronto: falta `.ronda/negocio.json` ou
+  `.ronda/partes.json`). Monte o mapa inteiro (passos 1 a 3: o que está no ar, o negócio, as partes e as áreas na
+  ordem da importância, o dinheiro e os dados pessoais primeiro), abra o painel (`ronda painel`: todas as áreas
+  aparecem como "Não inspecionada", a primeira marcada como a próxima) e pare. Não abra rodada, não procure
+  vulnerabilidade, não faça a pergunta das comprovações. Diga em poucas linhas o que o Ronda entendeu do sistema
+  (quem usa, o que vale dinheiro, quantas áreas) e termine sugerindo a primeira área, como o `partes conferir`
+  diz: "Sugiro começar por Pagamentos, onde está o dinheiro. Digite /ronda para inspecionar, ou peça outra área."
+- **Cada `/ronda` seguinte (com o mapa pronto):** a inspeção. Comece por `ronda producao` e siga na próxima área
+  (`ronda rodada abrir`, sem `--area`, abre a primeira que ainda tem parte sem olhar, na ordem da lista). Se o `producao` listar uma área desatualizada ou a pessoa tiver respondido
   algo na caixa, cuide disso primeiro. Se todas já foram inspecionadas e estão em dia, abra o painel (`ronda
   painel`), diga o placar em poucas linhas e ofereça seguir para as correções (das críticas para baixo) e para o
   que espera a pessoa (`ronda pendencia lista`: as decisões e as suspeitas que pedem algo dela).
 - **"Ronda, inspeciona a área X"** (ou "de novo a área X"): `ronda rodada abrir --area x`, a área que ela pediu.
 - **"Inspeciona tudo"**: o sistema inteiro, área por área na ordem da lista, cada uma até o fim e com o fechamento
-  dela, sem pedir sim entre uma e outra.
+  dela, sem pedir sim entre uma e outra. Sem o mapa pronto, ele vem primeiro, e a inspeção segue sem parar.
 - **No fim de cada área**, o resumo e a próxima: "Próxima: Pagamentos. Digite /ronda para seguir, ou peça outra
   área." (o `rodada fechar` diz qual é).
 
@@ -89,7 +93,8 @@ verdade, cada classe que vale testada, a comprovação ao vivo feita. Rodada lar
      cuja tela sumiu do que está no ar é arquivada (`"arquivada": { "em", "motivo" }`), com o histórico guardado; o
      que dela continua no código passa para outra área. O id (`nome`) de uma área nunca muda: renomear é trocar o
      `titulo`, e nada se perde.
-4. **A área desta rodada.** `ronda rodada abrir` abre a próxima da lista; `--area a,b` abre a que a pessoa pediu
+4. **A área desta rodada** (daqui em diante, só a partir do segundo `/ronda`, ou de um pedido de área).
+   `ronda rodada abrir` abre a próxima da lista; `--area a,b` abre a que a pessoa pediu
    (ou junta áreas pequenas). Diga à pessoa, numa linha, que área vai olhar; não pergunte. Inspecionar uma área é
    testar as regras do negócio que valem nela, com os atores que a usam. Veja também se o sistema está no ar (o
    ambiente local que já está de pé, o endereço publicado que a configuração do projeto mostra): é o que decide a

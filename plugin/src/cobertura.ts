@@ -159,13 +159,15 @@ export function percentualConferido(
 }
 
 /**
- * A próxima área a inspecionar: a primeira da lista (a ordem é a do risco) que nunca foi inspecionada. As da rodada
- * aberta e as pedidas em `menos` ficam de fora. Sem nenhuma, undefined: todas já foram inspecionadas uma vez, e o que
- * falta é a desatualizada (o `producao` diz qual).
+ * A próxima área a inspecionar: a primeira da lista (a ordem é a do risco) que nunca foi inspecionada ou, com a
+ * cobertura, que tem parte que nunca foi olhada (a área inspecionada pela metade, a parte nova). As da rodada aberta
+ * e as pedidas em `menos` ficam de fora. Sem nenhuma, undefined: todas já foram inspecionadas, e o que falta é a
+ * desatualizada (o `producao` diz qual).
  */
-export function proximaArea(partes: Pick<Partes, 'areas'>, inspecoes: readonly Pick<Inspection, 'area' | 'live'>[], menos: readonly string[] = []): AreaDoSistema | undefined {
+export function proximaArea(partes: Pick<Partes, 'areas'> & Partial<Pick<Partes, 'partes'>>, inspecoes: readonly Pick<Inspection, 'area' | 'live'>[], menos: readonly string[] = [], cobertura?: Cobertura): AreaDoSistema | undefined {
   const feitas = new Set(inspecoes.filter((i) => !i.live).map((i) => i.area));
-  return partes.areas.find((a) => !a.arquivada && !feitas.has(a.nome) && !menos.includes(a.nome));
+  const faltaOlhar = (area: string) => Boolean(cobertura && partes.partes?.some((p) => p.area === area && !cobertura.olhadas[p.id]));
+  return partes.areas.find((a) => !a.arquivada && !menos.includes(a.nome) && (!feitas.has(a.nome) || faltaOlhar(a.nome)));
 }
 
 /** Grava o registro de uma área (o painel lê daqui a data e a versão da última inspeção). */

@@ -72,7 +72,7 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
         out(`Já há uma rodada aberta (${antiga.areas.join(', ')}): termine-a antes da próxima área. "rodada falta" diz o que falta.`);
         return 0;
       }
-      const proxima = o.area ? undefined : proximaArea(partes, loadInspections(p.arquivos.inspecoes));
+      const proxima = o.area ? undefined : proximaArea(partes, loadInspections(p.arquivos.inspecoes), [], lerCobertura(p.arquivos.cobertura));
       if (!o.area && !proxima) {
         out('Todas as áreas já foram inspecionadas uma vez. Abra a que mudou no ar (o "producao" diz qual) ou a que a pessoa pedir: rodada abrir --area <área>.');
         return SAIDA_COM_PROBLEMA;
@@ -203,7 +203,7 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
       out(`  - as regras do negócio: ${naoTestadas.length ? `${plural(naoTestadas.length, 'regra destas áreas ainda não foi testada', 'regras destas áreas ainda não foram testadas')} (${naoTestadas.map((g) => g.id).join(', ')}); atualize o negocio.json com o que a rodada testou` : 'todas as destas áreas têm estado'}.`);
       out(`  - o que o Ronda aprendeu deste projeto: ${aprendeuHoje ? 'já registrado hoje' : 'registre com "aprendi" (ator novo, regra, onde a vulnerabilidade costuma morar, alarme falso que não deve voltar)'}.`);
       out('  - o painel: "situacao".');
-      const proxima = proximaArea(partes, loadInspections(p.arquivos.inspecoes));
+      const proxima = proximaArea(partes, loadInspections(p.arquivos.inspecoes), [], cob);
       out(
         proxima
           ? `Próxima área: ${proxima.titulo} [${proxima.nome}]. Termine a mensagem à pessoa com: "Próxima: ${proxima.titulo}. Digite /ronda para seguir, ou peça outra área."`
@@ -218,7 +218,7 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
       const pct = percentualConferido(partes, cob);
       out(r ? `Rodada aberta em ${r.aberta_em}: ${r.areas.join(', ')}.` : 'Nenhuma rodada aberta.');
       out(`Cobertura: ${pct.conferidas} de ${pct.total} partes conferidas (${pct.pct}%)${pct.puladas ? `, ${pct.puladas} puladas com motivo` : ''}.`);
-      const proxima = partes ? proximaArea(partes, loadInspections(p.arquivos.inspecoes), r?.areas ?? []) : undefined;
+      const proxima = partes ? proximaArea(partes, loadInspections(p.arquivos.inspecoes), r?.areas ?? [], cob) : undefined;
       if (proxima) out(`${r ? 'Depois desta' : 'Próxima área'}: ${proxima.titulo} [${proxima.nome}].`);
       return 0;
     }

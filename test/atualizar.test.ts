@@ -119,6 +119,7 @@ test('atualizar: a produção andou e a área ganha a etiqueta "Mudou no ar, fal
   );
   mkdirSync(join(p.dados, 'inspecoes'), { recursive: true });
   writeFileSync(join(p.dados, 'inspecoes', 'x-contas.json'), JSON.stringify({ date: '2026-12-04T11:00:00.000Z', area: 'contas', scope: 'x', who: 'a', commit: antes.commit }));
+  writeFileSync(join(p.dados, 'cobertura.json'), JSON.stringify({ versao: 1, olhadas: { 'tela contas': { data: '2026-12-04T10:30:00.000Z', resultado: 'sem-vulnerabilidade', nota: 'lida', versao: antes.curto } } }));
   runAtualizar(p.raiz, {}, () => {});
   assert.doesNotMatch(readFileSync(join(p.dados, 'situacao.html'), 'utf8'), /Mudou no ar, falta conferir/);
   publicar(p.outra, 'app/contas.ts', 'export const contas = 2;\n');
@@ -168,6 +169,7 @@ function projetoDoPainel(): string {
     }),
   );
   writeFileSync(join(dados, 'inspecoes', 'x-contas.json'), JSON.stringify({ date: '2026-12-04T11:00:00.000Z', area: 'contas', scope: 'x', who: 'a' }));
+  writeFileSync(join(dados, 'cobertura.json'), JSON.stringify({ versao: 1, olhadas: { 'rota contas': { data: '2026-12-04T10:30:00.000Z', resultado: 'sem-vulnerabilidade', nota: 'filtra pelo dono' } } }));
   return raiz;
 }
 

@@ -3,7 +3,8 @@
 // O Claude escreve os dois arquivos (.ronda/negocio.json e .ronda/partes.json) lendo o código, sem perguntar nada à
 // pessoa; estes comandos conferem a forma, ligam as regras aos achados e cobram, na lista das partes, o que o código
 // mostra e nenhuma parte cita.
-import { ehSuspeita, estaAberto } from '../achados.ts';
+import { ehSuspeita, estaAberto, loadInspections } from '../achados.ts';
+import { lerRodada, proximaArea } from '../cobertura.ts';
 import { conferirNegocio, estadoDaRegra, ROTULO_DA_REGRA, SEM_LOGIN } from '../negocio.ts';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -143,5 +144,12 @@ export function runPartes(pasta: string | undefined, sub: string | undefined, ou
     return SAIDA_COM_PROBLEMA;
   }
   out(`A lista cita tudo o que o inventário genérico acha no código (${plural(c.candidatos.length, 'candidato', 'candidatos')}). O que ele não enxerga (filas, integrações, telas montadas de outro jeito) é com você.`);
+  // O primeiro /ronda só estrutura: nenhuma inspeção ainda e nenhuma rodada aberta.
+  if (sub === 'conferir' && !loadInspections(p.arquivos.inspecoes).length && !lerRodada(p.arquivos.rodada)) {
+    const primeira = proximaArea(partes, []);
+    if (primeira) {
+      out(`O mapa está pronto e nada foi inspecionado ainda. Se este é o primeiro /ronda, pare aqui: não abra rodada. Abra o painel ("painel", todas as áreas como "Não inspecionada") e termine com: "Sugiro começar por ${primeira.titulo}, onde está o dinheiro. Digite /ronda para inspecionar, ou peça outra área." (se a primeira área for a dos dados pessoais, diga isso no lugar do dinheiro).`);
+    }
+  }
   return 0;
 }

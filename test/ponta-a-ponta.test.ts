@@ -155,9 +155,16 @@ test('uma rodada inteira no exemplo-api, só pela linha de comando', async () =>
   assert.equal(r.codigo, 6, r.saida);
   assert.match(r.saida, /cita o ator "gerente", que não está no mapa do negócio/);
   writeFileSync(join(ronda_, 'partes.json'), JSON.stringify(partes(ROTAS)));
-  assert.equal(ronda(proj, 'partes', 'conferir').codigo, 0);
+  r = ronda(proj, 'partes', 'conferir');
+  assert.equal(r.codigo, 0, r.saida);
+  // O primeiro /ronda só estrutura: o mapa pronto, nada inspecionado, e a sugestão da primeira área.
+  assert.match(r.saida, /Se este é o primeiro \/ronda, pare aqui: não abra rodada\./);
+  assert.match(r.saida, /"Sugiro começar por Pedidos e ingressos, onde está o dinheiro\. Digite \/ronda para inspecionar, ou peça outra área\."/);
+  r = ronda(proj, 'situacao');
+  assert.match(r.saida, /^Nenhuma vulnerabilidade aberta, 0 suspeitas\. 0% do sistema conferido\./);
+  assert.match(readFileSync(join(ronda_, 'dados', 'situacao.html'), 'utf8'), /<span class="status st-nunca">Não inspecionada<\/span><span class="nome">Pedidos e ingressos<\/span><span class="chip-velha">Próxima<\/span>/);
 
-  // 4. A rodada abre na primeira área da lista (a do dinheiro); as outras, pequenas, entram na mesma rodada.
+  // 4. O /ronda seguinte: a rodada abre na primeira área da lista (a do dinheiro); as outras, pequenas, entram na mesma rodada.
   r = ronda(proj, 'rodada', 'abrir');
   assert.equal(r.codigo, 0, r.saida);
   assert.match(r.saida, /Rodada aberta: 1 área \(Pedidos e ingressos \[pedidos\]\)/);
@@ -288,7 +295,7 @@ test('uma rodada inteira no exemplo-api, só pela linha de comando', async () =>
   // 8. O painel.
   r = ronda(proj, 'situacao');
   assert.equal(r.codigo, 0, r.saida);
-  assert.match(r.saida, /1 vulnerabilidade comprovada, 1 suspeita\. 100% do sistema conferido\./);
+  assert.match(r.saida, /1 vulnerabilidade aberta \(1 comprovada ao vivo, 0 confirmadas pelo código\), 1 suspeita\. 100% do sistema conferido\./);
   const html = readFileSync(join(ronda_, 'dados', 'situacao.html'), 'utf8');
   assert.match(html, /Ingressos/);
   assert.match(html, /Um cliente vê o pedido de outro cliente/);

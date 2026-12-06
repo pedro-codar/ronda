@@ -40,7 +40,7 @@ Numa rodada, o Claude:
    com quem a usa, e põe nelas **as partes do sistema** (tabelas, coleções, rotas, funções, filas, buckets). O Ronda
    confere a lista contra o que o código mostra e cobra o que ficou de fora; a tela nova vira área nova, e a área
    cuja tela saiu do sistema é arquivada, com o histórico;
-4. inspeciona **uma área por vez, até o fim** (a primeira é a do dinheiro e dos dados pessoais): percorre o
+4. a partir do segundo `/ronda`, inspeciona **uma área por vez, até o fim** (a primeira é a do dinheiro e dos dados pessoais): percorre o
    **catálogo de vulnerabilidades** contra cada parte e cada regra da área, e registra o que achou. A rodada só fecha
    quando cada parte foi olhada, ou pulada com um motivo real (fora do escopo, não se aplica): nada de "olhei uma
    amostra" nem de "não deu tempo";
@@ -53,10 +53,13 @@ Numa rodada, o Claude:
    fechou;
 7. **aprende** o que é deste projeto e guarda em `.ronda/`, sem nada sair do computador.
 
-Tudo aparece num **painel** enxuto, em linguagem de negócio e fiel ao que está no ar: no topo, as vulnerabilidades
-comprovadas, as suspeitas (cada uma com o motivo) e o quanto do sistema foi conferido na versão do ar (a parte que
-mudou no ar depois de olhada volta a contar como não conferida); um aviso só quando há correção no código que ainda
-não está no ar; e as áreas, cada uma com as regras do negócio dela (de pé, quebrada ou ainda não testada). Cada
+Tudo aparece num **painel** enxuto, em linguagem de negócio e fiel ao que está no ar: no topo, cada nível pelo
+nome (as vulnerabilidades comprovadas ao vivo, as confirmadas pelo código e as suspeitas, cada uma com o motivo) e o
+quanto do sistema foi conferido na versão do ar (a parte que mudou no ar depois de olhada volta a contar como não
+conferida); um aviso só quando há correção no código que ainda não está no ar; e as áreas, cada uma com as regras
+do negócio dela (de pé, quebrada ou ainda não testada) e um selo que segue a cobertura: "Não inspecionada" sem
+nenhuma parte conferida, "Inspeção incompleta · 5 de 10" com parte sem conferir, e "Nenhuma vulnerabilidade
+encontrada" só com todas conferidas. Cada
 vulnerabilidade e cada suspeita traz a frase pronta para pedir ao Claude Code. O mapa do negócio e o aprendizado
 ficam em `.ronda/`, fora da página: o que estiver errado no negócio, a pessoa diz ao Claude. O painel é uma página
 local, sem nada da internet, que mostra o que está no ar e se atualiza enquanto estiver aberta.
@@ -83,9 +86,10 @@ liga). Para atualizar na hora: `claude plugin update ronda@ronda`.
 ## Usar
 
 Abra o Claude Code na pasta do projeto e peça **`/ronda`** (ou "o meu projeto está seguro?"). Na primeira vez, o
-Claude monta o mapa do sistema inteiro, mostra as áreas no painel na ordem da importância e começa pela primeira.
-Cada `/ronda` é uma área inspecionada até o fim, com a comprovação, e termina dizendo a próxima ("Próxima:
-Pagamentos. Digite /ronda para seguir, ou peça outra área"). "Ronda, inspeciona a área X" escolhe a área. O Claude não faz
+Claude só organiza: monta o mapa do sistema inteiro, abre o painel com as áreas na ordem da importância (todas "Não
+inspecionada") e sugere por onde começar ("Sugiro começar por Pagamentos, onde está o dinheiro. Digite /ronda para
+inspecionar, ou peça outra área"). Cada `/ronda` seguinte é uma área inspecionada até o fim, com a comprovação, e
+termina dizendo a próxima. "Ronda, inspeciona a área X" escolhe a área. O Claude não faz
 pergunta técnica: decide e diz, em palavras simples, o que considerou. As únicas perguntas são o sim para as
 comprovações (uma vez só: "Posso fazer requisições no seu sistema, com contas que eu mesmo criar, para comprovar o
 que encontrei?") e, no conserto, o sim para a correção que muda o que alguém com direito faz ou pode quebrar algo

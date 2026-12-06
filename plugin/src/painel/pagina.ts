@@ -7,7 +7,7 @@
 //
 // De cima para baixo: o cabeçalho (o projeto, a última inspeção e o que está no ar); os avisos, só quando existem
 // (entre eles, as correções que ainda não estão no ar); a linha da autorização, só enquanto falta o sim; os três
-// cartões (vulnerabilidades comprovadas, suspeitas, sistema conferido); logo abaixo, o placar das comprovadas por
+// cartões (comprovadas ao vivo, confirmadas pelo código, suspeitas, sistema conferido); logo abaixo, o placar das abertas por
 // gravidade, com o que define cada uma num balão de CSS (o ⓘ abre no mouse e no foco do teclado); as áreas, todas
 // fechadas; e a linha para corrigir o negócio. Cada área diz quem a usa e as regras dela; a que saiu do sistema fica numa lista curta, com o
 // histórico. Cada vulnerabilidade mostra, nos detalhes técnicos, a prova gravada (o controle e a tentativa, sem corpo
@@ -43,7 +43,7 @@ export const COMO_FOI: Record<string, string> = { comprovada: 'comprovada', 'con
 export const AVISO_DO_LIMITE =
   'O Ronda aponta as vulnerabilidades que encontrou nas partes que inspecionou, com base no que sabe do seu negócio. Ele não garante que o sistema esteja livre de vulnerabilidades: uma área sem achados quer dizer que nada foi encontrado, não que nada exista. Mudanças novas, configurações feitas fora do código e serviços de terceiros podem trazer riscos que ele não viu.';
 
-export const CLASSE_DO_STATUS: Record<string, string> = { vulneravel: 'st-vulneravel', suspeitas: 'st-suspeitas', limpa: 'st-limpa', 'em-inspecao': 'st-andamento', nunca: 'st-nunca' };
+export const CLASSE_DO_STATUS: Record<string, string> = { vulneravel: 'st-vulneravel', suspeitas: 'st-suspeitas', limpa: 'st-limpa', incompleta: 'st-suspeitas', 'em-inspecao': 'st-andamento', nunca: 'st-nunca' };
 const MARCA_DA_REGRA = { 'de-pe': '✓', quebrada: '✕', 'nao-testada': '○' } as const;
 
 /** As frases prontas que a pessoa copia e manda ao Claude Code. */
@@ -132,17 +132,19 @@ function area(a: AreaNoPainel): string {
         ? 'Esta é a próxima área que o Ronda inspeciona: digite /ronda no Claude Code.'
         : 'Esta área ainda não foi inspecionada.'
       : a.status === 'em-inspecao'
-        ? 'A inspeção está em andamento: as vulnerabilidades aparecem aqui à medida que forem comprovadas.'
-        : 'Nenhuma vulnerabilidade aberta até onde o Ronda olhou.';
-  const proximo = a.proxima ? '/ronda' : a.status === 'nunca' ? `Ronda, inspecione a área ${a.titulo}.` : a.vulnerabilidades.length ? `Ronda, corrija as vulnerabilidades da área ${a.titulo}.` : `Ronda, inspecione de novo a área ${a.titulo}.`;
+        ? 'A inspeção está em andamento: as vulnerabilidades aparecem aqui à medida que forem encontradas.'
+        : a.status === 'incompleta'
+          ? `Nenhuma vulnerabilidade nas ${a.olhadas} partes conferidas; ${a.partes - a.olhadas} ainda falta${a.partes - a.olhadas === 1 ? '' : 'm'} conferir.`
+          : 'Nenhuma vulnerabilidade aberta até onde o Ronda olhou.';
+  const proximo = a.proxima ? '/ronda' : a.status === 'nunca' || a.status === 'incompleta' ? `Ronda, inspecione a área ${a.titulo}.` : a.vulnerabilidades.length ? `Ronda, corrija as vulnerabilidades da área ${a.titulo}.` : `Ronda, inspecione de novo a área ${a.titulo}.`;
   const foraDoAr = a.vulnerabilidades.filter((f) => f.publicacao === 'aguardando').length;
   return `<details class="area" data-id="area:${esc(a.nome)}">
-    <summary><span class="status ${CLASSE_DO_STATUS[a.status]}">${esc(ROTULO_DO_STATUS[a.status])}</span><span class="nome">${texto(a.titulo)}</span>${a.proxima ? `<span class="chip-velha">${esc(PROXIMA_AREA)}</span>` : ''}${a.mudouNoAr ? `<span class="chip-velha">${esc(MUDOU_NO_AR)}</span>` : ''}${foraDoAr ? `<span class="chip-velha">${esc(fraseDasCorrecoes(foraDoAr))}</span>` : ''}<span class="rodape">${esc(rodape)}</span></summary>
+    <summary><span class="status ${CLASSE_DO_STATUS[a.status]}">${esc(a.selo ?? ROTULO_DO_STATUS[a.status])}</span><span class="nome">${texto(a.titulo)}</span>${a.proxima ? `<span class="chip-velha">${esc(PROXIMA_AREA)}</span>` : ''}${a.mudouNoAr ? `<span class="chip-velha">${esc(MUDOU_NO_AR)}</span>` : ''}${foraDoAr ? `<span class="chip-velha">${esc(fraseDasCorrecoes(foraDoAr))}</span>` : ''}<span class="rodape">${esc(rodape)}</span></summary>
     <div class="area-corpo">
       ${a.descricao ? `<p class="explica">${texto(a.descricao)}</p>` : ''}
       ${a.atores.length ? `<p class="pequeno">Quem usa: ${a.atores.map(texto).join(', ')}.</p>` : ''}
       ${a.regras.length ? `<ul class="regras">${a.regras.map((r) => `<li class="regra r-${r.estado}"><span class="marca" title="${esc(ROTULO_DA_REGRA[r.estado].toLowerCase())}">${MARCA_DA_REGRA[r.estado]}</span><span>${texto(r.texto)}</span></li>`).join('')}</ul>` : ''}
-      ${a.vulnerabilidades.length ? `<h3>Vulnerabilidades (${a.vulnerabilidades.length})</h3>${a.vulnerabilidades.map(vulnerabilidade).join('\n')}` : ''}
+      ${a.vulnerabilidades.length ? `<h3>Vulnerabilidades (${a.vulnerabilidades.length})</h3><p class="pequeno">${esc(niveisDaArea(a.vulnerabilidades))}</p>${a.vulnerabilidades.map(vulnerabilidade).join('\n')}` : ''}
       ${a.suspeitas.length ? `<h3>Suspeitas (${a.suspeitas.length})</h3><p class="pequeno">O código indica, mas ainda falta comprovar. Não entram na contagem de vulnerabilidades.</p>${a.suspeitas.map(suspeita).join('\n')}` : ''}
       ${!a.vulnerabilidades.length && !a.suspeitas.length ? `<p class="pequeno">${vazio}</p>` : ''}
       ${a.status === 'em-inspecao' ? '' : pedido(proximo)}
@@ -153,7 +155,14 @@ function area(a: AreaNoPainel): string {
 // ---------------------------------------------------------------------------------------------------------
 // A página
 
-/** O terceiro cartão: o percentual do sistema conferido na versão do ar, a barra e de quantas partes. */
+/** Quantas vulnerabilidades de cada nível, pelo nome: "1 comprovada ao vivo · 2 confirmadas pelo código". */
+function niveisDaArea(vs: readonly AchadoNoPainel[]): string {
+  const comp = vs.filter((f) => f.nivel === 'comprovada').length;
+  const conf = vs.length - comp;
+  return [comp ? `${plural(comp, 'comprovada', 'comprovadas')} ao vivo` : '', conf ? `${plural(conf, 'confirmada', 'confirmadas')} pelo código` : ''].filter(Boolean).join(' · ');
+}
+
+/** O último cartão: o percentual do sistema conferido na versão do ar, a barra e de quantas partes. */
 function cartaoConferido(c: Situacao['conferido']): string {
   const p = Math.max(0, Math.min(100, Math.round(c.pct)));
   const detalhe = c.total ? `${c.conferidas} de ${plural(c.total, 'parte', 'partes')} do sistema` : 'o Ronda ainda não listou as partes do sistema';
@@ -165,7 +174,7 @@ function cartaoConferido(c: Situacao['conferido']): string {
 }
 
 /**
- * O placar: as vulnerabilidades comprovadas em aberto (as do primeiro cartão) por gravidade. O zero aparece, discreto.
+ * O placar: as vulnerabilidades em aberto (comprovadas ao vivo e confirmadas pelo código) por gravidade. O zero aparece, discreto.
  * O ⓘ é focável e diz, no balão e no aria-label, o que define a gravidade (a frase de O_QUE_DEFINE_A_GRAVIDADE).
  */
 function placarDaGravidade(n: Situacao['numeros']): string {
@@ -175,9 +184,9 @@ function placarDaGravidade(n: Situacao['numeros']): string {
     return `<div class="grav g-${g}${qtd ? '' : ' zero'}"><b>${qtd}</b><span class="grav-nome">${esc(qtd === 1 ? GRAVIDADE[g]! : GRAVIDADE_PLURAL[g]!)}</span><span class="dica"><span class="info" tabindex="0" role="img" aria-label="${define}">ⓘ</span><span class="balao" aria-hidden="true">${define}</span></span></div>`;
   }).join('');
   const sem = n.semGravidade
-    ? `<p class="pequeno">${n.semGravidade === 1 ? '1 vulnerabilidade comprovada está sem gravidade anotada.' : `${n.semGravidade} vulnerabilidades comprovadas estão sem gravidade anotada.`}</p>`
+    ? `<p class="pequeno">${n.semGravidade === 1 ? '1 vulnerabilidade está sem gravidade anotada.' : `${n.semGravidade} vulnerabilidades estão sem gravidade anotada.`}</p>`
     : '';
-  return `<div class="gravidades" role="group" aria-label="Vulnerabilidades comprovadas por gravidade">${cartoes}</div>${sem}`;
+  return `<div class="gravidades" role="group" aria-label="Vulnerabilidades em aberto por gravidade">${cartoes}</div>${sem}`;
 }
 
 function cabecalhoDoAr(s: Situacao, aoVivo: boolean): string {
@@ -244,8 +253,9 @@ const CSS = `
   .aviso { background:var(--aviso); border:1px solid var(--borda); border-radius:10px; padding:10px 14px; }
   .autorizar { background:var(--cartao); border:1px solid var(--pedido-b); border-radius:10px; padding:12px 14px; display:flex; flex-direction:column; gap:8px; }
   .autorizar > b { font-size:15px; }
-  .numeros { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
-  @media (max-width:560px) { .numeros { grid-template-columns:1fr; } }
+  .numeros { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+  @media (max-width:760px) { .numeros { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  @media (max-width:420px) { .numeros { grid-template-columns:1fr; } }
   .numero, .cartao { background:var(--cartao); border:1px solid var(--borda); border-radius:10px; padding:12px 14px; }
   .numero b { display:block; font-size:26px; line-height:1.25; } .numero span { display:block; color:var(--apagado); font-size:13px; }
   .numero .extra { font-size:12px; }
@@ -334,14 +344,15 @@ export function conteudoDoPainel(s: Situacao, versao = '', aoVivo = false): stri
   ${s.pendencias ? `<div class="autorizar"><b>${s.pendencias === 1 ? '1 decisão do seu negócio espera você.' : `${s.pendencias} decisões do seu negócio esperam você.`}</b><span class="pequeno">A inspeção segue sem elas; a resposta entra na próxima rodada.</span>${pedido(FRASES.pendencias)}</div>` : ''}
   ${inicio}
   <div class="numeros">
-    <div class="numero"><b>${n.vulnerabilidades}</b><span>${n.vulnerabilidades === 1 ? 'vulnerabilidade comprovada' : 'vulnerabilidades comprovadas'}</span></div>
+    <div class="numero"><b>${n.comprovadas}</b><span>${n.comprovadas === 1 ? 'vulnerabilidade comprovada ao vivo' : 'vulnerabilidades comprovadas ao vivo'}</span></div>
+    <div class="numero"><b>${n.confirmadas}</b><span>${n.confirmadas === 1 ? 'confirmada pelo código, sem teste ao vivo' : 'confirmadas pelo código, sem teste ao vivo'}</span></div>
     <div class="numero"><b>${n.suspeitas}</b><span>${n.suspeitas === 1 ? 'suspeita, falta comprovar' : 'suspeitas, falta comprovar'}</span></div>
     ${cartaoConferido(s.conferido)}
   </div>
   ${s.areas.length ? placarDaGravidade(n) : ''}
   <section class="areas">
     <h2>Áreas</h2>
-    ${s.areas.length ? '<p class="pequeno">As áreas mais graves aparecem primeiro. Vulnerabilidade é o que foi comprovado; suspeita é o que o código indica e ainda falta comprovar.</p>' : '<p class="pequeno">As áreas do sistema aparecem aqui depois da primeira inspeção.</p>'}
+    ${s.areas.length ? '<p class="pequeno">As áreas mais graves aparecem primeiro. Comprovada é a vulnerabilidade que uma requisição ao seu sistema mostrou; confirmada pelo código é a que o próprio código prova, sem teste ao vivo; suspeita é o que o código indica e ainda falta comprovar.</p>' : '<p class="pequeno">As áreas do sistema aparecem aqui depois da primeira inspeção.</p>'}
     ${s.areas.map(area).join('\n')}
     ${
       s.arquivadas.length
