@@ -39,6 +39,15 @@
   .aviso { background:var(--aviso); border:1px solid var(--borda); border-radius:8px; padding:10px 14px; margin-top:12px; }
   .contatos { list-style:none; padding:0; }
   .contatos li { margin:6px 0; }
+  .video { position:relative; aspect-ratio:16/9; border-radius:12px; overflow:hidden; background:#000; border:1px solid var(--borda); box-shadow:0 6px 20px rgba(0,0,0,.14); }
+  .video[hidden] { display:none; }
+  .video button, .video iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
+  .video button { padding:0; margin:0; background:#000; cursor:pointer; display:block; }
+  .video img { width:100%; height:100%; object-fit:cover; display:block; }
+  .video .tocar { position:absolute; left:50%; top:50%; width:68px; height:68px; margin:-34px 0 0 -34px; border-radius:50%; background:var(--destaque); display:flex; align-items:center; justify-content:center; box-shadow:0 2px 12px rgba(0,0,0,.4); }
+  .video .tocar svg { width:28px; height:28px; margin-left:4px; fill:#fff; }
+  .video button:hover .tocar { filter:brightness(1.15); }
+  .video button:focus-visible { outline:3px solid var(--destaque-texto); outline-offset:-3px; }
   footer { color:var(--apagado); font-size:14px; padding:4px 2px 0; }
   footer p { margin:0 0 6px; }
 </style>
@@ -54,6 +63,10 @@
       </div>
     </div>
   </header>
+
+  <!-- Vídeo de apresentação. Troque aqui o ID do vídeo (o trecho depois de "v=" no endereço do YouTube).
+       Se o ID ficar vazio, o espaço do vídeo some da página. Nada do YouTube carrega antes do clique, só a miniatura. -->
+  <section class="video" id="video" data-video-id="sof3vW4mHTs" aria-label="Vídeo de apresentação do Ronda" hidden></section>
 
   <div class="atalhos">
     <a class="botao" href="#instalar">Instalar</a>
@@ -177,6 +190,37 @@ claude plugin install ronda@ronda</div>
       Licença Apache 2.0 · Feito por Pedro Codar</p>
   </footer>
 </main>
+<script>
+  (function () {
+    var caixa = document.getElementById('video');
+    var id = (caixa.getAttribute('data-video-id') || '').trim();
+    if (!/^[A-Za-z0-9_-]{6,20}$/.test(id)) return;
+    var titulo = 'Vídeo de apresentação do Ronda';
+    var botao = document.createElement('button');
+    botao.type = 'button';
+    botao.setAttribute('aria-label', 'Tocar o vídeo: apresentação do Ronda');
+    var img = document.createElement('img');
+    img.src = 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg';
+    img.alt = '';
+    img.width = 480; img.height = 360;
+    var tocar = document.createElement('span');
+    tocar.className = 'tocar';
+    tocar.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z"/></svg>';
+    botao.appendChild(img);
+    botao.appendChild(tocar);
+    botao.addEventListener('click', function () {
+      var quadro = document.createElement('iframe');
+      quadro.src = 'https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1';
+      quadro.title = titulo;
+      quadro.allow = 'autoplay; encrypted-media; picture-in-picture';
+      quadro.allowFullscreen = true;
+      quadro.referrerPolicy = 'strict-origin-when-cross-origin';
+      caixa.replaceChild(quadro, botao);
+    });
+    caixa.appendChild(botao);
+    caixa.hidden = false;
+  })();
+</script>
 <script>
   (function () {
     var botao = document.getElementById('copiar');
