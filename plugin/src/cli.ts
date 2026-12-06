@@ -51,8 +51,10 @@ git dele) e em <projeto>/.ronda/dados/ (o que é desta máquina, fora do git).
   partes conferir | ver
         as partes do sistema e as áreas (.ronda/partes.json), conferidas contra o que o código mostra
   rodada abrir [--area a,b] | olhei (--arquivo <json> | --parte <id> --resultado <r> --nota "..." [--achado F-NNN])
-        | falta | fechar | ver
-        a rodada e a cobertura: o fechar recusa enquanto uma parte do escopo não foi olhada nem pulada com motivo.
+        | falta | fechar [--sem-comprovar "<motivo>"] | ver
+        uma área por rodada, até o fim: sem --area, abre a próxima da lista (a ordem é a do risco). O fechar recusa
+        enquanto uma parte do escopo não foi olhada nem pulada com motivo real, e enquanto a comprovação ao vivo não
+        aconteceu (o sim e as evidências, ou o não da pessoa, ou --sem-comprovar com o motivo). Diz a próxima área.
         resultado: sem-vulnerabilidade, vulneravel, suspeita, pulada
   evidencia grava --arquivo <json> | evidencia ver [E-NNN ...]
         a prova gravada: o controle (quem tem direito) e a tentativa (quem não devia), pedido e resposta de cada
@@ -69,8 +71,8 @@ git dele) e em <projeto>/.ronda/dados/ (o que é desta máquina, fora do git).
   pendencia nova --titulo "..." [--tipo decisao|duvida|revisar|aviso] [--opcao ...] | lista [--todas]
         | responder P-NNN --resposta "..." | resolver P-NNN --nota "..."
         o que espera a pessoa (uma decisão de negócio, uma PR para revisar), sem parar a rodada
-  autorizar --por "<quem disse sim>" | autorizar ver | autorizar retirar
-        o sim único para as comprovações
+  autorizar --por "<quem disse sim>" | autorizar --nao --por "<quem disse não>" | autorizar ver | autorizar retirar
+        a resposta única à pergunta das comprovações (o não também fica gravado, para não perguntar de novo)
   aprendi --tipo <negocio|sistema|inspecao|falso-alarme> --texto "..."
         o que a rodada ensinou sobre este projeto (.ronda/aprendizado.json)
   painel
@@ -119,6 +121,8 @@ const OPCOES = {
   arquivo: { type: 'string' },
   resultado: { type: 'string' },
   abrir: { type: 'boolean' },
+  nao: { type: 'boolean' },
+  'sem-comprovar': { type: 'string' },
 } as const;
 
 /** Roda um comando e devolve o código de saída (o painel ao vivo, depois de esperar o servidor). */
@@ -146,9 +150,9 @@ export function rodar(argv: string[], out: Saida = console.log, err: Saida = con
       case 'partes':
         return runPartes(projeto, sub, out);
       case 'rodada':
-        return runRodada(projeto, sub, { ...(v.area ? { area: v.area } : {}), ...(v.por ? { por: v.por } : {}), ...(v.arquivo ? { arquivo: v.arquivo } : {}), ...(v.parte ? { parte: v.parte } : {}), ...(v.resultado ? { resultado: v.resultado } : {}), ...(v.nota ? { nota: v.nota } : {}), ...(v.achado ? { achados: v.achado } : {}) }, out);
+        return runRodada(projeto, sub, { ...(v.area ? { area: v.area } : {}), ...(v.por ? { por: v.por } : {}), ...(v.arquivo ? { arquivo: v.arquivo } : {}), ...(v.parte ? { parte: v.parte } : {}), ...(v.resultado ? { resultado: v.resultado } : {}), ...(v.nota ? { nota: v.nota } : {}), ...(v.achado ? { achados: v.achado } : {}), ...(v['sem-comprovar'] ? { semComprovar: v['sem-comprovar'] } : {}) }, out);
       case 'achado': {
-        const { projeto: _p, abrir: _a, achado: _x, por: _por, texto: _t, tipo: _tp, arquivo: _ar, resultado: _r, opcao: _o, resposta: _rs, detalhe: _d, padrao: _pd, todas: _td, ...o } = v;
+        const { projeto: _p, abrir: _a, nao: _n, 'sem-comprovar': _sc, achado: _x, por: _por, texto: _t, tipo: _tp, arquivo: _ar, resultado: _r, opcao: _o, resposta: _rs, detalhe: _d, padrao: _pd, todas: _td, ...o } = v;
         return runAchado(projeto, sub, args, { ...o, catalogo: join(RONDA_DIR, 'catalogo') }, out);
       }
       case 'evidencia':
@@ -173,7 +177,7 @@ export function rodar(argv: string[], out: Saida = console.log, err: Saida = con
           out,
         );
       case 'autorizar':
-        return runAutorizar(projeto, sub, { ...(v.por ? { por: v.por } : {}) }, out);
+        return runAutorizar(projeto, sub, { ...(v.por ? { por: v.por } : {}), ...(v.nao ? { nao: true } : {}) }, out);
       case 'aprendi':
         return runAprendi(projeto, { ...(v.texto ? { texto: v.texto } : {}), ...(v.tipo ? { tipo: v.tipo } : {}) }, out);
       case 'situacao': {

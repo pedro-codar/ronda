@@ -149,6 +149,10 @@ test('um .ronda/ da 0.x (achados antigos e o mapa de áreas antigo) abre no pain
   const html = readFileSync(join(p.dados, 'situacao.html'), 'utf8');
   assert.match(html, /Outra conta lê as tarefas/);
   assert.match(html, /Não inspecionada/);
+  // A primeira área ainda não inspecionada é a próxima do /ronda.
+  assert.deepEqual(s.areas.filter((a) => a.proxima).map((a) => a.nome), ['agenda']);
+  assert.match(html, /<span class="nome">Agenda<\/span><span class="chip-velha">Próxima<\/span>/);
+  assert.match(html, /digite \/ronda no Claude Code/);
 });
 
 test('arquivo estragado vira aviso no painel, não erro', () => {

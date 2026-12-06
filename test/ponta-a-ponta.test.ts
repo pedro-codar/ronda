@@ -157,9 +157,13 @@ test('uma rodada inteira no exemplo-api, só pela linha de comando', async () =>
   writeFileSync(join(ronda_, 'partes.json'), JSON.stringify(partes(ROTAS)));
   assert.equal(ronda(proj, 'partes', 'conferir').codigo, 0);
 
-  // 4. A rodada abre no projeto inteiro.
+  // 4. A rodada abre na primeira área da lista (a do dinheiro); as outras, pequenas, entram na mesma rodada.
   r = ronda(proj, 'rodada', 'abrir');
   assert.equal(r.codigo, 0, r.saida);
+  assert.match(r.saida, /Rodada aberta: 1 área \(Pedidos e ingressos \[pedidos\]\)/);
+  r = ronda(proj, 'rodada', 'abrir', '--area', 'relatorio,eventos,contas,projeto-inteiro');
+  assert.equal(r.codigo, 0, r.saida);
+  assert.match(r.saida, /Rodada ampliada: 5 áreas/);
 
   // 5. A comprovação: o sim único, duas contas que o próprio Claude cria, nada que apague.
   assert.equal(ronda(proj, 'autorizar', '--por', 'a pessoa, na conversa').codigo, 0);
@@ -268,6 +272,8 @@ test('uma rodada inteira no exemplo-api, só pela linha de comando', async () =>
   r = ronda(proj, 'rodada', 'fechar', '--por', 'teste de ponta a ponta');
   assert.equal(r.codigo, 0, r.saida);
   assert.match(r.saida, /Rodada fechada: 5 áreas, 1 vulnerabilidade aberta, 1 suspeita forte\. 100% do sistema conferido\./);
+  assert.match(r.saida, /1 comprovada ao vivo \(com a requisição gravada\), 1 suspeita forte\./);
+  assert.match(r.saida, /Todas as áreas foram inspecionadas uma vez/);
 
   // O mapa do negócio acompanha: R-1 quebrada com a prova.
   const neg = JSON.parse(readFileSync(join(ronda_, 'negocio.json'), 'utf8'));

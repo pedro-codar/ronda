@@ -1,8 +1,10 @@
 // A cobertura: o que foi olhado, parte por parte, e o que faltou.
 //
-// Uma rodada abre com um escopo (uma ou mais áreas, ou o sistema inteiro). Cada parte do escopo precisa sair da
-// rodada olhada (com o resultado) ou pulada (com o motivo). O `fechar` recusa enquanto faltar alguma: a parte
-// que ninguém olhou não some calada, e "olhei uma amostra" não fecha rodada. É o mesmo mecanismo que fechou o
+// Uma rodada é uma área (ou poucas, se forem pequenas), inspecionada até o fim: sem área pedida, abre a próxima da
+// lista, que já vem na ordem do risco (o dinheiro e o dado pessoal primeiro). Cada parte do escopo precisa sair da
+// rodada olhada (com o resultado) ou pulada (com um motivo real: fora do escopo, não se aplica; "não deu tempo" não
+// é motivo). O `fechar` recusa enquanto faltar alguma: a parte que ninguém olhou não some calada, e "olhei uma
+// amostra" não fecha rodada. É o mesmo mecanismo que fechou o
 // buraco da amostra no projeto grande, agora sem depender de stack: as partes vêm de .ronda/partes.json.
 //
 //   .ronda/dados/rodada.json     a rodada aberta (escopo, quando abriu, a versão do que está no ar)
@@ -69,6 +71,12 @@ export interface ItemOlhado {
   achados?: string[];
 }
 
+/**
+ * O motivo de pulada que é falta de tempo ou de vontade, e não um motivo real. A rodada é uma área até o fim: o que
+ * não coube nela não se pula, se olha (ou a área fica menor, com --area).
+ */
+const PULADA_SEM_MOTIVO_REAL = /(nesta rodada|não deu tempo|nao deu tempo|sem tempo|falta de tempo|por tempo|por brevidade|fica(?:m)? para (?:a )?(?:próxima|proxima|depois|outra)|próxima rodada|proxima rodada|outra rodada|depois eu|não priorizad[ao]|nao priorizad[ao]|baixa prioridade)/i;
+
 /** Confere e grava as olhadas (uma ou muitas de uma vez). Devolve os problemas; com problema, nada é gravado. */
 export function registrarOlhadas(itens: readonly ItemOlhado[], partes: Pick<Partes, 'partes'>, arquivo: string, opcoes: { agora?: Date; versao?: string } = {}): string[] {
   const ids = new Map(partes.partes.map((p) => [p.id, p]));
@@ -89,6 +97,10 @@ export function registrarOlhadas(itens: readonly ItemOlhado[], partes: Pick<Part
     }
     if ((it.resultado === 'pulada' || it.resultado === 'sem-vulnerabilidade') && !it.nota?.trim()) {
       problemas.push(`${onde}: ${it.resultado === 'pulada' ? 'pulada precisa do motivo' : '"sem vulnerabilidade" precisa dizer o que foi olhado'} (nota).`);
+      return;
+    }
+    if (it.resultado === 'pulada' && PULADA_SEM_MOTIVO_REAL.test(it.nota ?? '')) {
+      problemas.push(`${onde}: "${it.nota!.trim()}" não é motivo para pular. Pulada é só o que está fora do escopo ou não se aplica; o resto se olha nesta área, até o fim.`);
       return;
     }
     if ((it.resultado === 'vulneravel' || it.resultado === 'suspeita') && !it.achados?.some((a) => /^F-\d{3,}$/.test(a))) {
@@ -144,6 +156,16 @@ export function percentualConferido(
     else conferidas++;
   }
   return { total, conferidas, puladas, mudaram: velhas, pct: total ? Math.round((conferidas / total) * 100) : 0 };
+}
+
+/**
+ * A próxima área a inspecionar: a primeira da lista (a ordem é a do risco) que nunca foi inspecionada. As da rodada
+ * aberta e as pedidas em `menos` ficam de fora. Sem nenhuma, undefined: todas já foram inspecionadas uma vez, e o que
+ * falta é a desatualizada (o `producao` diz qual).
+ */
+export function proximaArea(partes: Pick<Partes, 'areas'>, inspecoes: readonly Pick<Inspection, 'area' | 'live'>[], menos: readonly string[] = []): AreaDoSistema | undefined {
+  const feitas = new Set(inspecoes.filter((i) => !i.live).map((i) => i.area));
+  return partes.areas.find((a) => !a.arquivada && !feitas.has(a.nome) && !menos.includes(a.nome));
 }
 
 /** Grava o registro de uma área (o painel lê daqui a data e a versão da última inspeção). */

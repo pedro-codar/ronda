@@ -1,7 +1,8 @@
 # O valor de negócio vem do pedido, e não do servidor (preço, status, papel)
 
 O servidor grava o valor que o cliente mandou num campo que só o servidor devia decidir (preço, desconto,
-status, papel, quantidade, empresa); vale onde a área grava dado ou chama função que recebe valor de negócio.
+status, papel, quantidade, empresa), ou confere só um lado do número (o máximo, sem o negativo e o zero); vale
+onde a área grava dado ou chama função que recebe valor de negócio.
 
 ## O que é
 
@@ -16,6 +17,13 @@ servidor aceita) e a função que recebe `total`, `status` ou `papel` por parâm
 Os casos mais próximos têm página própria: quem é o autor do registro
 ([autoria-forjada](autoria-forjada.md)) e o papel ou a empresa que vêm de um campo do perfil do usuário
 ([metadados-do-usuario](metadados-do-usuario.md)).
+
+Um terceiro jeito é o limite pela metade: o servidor confere o valor que veio, mas só de um lado. A quantidade
+não passa do estoque nem do máximo por pedido, e ninguém confere que ela é maior que zero; o desconto não passa
+de 100%, e ninguém confere que ele não é negativo. O valor negativo ou zero inverte a conta: o item com
+quantidade -5 desconta do total, o reembolso vira cobrança ao contrário, os pontos crescem a cada "resgate".
+Quantidade, valor, preço, desconto, parcela, pontos: todo número que vem do cliente e mexe no total pago precisa
+do limite de cima E do de baixo, conferidos no servidor.
 
 Um caso pede atenção à parte: o registro de saldo ou crédito (o crédito do cliente, o vale-troca, os
 pontos, a parcela dada como paga) que aceita gravação direta de quem usa o sistema. Esse registro devia
@@ -43,6 +51,12 @@ São exemplos do jeito de errar, não roteiro: o equivalente no projeto pode ter
   nem `diff().affectedKeys()`.
 - **API própria (Node, Next, Express):** o `Pedido.update(req.params.id, req.body)` que espalha o corpo
   inteiro no modelo (atribuição em massa), ou a rota de checkout que confia no `total` que o front calculou.
+
+O limite pela metade aparece assim: `if (quantidade > produto.estoque) return erro` sem o `quantidade < 1`; o
+esquema de validação com `max` e sem `min` (ou `z.number()` sem `.int().positive()`); a `check (quantidade <=
+10)` no banco sem o `> 0`; a regra do Firebase que compara `request.resource.data.qtd <= 10` e nada mais. Ao
+ler a rota que muda o carrinho, o pedido, o resgate ou o reembolso, procure as duas pontas da conferência de cada
+número: uma só é achado, mesmo quando a ponta que existe está certa.
 
 O registro de saldo ou crédito com escrita direta aparece assim: a tabela `creditos` com policy ou grant
 de `INSERT`/`UPDATE` para `authenticated`, quando o crédito só devia nascer de `cancelar_venda()`; no
@@ -124,6 +138,18 @@ No Firebase, a regra limita os campos que mudam (`request.resource.data.diff(res
 Numa API própria, a rota escolhe os campos aceitos (uma lista ou um esquema de validação) em vez de
 espalhar o corpo, e o total é recalculado no servidor.
 
+No limite pela metade, o conserto é a ponta que falta, no servidor, para cada número que mexe no total:
+
+```ts
+// a quantidade é inteira, pelo menos 1, e no máximo o que há em estoque
+if (!Number.isInteger(quantidade) || quantidade < 1 || quantidade > produto.estoque) {
+  return res.status(400).json({ erro: 'quantidade inválida' });
+}
+```
+
+No banco, a mesma regra vira `check (quantidade > 0)` ao lado da que já existe; no Firebase, a regra confere
+`request.resource.data.qtd is int && request.resource.data.qtd > 0`.
+
 No registro de saldo ou crédito, o conserto é tirar a escrita direta e deixar só a função que faz a
 operação: ela confere quem chama, calcula o valor a partir da venda, do cancelamento ou da troca, e grava o
 crédito por dentro.
@@ -146,6 +172,8 @@ própria, a rota de gravar crédito sai e o crédito é gravado dentro do servi�
   recusam o pedido que manda o campo: confira antes que a tela manda só o que edita.
 - Não troque a assinatura da função: o parâmetro que passa a ser ignorado continua aceito (com `default
   null`).
+- A `check` nova no banco falha na criação se já houver linha que a quebra (um carrinho com quantidade 0):
+  confira antes e acerte essas linhas na mesma migration, ou crie a `check` com `not valid` e valide depois.
 - Antes de tirar a escrita direta do saldo ou do crédito, procure quem grava a linha direto (o ajuste à mão
   do gerente, uma importação): esse caminho ganha uma função própria, com a conferência de papel, na mesma
   mudança.
@@ -154,7 +182,8 @@ própria, a rota de gravar crédito sai e o crédito é gravado dentro do servi�
 
 - **A tentativa recusada:** o mesmo `PATCH` (ou a mesma chamada de função) da mesma conta não muda o valor: a
   leitura depois, pelo dono da empresa A, mostra o desconto e o status de antes (ou o preço da tabela, não
-  o mandado); o crédito gravado direto é recusado, e o dono não o lê.
+  o mandado); o crédito gravado direto é recusado, e o dono não o lê; a quantidade negativa ou zero é recusada,
+  e o total lido depois é o de antes.
 - **O controle ainda passa:** o administrador da empresa A muda o status e o desconto pela mesma
   requisição e lê o valor novo; a recepção continua editando a observação e o horário; o fluxo da tela
   (agendar, pagar) grava o valor certo do começo ao fim; e a operação que gera o crédito (o cancelamento,

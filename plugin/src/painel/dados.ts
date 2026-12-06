@@ -101,6 +101,8 @@ export interface AreaNoPainel {
   suspeitas: AchadoNoPainel[];
   /** A área só aparece nos achados (não está na lista das partes). */
   foraDaLista?: boolean;
+  /** A próxima área que o /ronda inspeciona: a primeira da lista (a ordem do risco) ainda não inspecionada. */
+  proxima?: boolean;
 }
 
 export interface Situacao {
@@ -284,6 +286,9 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       ...(a.fora ? { foraDaLista: true } : {}),
     };
   });
+  // A próxima do /ronda: a primeira da lista, na ordem do risco, ainda não inspecionada (sem rodada aberta).
+  const proxima = rodada ? undefined : areas.find((x) => x.status === 'nunca' && !x.foraDaLista);
+  if (proxima) proxima.proxima = true;
   const peso = (a: AreaNoPainel) => ['vulneravel', 'em-inspecao', 'suspeitas', 'nunca', 'limpa'].indexOf(a.status) * 10 + Math.min(...[...a.vulnerabilidades, ...a.suspeitas].map((f) => ordemDoPerigo(f.perigo)), 9);
   areas.sort((x, y) => peso(x) - peso(y));
 

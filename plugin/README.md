@@ -10,11 +10,14 @@ Abra o Claude Code, cole a frase abaixo na conversa e, quando ele terminar, abra
 [pedro-codar.github.io/ronda](https://pedro-codar.github.io/ronda/) explica passo a passo, com o botão de copiar.
 
 ```text
-Instale o plugin Ronda para mim, seguindo estes passos:
+Instale o plugin Ronda para mim, seguindo estes passos. Ao terminar cada passo, me diga em uma linha o que fez e qual é o próximo.
 1. Confira se tenho o git e o Node 24 ou mais novo. Se faltar algum, me ajude a instalar, com explicações simples, e só depois siga.
-2. Rode `claude plugin marketplace add pedro-codar/ronda` e depois `claude plugin install ronda@ronda`. Se o comando `claude` não existir neste computador, me peça para digitar aqui `/plugin marketplace add pedro-codar/ronda` e depois `/plugin install ronda@ronda`.
-3. Ligue a atualização automática: no arquivo `~/.claude/settings.json`, dentro de `extraKnownMarketplaces`, deixe a entrada `"ronda": { "source": { "source": "github", "repo": "pedro-codar/ronda" }, "autoUpdate": true }`. Mescle com o que já existe no arquivo, sem apagar nada.
-4. No fim, me diga para abrir uma sessão nova do Claude Code (ou digitar `/reload-plugins`) e depois digitar `/ronda` na pasta do meu projeto.
+2. Rode `claude plugin marketplace add pedro-codar/ronda` e depois `claude plugin install ronda@ronda`. Se o comando `claude` não existir neste computador, me mostre num bloco de código, para eu copiar, os dois comandos que eu digito aqui na conversa, um de cada vez, com o @ comum do teclado (não troque por outro símbolo):
+   /plugin marketplace add pedro-codar/ronda
+   /plugin install ronda@ronda
+   Quando eu disser que digitei os dois, siga para o passo 3.
+3. Ligue a atualização automática: no arquivo de configurações deste Claude Code (normalmente `~/.claude/settings.json`; se a variável `CLAUDE_CONFIG_DIR` estiver definida, o `settings.json` dessa pasta), dentro de `extraKnownMarketplaces`, deixe a entrada `"ronda": { "source": { "source": "github", "repo": "pedro-codar/ronda" }, "autoUpdate": true }`. Mescle com o que já existe no arquivo, sem apagar nada.
+4. No fim, me diga que a instalação terminou e que não falta mais nada, e o que fazer agora: abrir uma sessão nova do Claude Code (ou digitar `/reload-plugins`) e depois digitar `/ronda` na pasta do meu projeto.
 ```
 
 A frase liga a atualização automática, para as versões novas chegarem sozinhas. Ela vem depois do `marketplace add`
@@ -37,9 +40,11 @@ Numa rodada, o Claude:
    com quem a usa, e põe nelas **as partes do sistema** (tabelas, coleções, rotas, funções, filas, buckets). O Ronda
    confere a lista contra o que o código mostra e cobra o que ficou de fora; a tela nova vira área nova, e a área
    cuja tela saiu do sistema é arquivada, com o histórico;
-4. percorre o **catálogo de vulnerabilidades** contra cada parte e cada regra, e registra o que achou. A rodada só
-   fecha quando cada parte foi olhada, ou pulada com o motivo: nada de "olhei uma amostra";
-5. **comprova** o que achou, com um sim só da pessoa: poucas requisições no sistema dela, com contas que o próprio
+4. inspeciona **uma área por vez, até o fim** (a primeira é a do dinheiro e dos dados pessoais): percorre o
+   **catálogo de vulnerabilidades** contra cada parte e cada regra da área, e registra o que achou. A rodada só fecha
+   quando cada parte foi olhada, ou pulada com um motivo real (fora do escopo, não se aplica): nada de "olhei uma
+   amostra" nem de "não deu tempo";
+5. **comprova** o que achou, na mesma rodada, com um sim só da pessoa: poucas requisições no sistema dela, com contas que o próprio
    Claude criar, sem apagar nem estragar nada e sem tocar em dado de cliente real. Cada comprovação fica gravada
    como evidência (o que quem tem direito vê e o que a outra conta conseguiu, sem segredo): "comprovada" só com ela;
 6. propõe o **conserto** no código, do jeito que o projeto já trabalha: agrupa por causa, das críticas para as
@@ -77,7 +82,10 @@ liga). Para atualizar na hora: `claude plugin update ronda@ronda`.
 
 ## Usar
 
-Abra o Claude Code na pasta do projeto e peça **`/ronda`** (ou "o meu projeto está seguro?"). O Claude não faz
+Abra o Claude Code na pasta do projeto e peça **`/ronda`** (ou "o meu projeto está seguro?"). Na primeira vez, o
+Claude monta o mapa do sistema inteiro, mostra as áreas no painel na ordem da importância e começa pela primeira.
+Cada `/ronda` é uma área inspecionada até o fim, com a comprovação, e termina dizendo a próxima ("Próxima:
+Pagamentos. Digite /ronda para seguir, ou peça outra área"). "Ronda, inspeciona a área X" escolhe a área. O Claude não faz
 pergunta técnica: decide e diz, em palavras simples, o que considerou. As únicas perguntas são o sim para as
 comprovações (uma vez só: "Posso fazer requisições no seu sistema, com contas que eu mesmo criar, para comprovar o
 que encontrei?") e, no conserto, o sim para a correção que muda o que alguém com direito faz ou pode quebrar algo
@@ -155,11 +163,11 @@ Quem chama é o Claude; a lista completa está em `node "${CLAUDE_PLUGIN_ROOT}/s
 | `producao [ver\|descobrir]` | descobre a branch de produção, faz o `git fetch` e tira o código dela para ler |
 | `negocio conferir\|ver` | confere e mostra o mapa do negócio |
 | `partes conferir\|ver` | confere a lista das partes contra o que o código mostra |
-| `rodada abrir\|olhei\|falta\|fechar\|ver` | a rodada e a cobertura; o `fechar` recusa enquanto faltar parte |
+| `rodada abrir\|olhei\|falta\|fechar\|ver` | uma área por rodada (sem `--area`, a próxima da lista); o `fechar` recusa enquanto faltar parte ou a comprovação, e diz a próxima área |
 | `evidencia grava\|ver` | a prova gravada de cada comprovação: o controle e a tentativa, sem segredo |
 | `achado novo\|muda\|correcao\|brief\|ver` | os achados: comprovada (com a evidência), confirmada pelo código ou suspeita forte (sempre com o motivo); o brief leva o conserto para outra sessão, e o commit do conserto com a linha `Ronda: F-NNN` no fim da mensagem é ligado sozinho (o `correcao` é para o commit sem ela) |
 | `pendencia nova\|lista\|responder\|resolver` | a decisão de negócio que espera a pessoa, sem parar a rodada |
-| `autorizar [ver\|retirar]` | o sim único para as comprovações |
+| `autorizar [--nao\|ver\|retirar]` | a resposta única à pergunta das comprovações (o não também fica gravado) |
 | `aprendi` | o aprendizado do projeto |
 | `painel` | o painel ao vivo: mostra o que está no ar e se atualiza enquanto estiver aberto |
 | `situacao [--abrir]` | a foto do painel e o placar; `--abrir` abre o painel ao vivo |

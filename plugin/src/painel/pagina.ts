@@ -116,6 +116,9 @@ export function fraseDasCorrecoes(n: number): string {
 /** A etiqueta da vulnerabilidade com o brief do conserto antigo e nenhuma correção ligada. */
 export const CONSERTO_EM_ANDAMENTO = 'Conserto em andamento?';
 
+/** A etiqueta da próxima área que o /ronda inspeciona. */
+export const PROXIMA_AREA = 'Próxima';
+
 /** A etiqueta da área cujo código mudou no ar depois da inspeção. */
 export const MUDOU_NO_AR = 'Mudou no ar, falta conferir';
 
@@ -125,14 +128,16 @@ function area(a: AreaNoPainel): string {
   const rodape = [contagem, partes, a.ultima ? `inspecionada em ${dia(a.ultima)}` : ''].filter(Boolean).join(' · ');
   const vazio =
     a.status === 'nunca'
-      ? 'Esta área ainda não foi inspecionada.'
+      ? a.proxima
+        ? 'Esta é a próxima área que o Ronda inspeciona: digite /ronda no Claude Code.'
+        : 'Esta área ainda não foi inspecionada.'
       : a.status === 'em-inspecao'
         ? 'A inspeção está em andamento: as vulnerabilidades aparecem aqui à medida que forem comprovadas.'
         : 'Nenhuma vulnerabilidade aberta até onde o Ronda olhou.';
-  const proximo = a.status === 'nunca' ? `Ronda, inspecione a área ${a.titulo}.` : a.vulnerabilidades.length ? `Ronda, corrija as vulnerabilidades da área ${a.titulo}.` : `Ronda, inspecione de novo a área ${a.titulo}.`;
+  const proximo = a.proxima ? '/ronda' : a.status === 'nunca' ? `Ronda, inspecione a área ${a.titulo}.` : a.vulnerabilidades.length ? `Ronda, corrija as vulnerabilidades da área ${a.titulo}.` : `Ronda, inspecione de novo a área ${a.titulo}.`;
   const foraDoAr = a.vulnerabilidades.filter((f) => f.publicacao === 'aguardando').length;
   return `<details class="area" data-id="area:${esc(a.nome)}">
-    <summary><span class="status ${CLASSE_DO_STATUS[a.status]}">${esc(ROTULO_DO_STATUS[a.status])}</span><span class="nome">${texto(a.titulo)}</span>${a.mudouNoAr ? `<span class="chip-velha">${esc(MUDOU_NO_AR)}</span>` : ''}${foraDoAr ? `<span class="chip-velha">${esc(fraseDasCorrecoes(foraDoAr))}</span>` : ''}<span class="rodape">${esc(rodape)}</span></summary>
+    <summary><span class="status ${CLASSE_DO_STATUS[a.status]}">${esc(ROTULO_DO_STATUS[a.status])}</span><span class="nome">${texto(a.titulo)}</span>${a.proxima ? `<span class="chip-velha">${esc(PROXIMA_AREA)}</span>` : ''}${a.mudouNoAr ? `<span class="chip-velha">${esc(MUDOU_NO_AR)}</span>` : ''}${foraDoAr ? `<span class="chip-velha">${esc(fraseDasCorrecoes(foraDoAr))}</span>` : ''}<span class="rodape">${esc(rodape)}</span></summary>
     <div class="area-corpo">
       ${a.descricao ? `<p class="explica">${texto(a.descricao)}</p>` : ''}
       ${a.atores.length ? `<p class="pequeno">Quem usa: ${a.atores.map(texto).join(', ')}.</p>` : ''}

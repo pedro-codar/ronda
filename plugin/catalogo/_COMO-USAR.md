@@ -61,6 +61,11 @@ Toda comprovação segue as mesmas regras, em toda classe (a [skill](../skills/r
    código do projeto: quem recebe o achado não precisa ser especialista para pedir ao Claude que aplique.
 5. Depois do conserto, **Como provar que fechou**: a mesma comprovação recusada e o controle ainda passando.
 
+O que chamou a atenção numa parte nunca é "visto e passado adiante": vira achado (confirmado pelo trecho, ou
+suspeita com o motivo) ou é descartado com o que o neutraliza, escrito na nota da parte. E todo número que vem do
+cliente e mexe no dinheiro tem as duas pontas conferidas (o máximo e o negativo ou zero), como toda biblioteca de
+login, token ou criptografia tem a versão conferida no lockfile.
+
 No fim da rodada, toda classe do catálogo aparece no relatório: testada (com os vereditos) ou não testada,
 com o motivo. O catálogo é piso, não teto: a vulnerabilidade que não cabe em nenhuma classe também se procura
 e se comprova pelas mesmas regras.
@@ -95,6 +100,7 @@ e se comprova pelas mesmas regras.
 | [injecao](injecao.md) | O que o usuário escreve vira parte do comando (injeção: SQL, filtro, banco de documentos, comando do sistema) | `leitura`, `diferencial` |
 | [xss-armazenado](xss-armazenado.md) | O que um usuário grava vira código na tela de outra pessoa (XSS armazenado) | `escrita` |
 | [csrf-cors-com-cookie](csrf-cors-com-cookie.md) | Outro site usa o login que está no navegador da pessoa (CSRF e CORS, só com login em cookie) | `leitura`, `escrita` |
+| [componente-vulneravel](componente-vulneravel.md) | A biblioteca de login, token ou criptografia está numa versão antiga com falha conhecida | `leitura` |
 
 O nome do arquivo é o id da classe: o código do Ronda e o `.ronda/` de cada projeto apontam para ele. Por
 isso algumas classes têm id com nome de ferramenta (`rls-`, `definer-`, `edge-`, `storage-`, `realtime-`)
