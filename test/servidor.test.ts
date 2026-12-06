@@ -7,8 +7,8 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { projetoDe, type Projeto } from '../src/comandos/comum.ts';
-import { abrirPainel, arquivoDoPainel, iniciarServidor, lerRegistro, painelDePe, SCRIPT_AO_VIVO, type ServidorDoPainel } from '../src/painel/servidor.ts';
+import { projetoDe, type Projeto } from '../plugin/src/comandos/comum.ts';
+import { abrirPainel, arquivoDoPainel, iniciarServidor, lerRegistro, painelDePe, SCRIPT_AO_VIVO, type ServidorDoPainel } from '../plugin/src/painel/servidor.ts';
 
 function projetoDeTeste(): Projeto {
   const raiz = mkdtempSync(join(tmpdir(), 'ronda-painel-'));

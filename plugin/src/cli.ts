@@ -24,7 +24,7 @@ import { NegocioInvalido } from './negocio.ts';
 import { PartesInvalidas } from './partes.ts';
 import { ConfigError } from './projeto.ts';
 
-/** A pasta do Ronda (a cópia instalada do plugin ou o repositório clonado). */
+/** A pasta do plugin (a cópia instalada ou a `plugin/` do repositório clonado). */
 export const RONDA_DIR = join(import.meta.dirname, '..');
 
 /** 0 ok, 1 erro, 2 uso, 3 recusado pela trava, 4 falta configuração, 6 a conferência achou o que corrigir. */

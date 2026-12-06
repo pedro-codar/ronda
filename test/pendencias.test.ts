@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { rodar, SAIDA } from '../src/cli.ts';
-import { lerPendencias, naCaixa, novaPendencia, PendenciaError, resolverPendencia, responderPendencia } from '../src/pendencias.ts';
+import { rodar, SAIDA } from '../plugin/src/cli.ts';
+import { lerPendencias, naCaixa, novaPendencia, PendenciaError, resolverPendencia, responderPendencia } from '../plugin/src/pendencias.ts';
 
 const raiz = mkdtempSync(join(tmpdir(), 'ronda-pendencias-'));
 after(() => rmSync(raiz, { recursive: true, force: true }));

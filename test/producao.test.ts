@@ -4,13 +4,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { addFinding, loadFindingStates, registrarCorrecao } from '../src/achados.ts';
-import { gravarInspecao, registrarOlhadas } from '../src/cobertura.ts';
-import { runPartes } from '../src/comandos/mapa.ts';
-import { runProducao } from '../src/comandos/producao.ts';
-import { runSituacao } from '../src/comandos/situacao.ts';
-import { lerSituacao } from '../src/painel/dados.ts';
-import { paginaDaSituacao } from '../src/painel/pagina.ts';
+import { addFinding, loadFindingStates, registrarCorrecao } from '../plugin/src/achados.ts';
+import { gravarInspecao, registrarOlhadas } from '../plugin/src/cobertura.ts';
+import { runPartes } from '../plugin/src/comandos/mapa.ts';
+import { runProducao } from '../plugin/src/comandos/producao.ts';
+import { runSituacao } from '../plugin/src/comandos/situacao.ts';
+import { lerSituacao } from '../plugin/src/painel/dados.ts';
+import { paginaDaSituacao } from '../plugin/src/painel/pagina.ts';
 import {
   areasDesatualizadas,
   branchesDoPush,
@@ -27,8 +27,8 @@ import {
   sinaisDoWorkflow,
   tocaAArea,
   type CodigoLido,
-} from '../src/producao.ts';
-import { abrirPasta } from '../src/projeto.ts';
+} from '../plugin/src/producao.ts';
+import { abrirPasta } from '../plugin/src/projeto.ts';
 import { evidenciaDeTeste } from './apoio.ts';
 
 const BASE = `create table public.contas (id uuid primary key, dona uuid);

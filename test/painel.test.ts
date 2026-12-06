@@ -5,15 +5,15 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { addFinding, DANGERS, O_QUE_DEFINE_A_GRAVIDADE, registrarCorrecao } from '../src/achados.ts';
-import { registrarOlhadas } from '../src/cobertura.ts';
-import { runSituacao } from '../src/comandos/situacao.ts';
-import { lerSituacao } from '../src/painel/dados.ts';
-import { AVISO_DO_LIMITE, FRASES, paginaDaSituacao, texto } from '../src/painel/pagina.ts';
-import { aprender } from '../src/aprendizado.ts';
-import { autorizar } from '../src/autorizacao.ts';
-import { novaPendencia } from '../src/pendencias.ts';
-import { abrirPasta } from '../src/projeto.ts';
+import { addFinding, DANGERS, O_QUE_DEFINE_A_GRAVIDADE, registrarCorrecao } from '../plugin/src/achados.ts';
+import { registrarOlhadas } from '../plugin/src/cobertura.ts';
+import { runSituacao } from '../plugin/src/comandos/situacao.ts';
+import { lerSituacao } from '../plugin/src/painel/dados.ts';
+import { AVISO_DO_LIMITE, FRASES, paginaDaSituacao, texto } from '../plugin/src/painel/pagina.ts';
+import { aprender } from '../plugin/src/aprendizado.ts';
+import { autorizar } from '../plugin/src/autorizacao.ts';
+import { novaPendencia } from '../plugin/src/pendencias.ts';
+import { abrirPasta } from '../plugin/src/projeto.ts';
 import { evidenciaDeTeste } from './apoio.ts';
 
 const agora = new Date('2026-12-04T12:00:00Z');
@@ -362,6 +362,6 @@ test('o placar por gravidade: as comprovadas em aberto, a soma igual ao cartão,
 });
 
 test('a frase de cada gravidade é a mesma na skill e no painel', () => {
-  const skill = readFileSync(join(import.meta.dirname, '..', 'skills', 'ronda', 'SKILL.md'), 'utf8');
+  const skill = readFileSync(join(import.meta.dirname, '..', 'plugin', 'skills', 'ronda', 'SKILL.md'), 'utf8');
   for (const g of DANGERS) assert.ok(skill.includes(`\`${g}\`: ${O_QUE_DEFINE_A_GRAVIDADE[g]}`), g);
 });

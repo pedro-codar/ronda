@@ -13,8 +13,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 
+/** A raiz do repositório (onde ficam os sistemas-exemplo) e a pasta do plugin, que é o que se instala. */
 const RONDA = join(import.meta.dirname, '..');
-const CLI = join(RONDA, 'src', 'cli.ts');
+const PLUGIN = join(RONDA, 'plugin');
+const CLI = join(PLUGIN, 'src', 'cli.ts');
 const PORTA = 56381;
 
 function git(dir: string, ...args: string[]): string {
@@ -304,7 +306,7 @@ test('a linha de comando: ajuda, versão, comando desconhecido e uso errado', ()
   assert.match(ronda(proj, 'ajuda').saida, /O Claude inspeciona; o Ronda guarda e mostra/);
   const v = ronda(proj, 'versao');
   assert.equal(v.codigo, 0);
-  assert.equal(v.saida.trim(), `ronda ${JSON.parse(readFileSync(join(RONDA, '.claude-plugin', 'plugin.json'), 'utf8')).version}`);
+  assert.equal(v.saida.trim(), `ronda ${JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version}`);
   assert.equal(ronda(proj, 'laboratorio').codigo, 2);
   assert.equal(ronda(proj, 'achado', 'novo', '--parte', 'x').codigo, 2);
   assert.equal(ronda(proj, 'rodada', 'abrir', '--opcao-que-nao-existe').codigo, 2);

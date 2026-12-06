@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { classesDoCatalogo } from '../src/catalogo.ts';
+import { classesDoCatalogo } from '../plugin/src/catalogo.ts';
 
 /**
  * O catálogo é o conhecimento que a inspeção e o conserto leem: toda classe de falha precisa ter as mesmas
  * seções, na mesma ordem, para o Claude achar o que procura sem ler a página inteira. Este teste garante a
  * forma; o conteúdo é revisado na PR.
  */
-const CATALOGO = join(import.meta.dirname, '..', 'catalogo');
+const CATALOGO = join(import.meta.dirname, '..', 'plugin', 'catalogo');
 const MODELO = '_MODELO.md';
 const INDICE = '_COMO-USAR.md';
 const PROVAS = ['leitura', 'diferencial', 'enumeracao', 'limite', 'escrita'];
