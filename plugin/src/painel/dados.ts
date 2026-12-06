@@ -9,7 +9,7 @@ import { DANGERS, ehSuspeita, estaAberto, loadFindingStates, loadInspections, ni
 import { erroAtual, lerAtualizacao, type ErroDaAtualizacao } from '../atualizacao.ts';
 import { lerAutorizacao } from '../autorizacao.ts';
 import { PASTA_DOS_BRIEFS } from '../brief.ts';
-import { lerCobertura, lerRodada, percentualConferido } from '../cobertura.ts';
+import { lerCobertura, lerRodada, percentualConferido, proximaArea } from '../cobertura.ts';
 import { lerEvidencias, passoEmTexto, type Evidencia } from '../evidencia.ts';
 import { areasAntigas, olhadasAntigas } from '../legado.ts';
 import { estadoDaRegra, lerNegocio, type EstadoDaRegra } from '../negocio.ts';
@@ -20,14 +20,31 @@ import { caminhos, nomeDoProjeto, type Pasta } from '../projeto.ts';
 import { areasParaConferir, versoesInspecionadas } from '../comandos/producao.ts';
 import { fichasDoCatalogo } from './catalogo.ts';
 
-export type StatusDaArea = 'vulneravel' | 'suspeitas' | 'limpa' | 'em-inspecao' | 'nunca';
+/**
+ * O estado da área vem da cobertura, não só da data da inspeção: sem nenhuma parte conferida, "Não inspecionada";
+ * com parte sem conferir, "Inspeção incompleta"; "Nenhuma vulnerabilidade encontrada" só com todas conferidas.
+ */
+export type StatusDaArea = 'vulneravel' | 'suspeitas' | 'limpa' | 'incompleta' | 'em-inspecao' | 'nunca';
 export const ROTULO_DO_STATUS: Record<StatusDaArea, string> = {
   vulneravel: 'Vulnerável',
   suspeitas: 'Com suspeitas',
   limpa: 'Nenhuma vulnerabilidade encontrada',
+  incompleta: 'Inspeção incompleta',
   'em-inspecao': 'Em inspeção',
   nunca: 'Não inspecionada',
 };
+
+/** O selo da área, com o nível pelo nome (comprovada ao vivo, confirmada pelo código) e a inspeção incompleta. */
+export function seloDaArea(a: Pick<AreaNoPainel, 'status' | 'partes' | 'olhadas' | 'vulnerabilidades'>): string {
+  const incompleta = a.partes > 0 && a.olhadas < a.partes;
+  if (a.status === 'vulneravel') {
+    const nivel = a.vulnerabilidades.some((f) => f.nivel === 'comprovada') ? 'comprovada ao vivo' : 'confirmada pelo código';
+    return `Vulnerável · ${nivel}${incompleta ? ' · inspeção incompleta' : ''}`;
+  }
+  if (a.status === 'suspeitas') return `Com suspeitas${incompleta ? ' · inspeção incompleta' : ''}`;
+  if (a.status === 'incompleta') return `Inspeção incompleta · ${a.olhadas} de ${a.partes}`;
+  return ROTULO_DO_STATUS[a.status];
+}
 
 /**
  * A última leitura do ar: quando deu certo (ou, sem leitura nenhuma, quando o painel foi gerado) e, se a última
@@ -89,6 +106,8 @@ export interface AreaNoPainel {
   /** As regras do negócio que valem nesta área. */
   regras: Array<{ id: string; texto: string; estado: EstadoDaRegra }>;
   status: StatusDaArea;
+  /** O que o selo diz: o estado, o nível da vulnerabilidade e a inspeção incompleta (seloDaArea). */
+  selo: string;
   /** Partes da área e quantas estão conferidas na versão do ar (sem a pulada e sem a que mudou depois da olhada). */
   partes: number;
   olhadas: number;
@@ -101,6 +120,8 @@ export interface AreaNoPainel {
   suspeitas: AchadoNoPainel[];
   /** A área só aparece nos achados (não está na lista das partes). */
   foraDaLista?: boolean;
+  /** A próxima área que o /ronda inspeciona: a primeira da lista (a ordem do risco) ainda não inspecionada. */
+  proxima?: boolean;
 }
 
 export interface Situacao {
@@ -111,11 +132,13 @@ export interface Situacao {
   ar: { frase: string; codigo?: CodigoLido; publicadoEm?: string };
   autorizacao?: { data: string; por: string };
   /**
+   * vulnerabilidades: as abertas, que são as comprovadas ao vivo (com a requisição gravada) mais as confirmadas pelo
+   * código (o trecho prova sozinho); o topo mostra cada nível pelo nome.
    * aguardandoPublicacao: as vulnerabilidades corrigidas no código que ainda não estão no ar (o aviso do topo).
    * porGravidade: as mesmas vulnerabilidades comprovadas em aberto do primeiro cartão, por gravidade (o placar);
    * semGravidade: as que não têm gravidade anotada (achado antigo), para a soma bater com o cartão.
    */
-  numeros: { vulnerabilidades: number; suspeitas: number; aguardandoPublicacao: number; porGravidade: Record<Danger, number>; semGravidade: number };
+  numeros: { vulnerabilidades: number; comprovadas: number; confirmadas: number; suspeitas: number; aguardandoPublicacao: number; porGravidade: Record<Danger, number>; semGravidade: number };
   /** O sistema conferido na versão do ar: `mudaram` são as partes olhadas cujo código mudou no ar depois da olhada. */
   conferido: { pct: number; conferidas: number; total: number; puladas: number; mudaram: number };
   areas: AreaNoPainel[];
@@ -265,7 +288,24 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
     const ultima = [...inspecoes.filter((i) => i.area === a.nome && !i.live).map((i) => i.date), ...(antigas.get(a.nome) ? [antigas.get(a.nome)!.fim] : [])].sort().at(-1);
     const emRodada = rodada?.areas.includes(a.nome) ?? false;
     const mudou = Boolean(desatualizadas.get(a.nome)) || partesDaArea.some((x) => partesVelhas.has(x.id));
-    const status: StatusDaArea = vulnerabilidades.length ? 'vulneravel' : emRodada ? 'em-inspecao' : suspeitas.length ? 'suspeitas' : ultima ? 'limpa' : 'nunca';
+    // Com a lista das partes, a cobertura decide: a data da inspeção sozinha não diz que a área foi olhada.
+    const semConferir = partesDaArea.length > 0 && olhadas < partesDaArea.length;
+    // Nunca olhada: nenhuma parte tem olhada (a pulada não conta). A que mudou no ar depois da olhada foi olhada antes.
+    const nuncaOlhada = partesDaArea.length > 0 && partesDaArea.every((x) => !cob.olhadas[x.id] || cob.olhadas[x.id]!.resultado === 'pulada');
+    const status: StatusDaArea = vulnerabilidades.length
+      ? 'vulneravel'
+      : emRodada
+        ? 'em-inspecao'
+        : suspeitas.length
+          ? 'suspeitas'
+          : nuncaOlhada
+            ? 'nunca'
+            : semConferir
+              ? 'incompleta'
+              : ultima
+                ? 'limpa'
+                : 'nunca';
+    const base = { status, partes: partesDaArea.length, olhadas, vulnerabilidades };
     return {
       nome: a.nome,
       titulo: a.titulo,
@@ -274,9 +314,10 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       atores: (a.atores ?? []).map((x) => atorNome.get(x) ?? x),
       regras: daArea.map((r) => ({ id: r.id, texto: r.texto, estado: estadoDaRegra(r, (id) => porId.get(id)) })),
       status,
+      selo: seloDaArea(base),
       partes: partesDaArea.length,
       olhadas,
-      ...(ultima ? { ultima } : {}),
+      ...(ultima && !nuncaOlhada ? { ultima } : {}),
       ...(desatualizadas.get(a.nome) ? { desatualizada: desatualizadas.get(a.nome)! } : {}),
       mudouNoAr: Boolean(ultima) && mudou,
       vulnerabilidades,
@@ -284,7 +325,11 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       ...(a.fora ? { foraDaLista: true } : {}),
     };
   });
-  const peso = (a: AreaNoPainel) => ['vulneravel', 'em-inspecao', 'suspeitas', 'nunca', 'limpa'].indexOf(a.status) * 10 + Math.min(...[...a.vulnerabilidades, ...a.suspeitas].map((f) => ordemDoPerigo(f.perigo)), 9);
+  // A próxima do /ronda: a primeira da lista, na ordem do risco, ainda não inspecionada (sem rodada aberta).
+  const nomeDaProxima = rodada || !partes ? undefined : proximaArea(partes, inspecoes, [], cob)?.nome;
+  const proxima = nomeDaProxima ? areas.find((x) => x.nome === nomeDaProxima) : !partes && !rodada ? areas.find((x) => x.status === 'nunca' && !x.foraDaLista) : undefined;
+  if (proxima) proxima.proxima = true;
+  const peso = (a: AreaNoPainel) => ['vulneravel', 'em-inspecao', 'suspeitas', 'incompleta', 'nunca', 'limpa'].indexOf(a.status) * 10 + Math.min(...[...a.vulnerabilidades, ...a.suspeitas].map((f) => ordemDoPerigo(f.perigo)), 9);
   areas.sort((x, y) => peso(x) - peso(y));
 
   const vulns = abertos.filter((f) => f.nivel !== 'suspeita forte');
@@ -301,6 +346,8 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
     ...(autorizacao ? { autorizacao: { data: autorizacao.data, por: autorizacao.por } } : {}),
     numeros: {
       vulnerabilidades: emAberto.length,
+      comprovadas: emAberto.filter((f) => f.nivel === 'comprovada').length,
+      confirmadas: emAberto.filter((f) => f.nivel === 'confirmada pelo código').length,
       suspeitas: abertos.filter((f) => f.nivel === 'suspeita forte').length,
       aguardandoPublicacao: vulns.filter((f) => f.publicacao === 'aguardando').length,
       porGravidade: Object.fromEntries(DANGERS.map((g) => [g, emAberto.filter((f) => f.perigo === g).length])) as Record<Danger, number>,

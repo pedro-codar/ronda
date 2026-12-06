@@ -80,9 +80,16 @@ test('os três cartões, o aviso das correções fora do ar, o status de cada á
 
   const s = lerSituacao(abrirPasta(p.raiz), { agora, semGit: true });
   assert.equal(s.projeto, 'Escola On-line');
-  assert.deepEqual(s.numeros, { vulnerabilidades: 1, suspeitas: 1, aguardandoPublicacao: 1, porGravidade: { critico: 0, alto: 1, medio: 0, baixo: 0 }, semGravidade: 0 });
+  assert.deepEqual(s.numeros, { vulnerabilidades: 1, comprovadas: 1, confirmadas: 0, suspeitas: 1, aguardandoPublicacao: 1, porGravidade: { critico: 0, alto: 1, medio: 0, baixo: 0 }, semGravidade: 0 });
   assert.deepEqual(Object.fromEntries(s.areas.map((a) => [a.nome, a.status])), { notas: 'vulneravel', turmas: 'suspeitas', pagamentos: 'vulneravel', mural: 'limpa' });
   assert.deepEqual(s.conferido, { total: 4, conferidas: 2, puladas: 0, mudaram: 0, pct: 50 });
+  // O selo diz o nível e se a inspeção ficou incompleta (Pagamentos tem a parte sem conferir).
+  assert.deepEqual(Object.fromEntries(s.areas.map((a) => [a.nome, a.selo])), {
+    notas: 'Vulnerável · comprovada ao vivo',
+    turmas: 'Com suspeitas · inspeção incompleta',
+    pagamentos: 'Vulnerável · comprovada ao vivo · inspeção incompleta',
+    mural: 'Nenhuma vulnerabilidade encontrada',
+  });
   // R-1 estava de pé no mapa, mas o achado aberto e comprovado diz que quebrou.
   assert.deepEqual(Object.fromEntries(s.areas.flatMap((a) => a.regras.map((r) => [r.id, r.estado]))), { 'R-1': 'quebrada', 'R-2': 'nao-testada', 'R-3': 'de-pe' });
   assert.equal(s.areas.find((a) => a.nome === 'turmas')!.suspeitas[0]!.pedido, 'Ronda, comprove a suspeita F-002 (Um professor muda a nota de outra turma).');
@@ -96,8 +103,8 @@ test('os três cartões, o aviso das correções fora do ar, o status de cada á
   assert.doesNotMatch(html, /Sem vulnerabilidades/);
   assert.match(AVISO_DO_LIMITE, /não garante que o sistema esteja livre de vulnerabilidades: uma área sem achados quer dizer que nada foi encontrado, não que nada exista\./);
   assert.match(html, /<footer class="pequeno"><p class="limite">O Ronda aponta as vulnerabilidades que encontrou nas partes que inspecionou, [^<]+ serviços de terceiros podem trazer riscos que ele não viu\.<\/p>Gerado pelo Ronda 1\.0\.0 em /);
-  // Os três cartões numa linha: comprovadas, suspeitas e o sistema conferido, com a barra e de quantas partes.
-  assert.equal((html.match(/<div class="numero">/g) ?? []).length, 3);
+  // Os quatro cartões numa linha: comprovadas ao vivo, confirmadas pelo código, suspeitas e o sistema conferido.
+  assert.equal((html.match(/<div class="numero">/g) ?? []).length, 4);
   assert.match(html, /<div class="numero"><b>50%<\/b><span>sistema conferido<\/span><div class="trilho"><div class="cheio" style="width:50%"><\/div><\/div><span>2 de 4 partes do sistema<\/span><\/div>/);
   // A corrigida que não está no ar: o aviso no topo e a etiqueta na linha da área, não um cartão.
   assert.match(html, /<p class="publicacao">1 vulnerabilidade corrigida no código ainda não está no ar\.<\/p>/);
@@ -106,6 +113,42 @@ test('os três cartões, o aviso das correções fora do ar, o status de cada á
   assert.doesNotMatch(html, /corrigidas?, aguardando publicação|Evolução|Negócio conhecido|Vulnerabilidades fechadas/);
   // Tudo fechado ao abrir, mesmo a primeira área vulnerável.
   assert.doesNotMatch(html, /<details[^>]*\sopen/);
+});
+
+test('o selo segue a cobertura: 0 conferidas é "Não inspecionada", parte sem conferir é "Inspeção incompleta", e o nível vem pelo nome', () => {
+  const p = projeto();
+  const ids = (area: string, n: number) => Array.from({ length: n }, (_, i) => ({ id: `${area} ${i + 1}`, tipo: 'rota', nome: `GET /${area}/${i + 1}`, area }));
+  const lista = { versao: 1, areas: ['arquivos', 'carteira', 'pagamento', 'login', 'perfil'].map((nome) => ({ nome, titulo: nome[0]!.toUpperCase() + nome.slice(1) })), partes: [...ids('arquivos', 5), ...ids('carteira', 8), ...ids('pagamento', 10), ...ids('login', 2), ...ids('perfil', 2)] };
+  writeFileSync(join(p.ronda, 'partes.json'), JSON.stringify(lista));
+  const olhar = (area: string, n: number) => registrarOlhadas(ids(area, n).map((x) => ({ parte: x.id, resultado: 'sem-vulnerabilidade', nota: 'lida no código' })), lista, join(p.dados, 'cobertura.json'), { agora });
+  olhar('pagamento', 5);
+  olhar('login', 2);
+  olhar('perfil', 1);
+  // Inspecionadas todas (a data existe), mas a cobertura é que diz o que foi olhado.
+  mkdirSync(join(p.dados, 'inspecoes'));
+  for (const a of lista.areas) writeFileSync(join(p.dados, 'inspecoes', `2026-12-04-${a.nome}.json`), JSON.stringify({ date: '2026-12-04T11:00:00Z', area: a.nome, scope: 'área', who: 'teste' }));
+  // Só confirmada pelo código: o topo não diz "comprovada".
+  addFinding({ target: 'perfil 2', area: 'perfil', attacker: 'cliente', danger: 'alto', nivel: 'confirmada pelo código', prova: 'a rota busca o perfil pelo id sem filtrar pelo dono', texto: { titulo: 'Um cliente vê o perfil de outro' } }, p.files);
+
+  const s = lerSituacao(abrirPasta(p.raiz), { agora, semGit: true });
+  const por = Object.fromEntries(s.areas.map((a) => [a.nome, a]));
+  assert.equal(por.arquivos!.selo, 'Não inspecionada');
+  assert.equal(por.arquivos!.ultima, undefined, 'sem "inspecionada em" com 0 partes conferidas');
+  assert.equal(por.carteira!.selo, 'Não inspecionada');
+  assert.equal(por.pagamento!.selo, 'Inspeção incompleta · 5 de 10');
+  assert.equal(por.login!.selo, 'Nenhuma vulnerabilidade encontrada');
+  assert.equal(por.perfil!.selo, 'Vulnerável · confirmada pelo código · inspeção incompleta');
+  assert.deepEqual([s.numeros.vulnerabilidades, s.numeros.comprovadas, s.numeros.confirmadas], [1, 0, 1]);
+  // A próxima do /ronda é a primeira da lista com parte nunca olhada.
+  assert.deepEqual(s.areas.filter((a) => a.proxima).map((a) => a.nome), ['arquivos']);
+
+  const html = paginaDaSituacao(s);
+  assert.match(html, /<b>0<\/b><span>vulnerabilidades comprovadas ao vivo<\/span>/);
+  assert.match(html, /<b>1<\/b><span>confirmada pelo código, sem teste ao vivo<\/span>/);
+  assert.match(html, /<span class="status st-nunca">Não inspecionada<\/span><span class="nome">Arquivos<\/span><span class="chip-velha">Próxima<\/span><span class="rodape">0 de 5 partes conferidas<\/span>/);
+  assert.match(html, /<span class="status st-suspeitas">Inspeção incompleta · 5 de 10<\/span>/);
+  assert.match(html, /1 confirmada pelo código<\/p>/);
+  assert.doesNotMatch(html, /Vulnerabilidade é o que foi comprovado/);
 });
 
 test('o aviso e a etiqueta no plural; sem correção fora do ar, nada aparece', () => {
@@ -149,6 +192,10 @@ test('um .ronda/ da 0.x (achados antigos e o mapa de áreas antigo) abre no pain
   const html = readFileSync(join(p.dados, 'situacao.html'), 'utf8');
   assert.match(html, /Outra conta lê as tarefas/);
   assert.match(html, /Não inspecionada/);
+  // A primeira área ainda não inspecionada é a próxima do /ronda.
+  assert.deepEqual(s.areas.filter((a) => a.proxima).map((a) => a.nome), ['agenda']);
+  assert.match(html, /<span class="nome">Agenda<\/span><span class="chip-velha">Próxima<\/span>/);
+  assert.match(html, /digite \/ronda no Claude Code/);
 });
 
 test('arquivo estragado vira aviso no painel, não erro', () => {
@@ -214,7 +261,8 @@ test('o painel enxuto: o ar no topo, o sim que falta, os três cartões, as áre
   assert.match(html, /Autorize as comprovações para transformar 1 suspeita em certeza\./);
   assert.ok(html.includes(FRASES.autorizar));
   // Os três cartões.
-  assert.match(html, /<b>0<\/b><span>vulnerabilidades comprovadas<\/span>/);
+  assert.match(html, /<b>0<\/b><span>vulnerabilidades comprovadas ao vivo<\/span>/);
+  assert.match(html, /<b>0<\/b><span>confirmadas pelo código, sem teste ao vivo<\/span>/);
   assert.match(html, /<b>1<\/b><span>suspeita, falta comprovar<\/span>/);
   assert.match(html, /<b>50%<\/b><span>sistema conferido<\/span>/);
   assert.match(html, /<span>1 de 2 partes do sistema<\/span><span class="extra">1 ficou de fora, com o motivo anotado<\/span>/);
@@ -336,7 +384,8 @@ test('o placar por gravidade: as comprovadas em aberto, a soma igual ao cartão,
   assert.equal(soma, s.numeros.vulnerabilidades);
 
   const html = paginaDaSituacao(s);
-  assert.match(html, /<b>5<\/b><span>vulnerabilidades comprovadas<\/span>/);
+  assert.match(html, /<b>4<\/b><span>vulnerabilidades comprovadas ao vivo<\/span>/);
+  assert.match(html, /<b>1<\/b><span>confirmada pelo código, sem teste ao vivo<\/span>/);
   // Os quatro cartões, na ordem, com a contagem; o zero aparece, discreto; o 1 no singular.
   const cartoes = [...html.matchAll(/<div class="grav g-(\w+)( zero)?"><b>(\d+)<\/b><span class="grav-nome">([^<]+)<\/span>/g)].map((m) => [m[1], m[3], m[4], Boolean(m[2])]);
   assert.deepEqual(cartoes, [
@@ -358,7 +407,7 @@ test('o placar por gravidade: as comprovadas em aberto, a soma igual ao cartão,
   // Achado antigo sem gravidade: fica fora dos quatro, mas a página diz, e a soma ainda bate.
   const antigo = lerSituacao(abrirPasta(p.raiz), { agora, semGit: true });
   antigo.numeros.semGravidade = 1;
-  assert.match(paginaDaSituacao(antigo), /1 vulnerabilidade comprovada está sem gravidade anotada\./);
+  assert.match(paginaDaSituacao(antigo), /1 vulnerabilidade está sem gravidade anotada\./);
 });
 
 test('a frase de cada gravidade é a mesma na skill e no painel', () => {

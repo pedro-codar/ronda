@@ -25,7 +25,7 @@ export function runSituacao(pasta: string | undefined, o: OpcoesDaSituacao, out:
   const s = gravarPainel(p, o);
   const n = s.numeros;
   out(
-    `${n.vulnerabilidades ? plural(n.vulnerabilidades, 'vulnerabilidade comprovada', 'vulnerabilidades comprovadas') : 'Nenhuma vulnerabilidade comprovada aberta'}, ${plural(n.suspeitas, 'suspeita', 'suspeitas')}.${n.aguardandoPublicacao ? ` ${fraseDasCorrecoes(n.aguardandoPublicacao)}.` : ''} ${s.conferido.pct}% do sistema conferido.`,
+    `${n.vulnerabilidades ? `${plural(n.vulnerabilidades, 'vulnerabilidade aberta', 'vulnerabilidades abertas')} (${n.comprovadas} comprovada${n.comprovadas === 1 ? '' : 's'} ao vivo, ${n.confirmadas} confirmada${n.confirmadas === 1 ? '' : 's'} pelo código)` : 'Nenhuma vulnerabilidade aberta'}, ${plural(n.suspeitas, 'suspeita', 'suspeitas')}.${n.aguardandoPublicacao ? ` ${fraseDasCorrecoes(n.aguardandoPublicacao)}.` : ''} ${s.conferido.pct}% do sistema conferido.`,
   );
   for (const a of s.avisos) out(`Aviso: ${a}`);
   out(`Foto do painel: ${p.arquivos.situacao}${o.abrir ? '' : ' (ao vivo: painel)'}`);

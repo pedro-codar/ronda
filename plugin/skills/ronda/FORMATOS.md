@@ -67,7 +67,8 @@ mostra. Depois de escrever, rode `ronda negocio conferir` e `ronda partes confer
   o id dela; inspecionar a área testa essas regras.
 - `arquivada`: a área cuja tela saiu do sistema. Sai do painel e da cobertura; o histórico (achados, inspeções)
   fica. O que continua no código passa para outra área.
-- A ordem da lista é a ordem do risco: o "inspeciona tudo" vai nela, o dinheiro e o dado sensível primeiro.
+- A ordem da lista é a ordem do risco, o dinheiro e o dado sensível primeiro: o `/ronda` segue nela, uma área por
+  rodada (`rodada abrir` sem `--area` abre a primeira ainda não inspecionada), e o painel mostra a próxima.
 - `nome` da parte é como está no código: é o que o `partes conferir` procura. `onde` liga a mudança no ar à área.
 - Toda parte está numa área; o que vale para o sistema todo (login, cadastro, chaves) vai para `projeto-inteiro`.
 - Parte que o inventário não enxerga (uma fila, uma integração) também entra, se guarda ou move dado.

@@ -1,17 +1,24 @@
-// `ronda rodada abrir|olhei|falta|fechar|ver`: a rodada de inspeção, com a cobertura.
+// `ronda rodada abrir|olhei|falta|fechar|ver`: a rodada de inspeção, com a cobertura. Uma rodada é uma área (ou
+// poucas, se forem pequenas), inspecionada até o fim, com a comprovação ao vivo dentro dela.
 //
-//   abrir  [--area a,b]           abre a rodada (sem --area: o sistema inteiro). Precisa das partes e do mapa do
+//   abrir  [--area a,b]           abre a rodada. Sem --area: a próxima área da lista (a primeira nunca
+//                                 inspecionada; a lista está na ordem do risco). Precisa das partes e do mapa do
 //                                 negócio conferidos.
 //   olhei  --arquivo <json>       registra o que foi olhado: [{ parte, resultado, nota, achados }]
 //   olhei  --parte X --resultado R --nota "..." [--achado F-NNN]
 //   falta                         as partes do escopo que ainda não foram olhadas nem puladas
-//   fechar                        recusa (código 6) enquanto faltar parte; senão grava a inspeção de cada área e
-//                                 lembra o fechamento (as regras, o que o Ronda aprendeu)
-//   ver                           a rodada aberta e a cobertura de todas as partes
+//   fechar [--sem-comprovar "…"]  recusa (código 6) enquanto faltar parte, e enquanto houver achado da rodada sem
+//                                 comprovação ao vivo sem motivo (sem a resposta à pergunta única, ou com o sim e
+//                                 nenhuma evidência gravada na rodada). Grava a inspeção de cada área, diz as
+//                                 palavras certas de cada nível, lembra o fechamento e diz a próxima área
+//   ver                           a rodada aberta, a cobertura de todas as partes e a próxima área
 import { readFileSync, rmSync } from 'node:fs';
-import { estaAberto, ehSuspeita, whoIsRunning } from '../achados.ts';
+import { estaAberto, ehSuspeita, loadInspections, nivelDe, whoIsRunning, type Nivel } from '../achados.ts';
 import { lerAprendizado } from '../aprendizado.ts';
-import { faltamNaRodada, gravarInspecao, lerCobertura, lerRodada, partesDoEscopo, percentualConferido, registrarOlhadas, type ItemOlhado, type RodadaAberta } from '../cobertura.ts';
+import { lerAutorizacao, lerRecusa, PERGUNTA_DA_AUTORIZACAO } from '../autorizacao.ts';
+import { faltamNaRodada, gravarInspecao, lerCobertura, lerRodada, partesDoEscopo, percentualConferido, proximaArea, registrarOlhadas, type ItemOlhado, type RodadaAberta } from '../cobertura.ts';
+import { lerEvidencias } from '../evidencia.ts';
+import { mascarar } from '../guard.ts';
 import { writeFileAtomic } from '../lock.ts';
 import { estadoDaRegra } from '../negocio.ts';
 import { areasAtivas, type Candidato } from '../partes.ts';
@@ -28,6 +35,8 @@ export interface OpcoesDaRodada {
   resultado?: string;
   nota?: string;
   achados?: string[];
+  /** No fechar: por que a rodada termina sem comprovação ao vivo (o sistema não está no ar). */
+  semComprovar?: string;
   agora?: Date;
   /** Nos testes: o inventário. */
   candidatos?: Candidato[];
@@ -56,19 +65,31 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
         return SAIDA_COM_PROBLEMA;
       }
       const ativas = areasAtivas(partes.areas);
-      // Sem --area: o sistema inteiro, na ordem da lista (o mapa põe primeiro o que mexe com dinheiro e dado sensível).
-      const pedidas = o.area ? o.area.split(',').map((x) => x.trim()).filter(Boolean) : ativas.map((a) => a.nome);
+      const antiga = lerRodada(p.arquivos.rodada);
+      // Sem --area: a próxima área da lista (o mapa põe primeiro o que mexe com dinheiro e dado sensível), uma por
+      // rodada, até o fim. Com uma rodada aberta, ela continua: termina-se a área antes de abrir outra.
+      if (!o.area && antiga) {
+        out(`Já há uma rodada aberta (${antiga.areas.join(', ')}): termine-a antes da próxima área. "rodada falta" diz o que falta.`);
+        return 0;
+      }
+      const proxima = o.area ? undefined : proximaArea(partes, loadInspections(p.arquivos.inspecoes), [], lerCobertura(p.arquivos.cobertura));
+      if (!o.area && !proxima) {
+        out('Todas as áreas já foram inspecionadas uma vez. Abra a que mudou no ar (o "producao" diz qual) ou a que a pessoa pedir: rodada abrir --area <área>.');
+        return SAIDA_COM_PROBLEMA;
+      }
+      const pedidas = o.area ? o.area.split(',').map((x) => x.trim()).filter(Boolean) : [proxima!.nome];
       const arquivadas = pedidas.filter((a) => partes.areas.some((x) => x.nome === a && x.arquivada));
       if (arquivadas.length) throw new UsageError(`área arquivada (a tela saiu do sistema): ${arquivadas.join(', ')}. O histórico dela continua no painel; não há o que inspecionar.`);
       const desconhecidas = pedidas.filter((a) => !partes.areas.some((x) => x.nome === a));
       if (desconhecidas.length) throw new UsageError(`área desconhecida: ${desconhecidas.join(', ')}. As áreas: ${ativas.map((a) => a.nome).join(', ')}.`);
-      const antiga = lerRodada(p.arquivos.rodada);
       const areas = antiga ? [...new Set([...antiga.areas, ...pedidas])] : pedidas;
       const c = lerCodigoLido(p.dadosDir);
       const r: RodadaAberta = { versao: 1, aberta_em: antiga?.aberta_em ?? agora.toISOString(), areas, ...(o.por ? { por: o.por } : {}), ...(c?.commit ? { commit: c.commit } : {}) };
       writeFileAtomic(p.arquivos.rodada, `${JSON.stringify(r, null, 2)}\n`);
       const escopo = partesDoEscopo(partes, areas);
-      out(`Rodada ${antiga ? 'ampliada' : 'aberta'}: ${plural(areas.length, 'área', 'áreas')} (${areas.join(', ')}), ${plural(escopo.length, 'parte', 'partes')} para olhar. Cada uma sai olhada (com o resultado) ou pulada (com o motivo): o fechar cobra.`);
+      const titulos = areas.map((a) => `${partes.areas.find((x) => x.nome === a)?.titulo ?? a} [${a}]`);
+      out(`Rodada ${antiga ? 'ampliada' : 'aberta'}: ${plural(areas.length, 'área', 'áreas')} (${titulos.join(', ')}), ${plural(escopo.length, 'parte', 'partes')} para olhar até o fim. Cada uma sai olhada (com o resultado) ou pulada com motivo real (fora do escopo, não se aplica): o fechar cobra.`);
+      out('A comprovação ao vivo faz parte desta rodada: com o sistema no ar, a pergunta única (se ainda não foi feita) e as evidências antes do fechar.');
       if (c?.origem === 'producao') out(`Leia o código do que está no ar, em ${c.pasta}.`);
       return 0;
     }
@@ -129,18 +150,49 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
         return SAIDA_COM_PROBLEMA;
       }
       const achados = achadosDe(p);
+      const abertos = achados.filter((f) => estaAberto(f) && r.areas.includes(f.area));
+      // A comprovação ao vivo é parte da rodada: o que não foi comprovado só fica como está com um motivo.
+      const semProvaAoVivo = abertos.filter((f) => nivelDe(f) !== 'comprovada');
+      let semComprovacao: string | undefined;
+      if (semProvaAoVivo.length) {
+        const sim = lerAutorizacao(p.dadosDir);
+        const nao = sim ? undefined : lerRecusa(p.dadosDir);
+        const desta = lerEvidencias(p.dadosDir).filter((e) => e.data >= r.aberta_em);
+        const ids = semProvaAoVivo.map((f) => f.id).join(', ');
+        if (o.semComprovar?.trim()) semComprovacao = o.semComprovar.trim();
+        else if (nao) semComprovacao = `a pessoa não autorizou as comprovações (${nao.data.slice(0, 10)})`;
+        else if (!sim) {
+          out(`A rodada não fecha ainda: ${plural(semProvaAoVivo.length, 'achado desta área não foi comprovado', 'achados desta área não foram comprovados')} ao vivo (${ids}). A comprovação faz parte da rodada:`);
+          out(`  - com o sistema no ar (o local ou o publicado da própria pessoa), pergunte uma vez só: "${PERGUNTA_DA_AUTORIZACAO}". Com o sim: "autorizar --por", comprove e grave ("evidencia grava"). Com o não: "autorizar --nao --por".`);
+          out('  - sem o sistema no ar, e sem como subir pelo caminho que o projeto já tem: "rodada fechar --sem-comprovar "<o motivo, em palavras simples>"".');
+          return SAIDA_COM_PROBLEMA;
+        } else if (!desta.length) {
+          out(`A rodada não fecha ainda: a pessoa autorizou as comprovações, e nenhuma foi feita nesta rodada. Comprove o que dá para comprovar (${ids}) e grave com "evidencia grava"; a suspeita comprovada sobe com "achado muda --nivel comprovada".`);
+          out('  Se o sistema não está no ar: "rodada fechar --sem-comprovar "<o motivo, em palavras simples>"".');
+          return SAIDA_COM_PROBLEMA;
+        }
+      }
       const quem = o.por ?? r.por ?? whoIsRunning(p.raiz);
       const data = agora.toISOString();
       for (const area of r.areas) {
         const minhas = partesDoEscopo(partes, [area]);
         const citados = [...new Set(minhas.flatMap((x) => cob.olhadas[x.id]?.achados ?? []))].sort();
-        gravarInspecao(p.arquivos.inspecoes, { date: data, area, scope: r.areas.length === partes.areas.length ? 'o sistema inteiro' : `área ${area}`, who: quem, ...(r.commit ? { commit: r.commit } : {}), partes: minhas.length, achados: citados });
+        gravarInspecao(p.arquivos.inspecoes, { date: data, area, scope: r.areas.length === partes.areas.length ? 'o sistema inteiro' : `área ${area}`, who: quem, ...(r.commit ? { commit: r.commit } : {}), partes: minhas.length, achados: citados, ...(semComprovacao ? { comprovacao: mascarar(semComprovacao) } : {}) });
       }
       rmSync(p.arquivos.rodada, { force: true });
-      const abertos = achados.filter((f) => estaAberto(f) && r.areas.includes(f.area));
       const vulns = abertos.filter((f) => !ehSuspeita(f)).length;
       const susp = abertos.length - vulns;
       out(`Rodada fechada: ${plural(r.areas.length, 'área', 'áreas')}, ${vulns ? plural(vulns, 'vulnerabilidade aberta', 'vulnerabilidades abertas') : 'nenhuma vulnerabilidade aberta'}${susp ? `, ${plural(susp, 'suspeita forte', 'suspeitas fortes')}` : ''}. ${percentualConferido(partes, cob).pct}% do sistema conferido.`);
+      if (abertos.length) {
+        const conta = (n: Nivel) => abertos.filter((f) => nivelDe(f) === n).length;
+        const palavras = [
+          conta('comprovada') ? `${plural(conta('comprovada'), 'comprovada', 'comprovadas')} ao vivo (com a requisição gravada)` : '',
+          conta('confirmada pelo código') ? `${plural(conta('confirmada pelo código'), 'confirmada', 'confirmadas')} pelo código (sem comprovação ao vivo)` : '',
+          conta('suspeita forte') ? plural(conta('suspeita forte'), 'suspeita forte', 'suspeitas fortes') : '',
+        ].filter(Boolean);
+        out(`As palavras da mensagem à pessoa: ${palavras.join(', ')}. "Comprovada" é só a que tem a requisição gravada: nunca diga "comprovada" da confirmada pelo código.`);
+      }
+      if (semComprovacao) out(`Sem comprovação ao vivo nesta rodada: ${semComprovacao}. Diga isso à pessoa numa linha.`);
       // O fechamento: o que falta para a rodada terminar de verdade.
       const negocio = negocioDe(p);
       const porId = new Map(achados.map((f) => [f.id, { aberto: estaAberto(f), comprovada: !ehSuspeita(f) }]));
@@ -151,6 +203,12 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
       out(`  - as regras do negócio: ${naoTestadas.length ? `${plural(naoTestadas.length, 'regra destas áreas ainda não foi testada', 'regras destas áreas ainda não foram testadas')} (${naoTestadas.map((g) => g.id).join(', ')}); atualize o negocio.json com o que a rodada testou` : 'todas as destas áreas têm estado'}.`);
       out(`  - o que o Ronda aprendeu deste projeto: ${aprendeuHoje ? 'já registrado hoje' : 'registre com "aprendi" (ator novo, regra, onde a vulnerabilidade costuma morar, alarme falso que não deve voltar)'}.`);
       out('  - o painel: "situacao".');
+      const proxima = proximaArea(partes, loadInspections(p.arquivos.inspecoes), [], cob);
+      out(
+        proxima
+          ? `Próxima área: ${proxima.titulo} [${proxima.nome}]. Termine a mensagem à pessoa com: "Próxima: ${proxima.titulo}. Digite /ronda para seguir, ou peça outra área."`
+          : 'Todas as áreas foram inspecionadas uma vez. Termine dizendo até onde o Ronda olhou e o que vem agora (as correções, das críticas para baixo).',
+      );
       return 0;
     }
     case 'ver': {
@@ -160,9 +218,11 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
       const pct = percentualConferido(partes, cob);
       out(r ? `Rodada aberta em ${r.aberta_em}: ${r.areas.join(', ')}.` : 'Nenhuma rodada aberta.');
       out(`Cobertura: ${pct.conferidas} de ${pct.total} partes conferidas (${pct.pct}%)${pct.puladas ? `, ${pct.puladas} puladas com motivo` : ''}.`);
+      const proxima = partes ? proximaArea(partes, loadInspections(p.arquivos.inspecoes), r?.areas ?? [], cob) : undefined;
+      if (proxima) out(`${r ? 'Depois desta' : 'Próxima área'}: ${proxima.titulo} [${proxima.nome}].`);
       return 0;
     }
     default:
-      throw new UsageError('use: rodada abrir [--area a,b] | rodada olhei (--arquivo <json> | --parte <id> --resultado <...> --nota "...") | rodada falta | rodada fechar | rodada ver.');
+      throw new UsageError('use: rodada abrir [--area a,b] | rodada olhei (--arquivo <json> | --parte <id> --resultado <...> --nota "...") | rodada falta | rodada fechar [--sem-comprovar "<motivo>"] | rodada ver.');
   }
 }

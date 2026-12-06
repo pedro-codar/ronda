@@ -430,6 +430,8 @@ export interface Inspection {
   /** 1.0: quantas partes a rodada cobriu e os achados que cita. */
   partes?: number;
   achados?: string[];
+  /** Por que a rodada fechou sem comprovação ao vivo (a pessoa disse não, o sistema não estava no ar). */
+  comprovacao?: string;
   /** 0.x */
   attackers?: string[];
   counts?: Record<string, number>;

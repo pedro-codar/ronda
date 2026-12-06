@@ -200,11 +200,11 @@
 
 <section id="como" class="faixa">
   <h2 class="titulo">Como o Ronda trabalha</h2>
-  <p class="texto" style="margin:12px 0 0; max-width:560px; line-height:1.55">Você digita <code class="comando">/ronda</code> na pasta do projeto. Ele faz o resto e só age com o seu sim.</p>
+  <p class="texto" style="margin:12px 0 0; max-width:560px; line-height:1.55">Você digita <code class="comando">/ronda</code> na pasta do projeto. Na primeira vez, ele organiza o seu sistema e sugere por onde começar. A cada <code class="comando">/ronda</code> seguinte, inspeciona uma área até o fim.</p>
   <div class="col4" style="margin-top:36px">
-    <div class="cartao passo"><div class="n">1</div><h3>Lê o sistema</h3><p>Mapeia telas, rotas, banco e quem pode fazer o quê.</p></div>
-    <div class="cartao passo"><div class="n">2</div><h3>Aprende o negócio</h3><p>Pergunta o que vale dinheiro e o que nunca pode quebrar.</p></div>
-    <div class="cartao passo"><div class="n">3</div><h3>Comprova com o seu sim</h3><p>Só testa uma brecha de verdade depois que você autoriza.</p></div>
+    <div class="cartao passo"><div class="n">1</div><h3>Lê o sistema</h3><p>Mapeia telas, rotas, banco e quem pode fazer o quê, e põe as áreas em ordem de importância.</p></div>
+    <div class="cartao passo"><div class="n">2</div><h3>Aprende o negócio</h3><p>Lê o código e entende o que vale dinheiro e o que nunca pode quebrar.</p></div>
+    <div class="cartao passo"><div class="n">3</div><h3>Comprova com o seu sim</h3><p>Inspeciona uma área por vez e, com o seu sim, testa cada brecha de verdade.</p></div>
     <div class="cartao passo"><div class="n">4</div><h3>Corrige sem quebrar</h3><p>Propõe o conserto e confere que o resto segue funcionando.</p></div>
   </div>
 </section>
@@ -253,7 +253,8 @@
         <ol class="etapas">
           <li><b>1</b><span>Copie a frase ao lado.</span></li>
           <li><b>2</b><span>Cole no Claude Code. Ele instala e liga a atualização automática.</span></li>
-          <li><b>3</b><span>Na pasta do seu projeto, digite <code>/ronda</code>.</span></li>
+          <li><b>3</b><span>Na pasta do seu projeto, digite <code>/ronda</code>. Ele organiza o sistema e sugere a primeira área.</span></li>
+          <li><b>4</b><span>Digite <code>/ronda</code> de novo para inspecionar, uma área por vez.</span></li>
         </ol>
         <div class="requisitos">
           <span>Claude Code</span>
@@ -266,11 +267,14 @@
           <span>Frase de instalação</span>
           <button type="button" class="copiar" id="copiar" hidden>Copiar</button>
         </div>
-<pre class="frase" id="frase">Instale o plugin Ronda para mim, seguindo estes passos:
+<pre class="frase" id="frase">Instale o plugin Ronda para mim, seguindo estes passos. Ao terminar cada passo, me diga em uma linha o que fez e qual é o próximo.
 1. Confira se tenho o git e o Node 24 ou mais novo. Se faltar algum, me ajude a instalar, com explicações simples, e só depois siga.
-2. Rode `claude plugin marketplace add pedro-codar/ronda` e depois `claude plugin install ronda@ronda`. Se o comando `claude` não existir neste computador, me peça para digitar aqui `/plugin marketplace add pedro-codar/ronda` e depois `/plugin install ronda@ronda`.
-3. Ligue a atualização automática: no arquivo `~/.claude/settings.json`, dentro de `extraKnownMarketplaces`, deixe a entrada `"ronda": { "source": { "source": "github", "repo": "pedro-codar/ronda" }, "autoUpdate": true }`. Mescle com o que já existe no arquivo, sem apagar nada.
-4. No fim, me diga para abrir uma sessão nova do Claude Code (ou digitar `/reload-plugins`) e depois digitar `/ronda` na pasta do meu projeto.</pre>
+2. Rode `claude plugin marketplace add pedro-codar/ronda` e depois `claude plugin install ronda@ronda`. Se o comando `claude` não existir neste computador, me mostre num bloco de código, para eu copiar, os dois comandos que eu digito aqui na conversa, um de cada vez, com o @ comum do teclado (não troque por outro símbolo):
+   /plugin marketplace add pedro-codar/ronda
+   /plugin install ronda@ronda
+   Quando eu disser que digitei os dois, siga para o passo 3.
+3. Ligue a atualização automática: no arquivo de configurações deste Claude Code (normalmente `~/.claude/settings.json`; se a variável `CLAUDE_CONFIG_DIR` estiver definida, o `settings.json` dessa pasta), dentro de `extraKnownMarketplaces`, deixe a entrada `"ronda": { "source": { "source": "github", "repo": "pedro-codar/ronda" }, "autoUpdate": true }`. Mescle com o que já existe no arquivo, sem apagar nada.
+4. No fim, me diga que a instalação terminou e que não falta mais nada, e o que fazer agora: abrir uma sessão nova do Claude Code (ou digitar `/reload-plugins`) e depois digitar `/ronda` na pasta do meu projeto.</pre>
       </div>
     </div>
   </div>
