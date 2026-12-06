@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ronda: inspeção de vulnerabilidades no Claude Code</title>
+<meta name="description" content="O Ronda é a tecnologia de inspeção de vulnerabilidades conectada ao Claude Code. Gratuito e de código aberto.">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" type="image/png" href="icone.png">
+<style>
+  :root { --fundo:#f6f7f9; --cartao:#fff; --texto:#1b1f24; --apagado:#5b6470; --borda:#dfe3e8; --codigo:#eceef1;
+    --destaque:#1E3A8A; --destaque-texto:#1E3A8A; --sobre-destaque:#fff; --aviso:#f8f3e6; --pedido:#f3f6fb; --pedido-b:#d3dcec; }
+  @media (prefers-color-scheme: dark) { :root { --fundo:#111418; --cartao:#1a1e24; --texto:#e6e9ed; --apagado:#9aa3ae; --borda:#2c323a;
+    --codigo:#232830; --destaque:#2a4a9e; --destaque-texto:#9fb4de; --aviso:#302816; --pedido:#1b2230; --pedido-b:#2f3a4e; } }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:auto; }
+  body { margin:0; background:var(--fundo); color:var(--texto); font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:24px 16px 48px; display:flex; flex-direction:column; gap:16px; }
+  h1 { font-size:30px; line-height:1.2; margin:0; } h2 { font-size:21px; line-height:1.3; margin:0 0 10px; } h3 { font-size:16px; margin:18px 0 6px; }
+  p { margin:0 0 10px; } p:last-child { margin-bottom:0; }
+  ul, ol { margin:0 0 10px; padding-left:22px; } li { margin:4px 0; } li:last-child { margin-bottom:0; }
+  a { color:var(--destaque-texto); }
+  code { font-family:ui-monospace,Consolas,monospace; font-size:14px; background:var(--codigo); border-radius:4px; padding:1px 5px; overflow-wrap:anywhere; }
+  .topo { display:flex; align-items:center; gap:14px; padding:8px 0 4px; }
+  .topo img { width:56px; height:56px; border-radius:12px; flex:none; }
+  .lema { font-size:17px; color:var(--apagado); margin:4px 0 0; }
+  .atalhos { display:flex; flex-wrap:wrap; gap:10px; }
+  .cartao { background:var(--cartao); border:1px solid var(--borda); border-radius:10px; padding:18px 18px; }
+  .pequeno { color:var(--apagado); font-size:14px; }
+  .botao { display:inline-block; font:inherit; font-size:15px; font-weight:600; text-decoration:none; border-radius:8px; padding:9px 16px; cursor:pointer;
+    color:var(--sobre-destaque); background:var(--destaque); border:1px solid var(--destaque); }
+  .botao.leve { color:var(--destaque-texto); background:var(--cartao); border-color:var(--pedido-b); }
+  .botao:focus-visible, a:focus-visible { outline:2px solid var(--destaque-texto); outline-offset:2px; }
+  .frase-caixa { border:1px solid var(--pedido-b); background:var(--pedido); border-radius:10px; padding:12px; margin:12px 0; }
+  .frase-barra { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; }
+  .frase-barra b { font-size:14px; color:var(--destaque-texto); }
+  pre.frase { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font:14px/1.55 ui-monospace,Consolas,monospace; user-select:all; }
+  .comandos { margin:8px 0 10px; padding:10px 12px; background:var(--codigo); border-radius:8px; font:14px/1.7 ui-monospace,Consolas,monospace; overflow-x:auto; white-space:pre; user-select:all; }
+  .aviso { background:var(--aviso); border:1px solid var(--borda); border-radius:8px; padding:10px 14px; margin-top:12px; }
+  .contatos { list-style:none; padding:0; }
+  .contatos li { margin:6px 0; }
+  footer { color:var(--apagado); font-size:14px; padding:4px 2px 0; }
+  footer p { margin:0 0 6px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="topo">
+      <img src="icone.png" alt="" width="56" height="56">
+      <div>
+        <h1>Ronda</h1>
+        <p class="lema">Inspeção de vulnerabilidades do seu app, dentro do Claude Code.</p>
+      </div>
+    </div>
+  </header>
+
+  <div class="atalhos">
+    <a class="botao" href="#instalar">Instalar</a>
+    <a class="botao leve" href="#usar">Como usar</a>
+    <a class="botao leve" href="#suporte">Suporte</a>
+  </div>
+
+  <section class="cartao" id="o-que-e">
+    <h2>O que é o Ronda</h2>
+    <p>O Ronda é a tecnologia de inspeção de vulnerabilidades conectada ao Claude Code. Você criou o seu app com IA
+      (no Lovable, no Supabase ou onde for) e quer saber se alguém consegue ver ou mexer no que não devia. O Ronda
+      confere isso com você:</p>
+    <ul>
+      <li><b>Lê o seu sistema:</b> o que está no ar, não um rascunho.</li>
+      <li><b>Aprende o seu negócio:</b> quem usa, o que cada um pode fazer e o que nunca pode acontecer, como
+        "um cliente nunca vê o pedido de outro cliente".</li>
+      <li><b>Acha as brechas:</b> confere cada parte do sistema contra uma lista de vulnerabilidades conhecidas.</li>
+      <li><b>Comprova, com o seu sim:</b> testa no seu sistema com contas de teste que ele mesmo cria, sem apagar nada
+        e sem tocar nos dados dos seus clientes.</li>
+      <li><b>Ajuda a corrigir sem quebrar:</b> explica o que muda, testa antes, e nada vai para o ar sem você.</li>
+      <li><b>Mostra tudo num painel</b>, em palavras simples.</li>
+    </ul>
+    <p>É gratuito e de código aberto (licença Apache 2.0). Roda no seu computador: nada do seu projeto vai para mim
+      nem para ninguém.</p>
+  </section>
+
+  <section class="cartao" id="precisa">
+    <h2>O que você precisa</h2>
+    <ul>
+      <li><b>O Claude Code.</b> Ele vem nos planos pagos do Claude e roda no terminal, no aplicativo do Claude para
+        computador (na aba Code) ou na extensão do editor. O Ronda não funciona no chat comum do claude.ai.</li>
+      <li><b>O Node 24 (ou mais novo) e o git</b>, dois programas gratuitos. Não sabe se tem? Não precisa saber: a
+        frase abaixo pede ao Claude para conferir e ajudar você a instalar o que faltar.</li>
+    </ul>
+  </section>
+
+  <section class="cartao" id="instalar">
+    <h2>Instale em 1 minuto</h2>
+    <ol>
+      <li>Abra o Claude Code.</li>
+      <li>Copie a frase abaixo e cole na conversa.</li>
+      <li>O Claude vai pedir licença para rodar alguns comandos: pode aceitar.</li>
+      <li>Quando ele terminar, abra uma sessão nova do Claude Code.</li>
+    </ol>
+    <div class="frase-caixa">
+      <div class="frase-barra">
+        <b>A frase para colar no Claude Code</b>
+        <button class="botao" type="button" id="copiar" hidden>Copiar</button>
+      </div>
+<pre class="frase" id="frase">Instale o plugin Ronda para mim, seguindo estes passos:
+1. Confira se tenho o git e o Node 24 ou mais novo. Se faltar algum, me ajude a instalar, com explicações simples, e só depois siga.
+2. Rode `claude plugin marketplace add pedro-codar/ronda` e depois `claude plugin install ronda@ronda`. Se o comando `claude` não existir neste computador, me peça para digitar aqui `/plugin marketplace add pedro-codar/ronda` e depois `/plugin install ronda@ronda`.
+3. Ligue a atualização automática: no arquivo `~/.claude/settings.json`, dentro de `extraKnownMarketplaces`, deixe a entrada `"ronda": { "source": { "source": "github", "repo": "pedro-codar/ronda" }, "autoUpdate": true }`. Mescle com o que já existe no arquivo, sem apagar nada.
+4. No fim, me diga para abrir uma sessão nova do Claude Code (ou digitar `/reload-plugins`) e depois digitar `/ronda` na pasta do meu projeto.</pre>
+    </div>
+    <p class="pequeno">A frase já liga a atualização automática, para as versões novas do Ronda chegarem sozinhas.</p>
+
+    <h3>Prefere fazer à mão?</h3>
+    <p>No terminal, rode estes dois comandos:</p>
+    <div class="comandos">claude plugin marketplace add pedro-codar/ronda
+claude plugin install ronda@ronda</div>
+    <p>Ou digite os mesmos comandos dentro do Claude Code, começando com barra: <code>/plugin marketplace add pedro-codar/ronda</code>
+      e depois <code>/plugin install ronda@ronda</code>.</p>
+    <p>Depois, ligue a atualização automática: digite <code>/plugin</code>, vá em <b>Marketplaces</b>, escolha
+      <b>ronda</b> e ligue a atualização automática.</p>
+  </section>
+
+  <section class="cartao" id="usar">
+    <h2>Como usar</h2>
+    <ol>
+      <li>Abra o Claude Code na pasta do seu projeto.</li>
+      <li>Digite <code>/ronda</code>.</li>
+      <li>O Claude lê o sistema e monta o mapa do seu negócio. Ele não faz pergunta técnica: decide sozinho e explica
+        o que considerou. Só pede o seu sim uma vez, antes de comprovar no seu sistema o que encontrou.</li>
+      <li>O painel abre no navegador: as vulnerabilidades comprovadas, as suspeitas e quanto do sistema já foi
+        conferido, área por área.</li>
+    </ol>
+    <h3>O que fazer com o que ele achar</h3>
+    <ul>
+      <li>Comece pelas mais graves. Cada vulnerabilidade vem com a frase pronta para pedir o conserto, por exemplo
+        "Ronda, corrija a vulnerabilidade F-001".</li>
+      <li>Antes de mexer, o Claude explica o que vai mudar e quem pode ser afetado, testa e diz como desfazer. Nada vai
+        para o ar sem você.</li>
+      <li>Depois de publicar a correção, peça para ele comprovar de novo que a vulnerabilidade fechou.</li>
+      <li>Viu algo errado sobre o seu negócio no painel? Diga ao Claude do seu jeito, por exemplo "o atendente pode ver
+        todos os pedidos, é assim mesmo".</li>
+    </ul>
+  </section>
+
+  <section class="cartao" id="atualizacoes">
+    <h2>Atualizações</h2>
+    <p>Com a atualização automática ligada (a frase de instalação já liga), as versões novas chegam sozinhas: alguns
+      minutos depois que você começa a usar o Claude Code, ele busca a versão nova, que passa a valer na sessão
+      seguinte.</p>
+    <p class="pequeno">Quer atualizar na hora? No terminal: <code>claude plugin update ronda@ronda</code>.</p>
+  </section>
+
+  <section class="cartao" id="suporte">
+    <h2>Suporte</h2>
+    <p>Dúvida, problema na instalação ou algo que você não entendeu no painel? Fale comigo, de graça:</p>
+    <ul class="contatos">
+      <li><b>WhatsApp:</b> <a href="https://wa.me/5573998074737" rel="noopener">(73) 9 9807-4737</a></li>
+      <li><b>E-mail:</b> <a href="mailto:calmaraapp@gmail.com">calmaraapp@gmail.com</a></li>
+    </ul>
+    <p class="aviso">Fale sempre pelo WhatsApp ou pelo e-mail, nunca pelas issues do GitHub: lá todo mundo lê, e uma
+      vulnerabilidade do seu sistema ficaria exposta.</p>
+  </section>
+
+  <section class="cartao" id="acompanhamento">
+    <h2>Acompanhamento de 30 dias</h2>
+    <p>30 dias comigo para deixar o seu app seguro: a gente roda o Ronda junto, entende o que é grave e corrige sem
+      quebrar nada. Chamadas quando você precisar e dúvidas pelo WhatsApp.</p>
+    <p>Quem mexe no sistema é você: eu não peço senha nem acesso ao seu app.</p>
+    <p><a class="botao" href="https://wa.me/5573998074737?text=Oi!%20Vi%20o%20Ronda%20e%20quero%20saber%20do%20acompanhamento%20de%2030%20dias." rel="noopener">Quero o acompanhamento</a></p>
+  </section>
+
+  <footer>
+    <p>O Ronda ajuda a encontrar e corrigir vulnerabilidades, mas nenhuma inspeção garante um sistema livre delas.</p>
+    <p><a href="https://github.com/pedro-codar/ronda">Código no GitHub</a> ·
+      <a href="https://github.com/pedro-codar/ronda/blob/main/plugin/PRIVACIDADE.md">Política de privacidade</a> ·
+      Licença Apache 2.0 · Feito por Pedro Codar</p>
+  </footer>
+</main>
+<script>
+  (function () {
+    var botao = document.getElementById('copiar');
+    var frase = document.getElementById('frase');
+    botao.hidden = false;
+    function avisar(texto) {
+      botao.textContent = texto;
+      setTimeout(function () { botao.textContent = 'Copiar'; }, 2000);
+    }
+    function copiarSelecionando() {
+      var faixa = document.createRange();
+      faixa.selectNodeContents(frase);
+      var selecao = window.getSelection();
+      selecao.removeAllRanges();
+      selecao.addRange(faixa);
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      avisar(ok ? 'Copiado' : 'Selecionado: copie');
+    }
+    botao.addEventListener('click', function () {
+      var texto = frase.textContent;
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(texto).then(function () { avisar('Copiado'); }, copiarSelecionando);
+      } else {
+        copiarSelecionando();
+      }
+    });
+  })();
+</script>
+</body>
+</html>
