@@ -41,6 +41,22 @@ sem banco) e `exemplo/` (um gerenciador de tarefas em Supabase). O teste de pont
 (`test/ponta-a-ponta.test.ts`) roda uma rodada inteira no `exemplo-api/` pela linha de comando. Os gabaritos ficam
 em `test/gabarito/`, e quem inspeciona um exemplo nunca os lê.
 
+## Modo mantenedor
+
+Para quem mantém o Ronda: com o modo ligado, o Ronda anota sozinho, no fim de cada área, o que aprendeu sobre si
+mesmo (a classe que o catálogo não cobria, a comprovação que travou, o erro do próprio Ronda, o "sem
+vulnerabilidade" que depois virou achado), para o plugin melhorar com o uso.
+
+- **Ligar:** a variável de ambiente `RONDA_MANTENEDOR=1` (no `~/.claude/settings.json`, em `"env"`). Sem ela, nada
+  muda: nenhum comando, nenhum arquivo e nenhuma linha a mais.
+- **Onde ficam:** um arquivo JSON por proposta em `~/ronda-propostas/` (ou em `RONDA_PROPOSTAS_DIR`), fora de
+  qualquer projeto e fora do git; o Ronda recusa uma pasta dentro de um repositório.
+- **Nada sai do computador.** As propostas nunca vão para o GitHub nem para uma issue: este repositório é público, e
+  uma proposta vinda de um sistema real poderia expor uma falha. A gravação recusa texto que pareça dado real
+  (e-mail, endereço que não é de exemplo, chave, token).
+- **Juntar:** `npm run ronda -- proposta-interna lista` mostra as abertas por tipo;
+  `npm run ronda -- proposta-interna trata <id> --pr <n>` marca a que virou PR.
+
 ## Licença
 
 [Apache License 2.0](LICENSE).

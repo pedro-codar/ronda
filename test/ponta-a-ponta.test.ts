@@ -26,8 +26,11 @@ function git(dir: string, ...args: string[]): string {
   }).trim();
 }
 
+/** O ambiente de quem usa o Ronda: sem o modo mantenedor, mesmo que quem roda os testes o tenha ligado. */
+const { RONDA_MANTENEDOR: _chave, RONDA_PROPOSTAS_DIR: _pasta, ...AMBIENTE } = process.env;
+
 function ronda(projeto: string, ...args: string[]): { codigo: number; saida: string } {
-  const r = spawnSync(process.execPath, [CLI, ...args, '--projeto', projeto], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [CLI, ...args, '--projeto', projeto], { encoding: 'utf8', env: AMBIENTE });
   return { codigo: r.status ?? -1, saida: `${r.stdout}${r.stderr}` };
 }
 

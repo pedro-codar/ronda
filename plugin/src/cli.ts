@@ -12,6 +12,7 @@ import { runAutorizar } from './comandos/autorizacao.ts';
 import { runConta } from './comandos/conta.ts';
 import { runEvidencia } from './comandos/evidencia.ts';
 import { runPendencia } from './comandos/pendencia.ts';
+import { AJUDA_DO_MANTENEDOR, runPropostaInterna } from './comandos/proposta.ts';
 import { EvidenciaInvalida } from './evidencia.ts';
 import { projetoDe, UsageError, type Saida } from './comandos/comum.ts';
 import { runNegocio, runPartes } from './comandos/mapa.ts';
@@ -21,6 +22,7 @@ import { runSituacao } from './comandos/situacao.ts';
 import { RefusedError } from './guard.ts';
 import { runPainel, runServir } from './painel/servidor.ts';
 import { LockTimeoutError } from './lock.ts';
+import { modoMantenedor, pastaDasPropostas } from './mantenedor.ts';
 import { NegocioInvalido } from './negocio.ts';
 import { PartesInvalidas } from './partes.ts';
 import { ConfigError } from './projeto.ts';
@@ -138,7 +140,10 @@ const OPCOES = {
 /** Roda um comando e devolve o código de saída (o painel ao vivo, depois de esperar o servidor). */
 export function rodar(argv: string[], out: Saida = console.log, err: Saida = console.error): number | Promise<number> {
   const [comando, ...resto] = argv;
+  // O modo mantenedor só existe com RONDA_MANTENEDOR=1 (src/mantenedor.ts). Sem a chave, nada abaixo muda.
+  const mantenedor = modoMantenedor();
   try {
+    if (mantenedor && comando === 'proposta-interna') return runPropostaInterna(resto, { versao: versao().replace(/^ronda /, '') }, out);
     const { values: v, positionals } = parseArgs({ args: resto, options: OPCOES, allowPositionals: true, strict: true });
     const [sub, ...args] = positionals;
     const projeto = v.projeto;
@@ -147,11 +152,12 @@ export function rodar(argv: string[], out: Saida = console.log, err: Saida = con
       case 'ajuda':
       case '--help':
       case '-h':
-        out(AJUDA);
+        out(mantenedor ? `${AJUDA}${AJUDA_DO_MANTENEDOR}` : AJUDA);
         return SAIDA.ok;
       case 'versao':
       case '--version':
         out(versao());
+        if (mantenedor) out(`Modo mantenedor ligado: as propostas de melhoria do Ronda vão para ${pastaDasPropostas()}, fora do git.`);
         return SAIDA.ok;
       case 'producao':
         return runProducao(projeto, sub, {}, out);
