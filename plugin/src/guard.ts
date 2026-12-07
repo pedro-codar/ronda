@@ -22,7 +22,7 @@ const PARAM_SECRETO = /([?&#](?:access_token|refresh_token|token|token_hash|api_
 const CHAVE_PRIVADA = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g;
 /** E-mail de gente: o das contas de teste (domínio de teste) fica, para a prova se entender. */
 const EMAIL = /\b[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g;
-const DOMINIO_DE_TESTE = /(^|\.)(test|example|exemplo|invalid|localhost|example\.com|example\.org|example\.net)$/i;
+export const DOMINIO_DE_TESTE = /(^|\.)(test|example|exemplo|invalid|localhost|example\.com|example\.org|example\.net)$/i;
 /** 11 dígitos ou mais seguidos (com ponto, traço ou espaço no meio): documento, telefone, cartão. */
 const NUMERO_LONGO = /(?:\(\d{2,3}\)\s?|\b)\d(?:[\d .-]{7,}\d)\b/g;
 

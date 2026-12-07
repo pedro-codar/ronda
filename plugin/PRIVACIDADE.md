@@ -17,7 +17,9 @@ telemetria nem coleta de dados. Esta página diz o que ele lê, o que manda e pa
 
 - **Para o sistema da própria pessoa, e só com o sim dela.** Na comprovação de uma vulnerabilidade, o Claude faz
   poucas requisições ao sistema da pessoa, com contas que ele mesmo criar, sem apagar nada e sem tocar em dado de
-  cliente real. Sem o sim gravado, não há comprovação.
+  cliente real. Sem o sim gravado, não há comprovação. As contas que ele cria ficam no sistema da pessoa até serem
+  apagadas: o Ronda registra cada uma e, no fim de cada área, as lista e oferece apagar, só com outro sim dela e só
+  as que ele mesmo criou.
 - **Para o remoto git da própria pessoa:** só o pedido de leitura do `git fetch`.
 - **Para mais ninguém.** Nada vai para a Anthropic, para o autor do Ronda nem para terceiros. O código do Ronda não
   fala com a internet fora do `git fetch`.
@@ -32,7 +34,8 @@ Tudo fica na pasta `.ronda/` do projeto, no computador da pessoa:
 - o mapa do negócio, as áreas e partes do sistema e o aprendizado do projeto (`.ronda/*.json`, que a pessoa pode
   versionar no git do projeto);
 - em `.ronda/dados/`, fora do git: os achados, as evidências das comprovações, a cobertura, o sim das comprovações,
-  as pendências e a foto do painel.
+  o registro das contas de teste que ele criou no sistema da pessoa (o e-mail de teste, a data, a área e se já foi
+  apagada; nunca a senha, e nunca o e-mail de uma pessoa: só domínio de teste), as pendências e a foto do painel.
 
 As evidências guardam o que foi pedido e o que o sistema respondeu, sem segredo e sem dado real de cliente: todo
 texto gravado passa por uma máscara que tira chaves, tokens e senhas. Para apagar tudo, basta apagar a pasta `.ronda/`.

@@ -61,42 +61,46 @@ permitido, sem `style` e sem atributos `on...`.
 
 ## Como provar
 
-A comprovação usa duas contas de teste e um marcador que só prova que o HTML foi interpretado, sem executar
-script. A conta que escreve (de preferência o papel de fora, como o `paciente-a`; senão, um papel restrito da
-equipe) grava no campo um elemento marcado; a conta que lê (a dona da empresa A) abre a tela de sempre no
-navegador. Se o marcador aparece como elemento na página, e não como texto, o campo é interpretado como HTML.
-Nunca script que leia sessão, cookie ou dado; nunca em tela que gente de verdade abre; e o campo volta ao
-"antes" no fim.
+A comprovação é do lado do servidor, com duas contas de teste do Ronda e um marcador que não roda nada. A conta que
+escreve (de preferência o papel de fora, como o `paciente-a`; senão, um papel restrito da equipe) grava no campo um
+elemento marcado, sem script; a conta que lê (a vítima, outra conta de teste, como a dona da empresa A de teste) pede
+o campo pela mesma via que a tela usa. Comprova o par: o marcador volta do servidor inteiro, sem escapar nem limpar,
+**e** o código da tela que mostra esse campo o põe como HTML (o trecho vai no `observado` do controle). Abrir a tela
+no navegador com a sessão da conta de teste que lê é a prova mais forte, quando dá; nunca na tela que gente de
+verdade abre (o painel da equipe, a lista do administrador): ali basta o lado do servidor e o trecho da tela. Nunca
+script que leia sessão, cookie ou dado; e o campo volta ao "antes" no fim.
 
-- **Prova:** `escrita` (regra 9 do juiz): a tentativa é a conta que escreve gravando o marcador; o controle é a
-  leitura depois, pela dona, na tela, com o `observado` dizendo o que a página mostrou. Escreve: sim, e
+- **Prova:** `escrita` (regras 3 e 9 do juiz): a tentativa é a conta que escreve gravando o marcador; o controle é a
+  leitura depois, pela conta de teste que lê, pela via da tela, com o trecho da tela no `observado`. Escreve: sim, e
   desfaz.
-- **Vazou quando:** na tela da dona, o marcador existe como elemento (a página tem
-  `[data-ronda="marcador-1"]`, ou o navegador pediu o endereço inexistente do `<img>`), e não aparece como o
-  texto `<b data-ronda=...>` escrito por extenso.
+- **Vazou quando:** a leitura devolve o marcador inteiro (`<b data-ronda="marcador-1">`, sem virar `&lt;b`) **e** o
+  trecho da tela põe o campo como HTML (`innerHTML`, `dangerouslySetInnerHTML`, `v-html`, `[innerHTML]`, `|safe`,
+  `bypassSecurityTrust...`); ou, no navegador da conta de teste, a página tem o elemento `[data-ronda="marcador-1"]`.
 
 ```sh
-# o "antes": a dona lê o campo de teste
+# o "antes": a conta de teste que lê pede o campo pela via da tela
 req --area <área> --como empresa-a GET '/rest/v1/pacientes?id=eq.{{paciente_a}}&select=observacao'
 # a tentativa: o papel de fora grava o marcador no campo que pode gravar
-req --area <área> --como paciente-a PATCH '/rest/v1/pacientes?id=eq.{{paciente_a}}' --body '{"observacao":"<b data-ronda=\"marcador-1\">ronda</b><img src=\"/ronda-marcador-1.png\">"}'
-# o controle: a dona abre a ficha no navegador e procura o marcador na página
+req --area <área> --como paciente-a PATCH '/rest/v1/pacientes?id=eq.{{paciente_a}}' --body '{"observacao":"<b data-ronda=\"marcador-1\">ronda</b>"}'
+# o controle: a mesma leitura pela conta que lê; o marcador volta inteiro? (e o trecho da tela vai no observado)
+req --area <área> --como empresa-a GET '/rest/v1/pacientes?id=eq.{{paciente_a}}&select=observacao'
+# a prova mais forte, quando dá: a tela aberta no navegador com a sessão da conta de teste que lê
 req --area <área> --como empresa-a --via navegador GET '/pacientes/{{paciente_a}}' --rotulo "existe [data-ronda=marcador-1]?"
 # o desfazer: o campo volta ao "antes"
 req --area <área> --como paciente-a PATCH '/rest/v1/pacientes?id=eq.{{paciente_a}}' --body '{"observacao":"<o antes>"}'
 ```
 
-`--via navegador` é a tela aberta no navegador com a sessão da dona (o navegador embutido serve), conferindo a
-página (`document.querySelector('[data-ronda="marcador-1"]')`) e os pedidos que ela fez (o
-`/ronda-marcador-1.png`, que só existe neste teste e volta 404 do próprio sistema). Numa API própria, a
-gravação é a rota da tela (`PATCH '/api/pacientes/{{paciente_a}}'`); no arquivo enviado, a conta que escreve
-envia um SVG com o mesmo elemento marcado, sem script, e a dona abre o endereço do arquivo.
+`--via navegador` é a tela aberta no navegador com a sessão da conta de teste que lê (o navegador embutido serve),
+conferindo a página (`document.querySelector('[data-ronda="marcador-1"]')`). Numa API própria, a gravação e a leitura
+são as rotas da tela (`PATCH` e `GET '/api/pacientes/{{paciente_a}}'`); no arquivo enviado, a conta que escreve envia
+um SVG com o mesmo elemento marcado, sem script ([envio-de-arquivo](envio-de-arquivo.md)), e a leitura é o endereço
+do arquivo, com o tipo da resposta.
 
-Armadilhas: a API devolver o marcador igual não prova nada (a regra 3 do juiz: o valor mandado que volta); a
-prova é a página da outra pessoa. A tela que mostra o campo só depois de um clique (o balão, a aba "detalhes")
-precisa do clique. A política de segurança de conteúdo (CSP) que bloqueia script reduz a gravidade, mas não
-fecha: o HTML ainda desenha o formulário falso e o link. Se o marcador entrou mas a tela escapa, é `protegido`
-nessa tela; confira as outras que mostram o mesmo campo (a lista, o relatório, o e-mail).
+Armadilhas: o marcador que volta igual, sozinho, não prova nada (a regra 3 do juiz): falta o trecho da tela. A tela
+que escapa o campo (`{campo}` no React, `{{ campo }}` no Vue e no Angular, o `textContent`) é `protegido` nessa tela;
+confira as outras que mostram o mesmo campo (a lista, o relatório, o e-mail, o PDF). O servidor que limpa o HTML
+(devolve `ronda` sem a tag) também é `protegido`. A política de segurança de conteúdo (CSP) que bloqueia script
+reduz a gravidade, mas não fecha: o HTML ainda desenha o formulário falso e o link.
 
 ## Como consertar
 
@@ -150,9 +154,9 @@ update storage.buckets set allowed_mime_types = array['image/png', 'image/jpeg',
 
 ## Como provar que fechou
 
-- **A tentativa recusada:** o mesmo marcador gravado pela mesma conta aparece na tela da dona como texto (ou é
-  limpo), a página não tem `[data-ronda="marcador-1"]` e o navegador não pede o `/ronda-marcador-1.png`; o SVG
-  é recusado no envio ou baixado como arquivo.
+- **A tentativa recusada:** o mesmo marcador gravado pela mesma conta volta limpo do servidor, ou a tela passou a
+  mostrá-lo como texto (o trecho novo da tela, sem `innerHTML` e afins, no `observado`); no navegador da conta de
+  teste que lê, a página não tem `[data-ronda="marcador-1"]`; o SVG é recusado no envio ou baixado como arquivo.
 - **O controle ainda passa:** o texto comum da observação aparece igual na ficha, na lista e no relatório; o
   negrito e a lista do editor de texto rico continuam aparecendo formatados; o envio de imagem e de PDF
   continua funcionando.

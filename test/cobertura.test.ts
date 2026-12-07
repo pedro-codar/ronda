@@ -107,7 +107,7 @@ test('a comprovação faz parte da rodada: sem a resposta à pergunta, ou com o 
   saida.length = 0;
   assert.equal(runRodada(raiz, 'fechar', { agora: new Date('2026-12-04T11:00:00Z') }, out), 6);
   assert.ok(saida.some((x) => /1 achado desta área não foi comprovado ao vivo \(F-001\)/.test(x)));
-  assert.ok(saida.some((x) => /Posso fazer requisições no seu sistema/.test(x)));
+  assert.ok(saida.some((x) => /Este sistema é seu, ou você tem autorização do dono para testá-lo\? Se for, posso fazer requisições nele/.test(x)));
   // Com o sim e nenhuma evidência nesta rodada, também não.
   autorizar(join(ronda, 'dados'), 'a pessoa, na conversa');
   saida.length = 0;
@@ -145,7 +145,9 @@ test('uma área por rodada: sem --area abre a próxima da lista, e o fechar diz 
   // Com a rodada aberta, o abrir sem área não pula para a próxima.
   saida.length = 0;
   assert.equal(runRodada(raiz, 'abrir', { candidatos: [] }, out), 0);
-  assert.match(saida[0]!, /Já há uma rodada aberta \(pedidos\): termine-a/);
+  // A rodada que parou no meio retoma de onde parou, e diz isso à pessoa.
+  assert.match(saida[0]!, /^RODADA ABERTA desde .*: Pedidos, 0 de 2 partes já olhadas, faltam 2 \(cerca de 5 min\)\. .*"Retomando a área Pedidos, de onde parou: faltam 2 de 2 partes\."/);
+  assert.match(saida[1]!, /Termine esta área antes da próxima \(pedidos\)/);
   const ok = (parte: string) => ({ parte, resultado: 'sem-vulnerabilidade', nota: 'lida no código' });
   const lote = join(raiz, 'lote.json');
   writeFileSync(lote, JSON.stringify([ok('tabela pedidos'), ok('rota GET /api/pedidos/:id')]));

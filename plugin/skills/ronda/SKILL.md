@@ -23,8 +23,9 @@ do comando do Ronda, diga à pessoa numa linha o que aprovar e por quê.
 
 - **Nunca pergunte nada técnico à pessoa.** Ela pode não ser técnica: não sabe qual branch está no ar, qual tabela
   é de quê, se a função confere o papel. Você decide e diz, em palavras simples, o que considerou. As únicas
-  perguntas do Ronda são o sim das comprovações (uma vez só) e, no conserto, o sim para a correção que muda o que
-  alguém com direito faz ou pode quebrar algo (em linguagem de negócio, sempre com a sua recomendação).
+  perguntas do Ronda são o sim das comprovações (uma vez só), o sim para apagar as contas de teste que ele criou (no
+  fim da área) e, no conserto, o sim para a correção que muda o que alguém com direito faz ou pode quebrar algo (em
+  linguagem de negócio, sempre com a sua recomendação).
 - **Escolha o caminho mais simples** que dá uma resposta confiável: o código que já está aqui, o ambiente que já
   está de pé, o sistema publicado da própria pessoa. Não monte infraestrutura para inspecionar.
 - **Use o que você já sabe do projeto.** O que você leu nesta conversa, o CLAUDE.md, o `.ronda/` das rodadas
@@ -44,7 +45,7 @@ do comando do Ronda, diga à pessoa numa linha o que aprovar e por quê.
 | `.ronda/negocio.json` | O mapa do negócio: atores, o que cada um pode e não pode, o que vale dinheiro, as regras que nunca podem quebrar e o estado de cada uma. É o centro do Ronda. |
 | `.ronda/partes.json` | As áreas (as telas do sistema, com o nome que a pessoa vê, quem as usa) e as partes do sistema (tabelas, coleções, rotas, funções, filas, buckets). |
 | `.ronda/aprendizado.json` | O que o Ronda aprendeu deste projeto, por data. |
-| `.ronda/dados/` (fora do git) | Os achados, as evidências das comprovações, a cobertura, a rodada aberta, a autorização, as pendências, os briefs de conserto e o painel. |
+| `.ronda/dados/` (fora do git) | Os achados, as evidências das comprovações, a cobertura, a rodada aberta, a autorização, as contas de teste que o Ronda criou no sistema (`contas-de-teste.json`), as pendências, os briefs de conserto e o painel. |
 
 Os formatos, com exemplos, estão em [`FORMATOS.md`](FORMATOS.md). `.ronda/` vai para o git do projeto (o git
 desfaz qualquer engano); `.ronda/dados/` nunca.
@@ -61,20 +62,29 @@ verdade, cada classe que vale testada, a comprovação ao vivo feita. Rodada lar
   ordem da importância, o dinheiro e os dados pessoais primeiro), abra o painel (`ronda painel`: todas as áreas
   aparecem como "Não inspecionada", a primeira marcada como a próxima) e pare. Não abra rodada, não procure
   vulnerabilidade, não faça a pergunta das comprovações. Diga em poucas linhas o que o Ronda entendeu do sistema
-  (quem usa, o que vale dinheiro, quantas áreas) e termine sugerindo a primeira área, como o `partes conferir`
-  diz: "Sugiro começar por Pagamentos, onde está o dinheiro. Digite /ronda para inspecionar, ou peça outra área."
+  (quem usa, o que vale dinheiro, quantas áreas), **quanto tempo cada área leva** (o `partes conferir` dá, por área,
+  pequena, média ou grande e os minutos aproximados, e o total) e que **dá para parar a qualquer momento e voltar
+  depois sem perder nada** (o que foi olhado fica no `.ronda/`, e o próximo `/ronda` retoma de onde parou). Diga
+  também, numa linha simples, que o Ronda é só para o sistema da própria pessoa, ou com autorização do dono, porque
+  ele faz requisições de verdade para comprovar. Termine
+  sugerindo a primeira área, como o `partes conferir` diz: "Sugiro começar por Pagamentos, onde está o dinheiro.
+  Digite /ronda para inspecionar, ou peça outra área."
 - **Cada `/ronda` seguinte (com o mapa pronto):** a inspeção. Comece por `ronda producao` e siga na próxima área
-  (`ronda rodada abrir`, sem `--area`, abre a primeira que ainda tem parte sem olhar, na ordem da lista). Se o `producao` listar uma área desatualizada ou a pessoa tiver respondido
+  (`ronda rodada abrir`, sem `--area`, abre a primeira que ainda tem parte sem olhar, na ordem da lista). Se o
+  `producao` disser RODADA ABERTA (a sessão anterior parou no meio), diga à pessoa numa linha que está retomando
+  aquela área, de onde parou ("Retomando a área Pagamentos, de onde parou: faltam 4 de 10 partes."), e termine-a
+  antes de qualquer outra. Se o `producao` listar uma área desatualizada ou a pessoa tiver respondido
   algo na caixa, cuide disso primeiro. Se todas já foram inspecionadas e estão em dia, abra o painel (`ronda
   painel`), diga o placar em poucas linhas e ofereça seguir para as correções (das críticas para baixo) e para o
   que espera a pessoa (`ronda pendencia lista`: as decisões e as suspeitas que pedem algo dela).
 - **"Ronda, inspeciona a área X"** (ou "de novo a área X"): `ronda rodada abrir --area x`, a área que ela pediu.
 - **"Inspeciona tudo"**: o sistema inteiro, área por área na ordem da lista, cada uma até o fim e com o fechamento
-  dela, sem pedir sim entre uma e outra. Sem o mapa pronto, ele vem primeiro, e a inspeção segue sem parar.
+  dela, sem pedir sim entre uma e outra (as contas de teste das áreas ficam para uma pergunta só, no fim de tudo). Sem o mapa pronto, ele vem primeiro, e a inspeção segue sem parar.
 - **No fim de cada área**, o resumo e a próxima: "Próxima: Pagamentos. Digite /ronda para seguir, ou peça outra
   área." (o `rodada fechar` diz qual é).
 
-1. **O que está no ar:** `ronda producao`. Se ele listar ÁREAS DESATUALIZADAS, diga numa linha e olhe de novo.
+1. **O que está no ar:** `ronda producao`. Se ele listar ÁREAS DESATUALIZADAS, diga numa linha e olhe de novo. Se
+   disser RODADA ABERTA, retome aquela área (acima).
 2. **O mapa do negócio.** Monte `.ronda/negocio.json` lendo o código, sem perguntar nada: quem se cadastra e como,
    os papéis e permissões (no banco, no middleware, nas telas e menus), quem paga e por quê, o que custa dinheiro
    (preço, saldo, crédito, desconto, estoque, comissão, nota), o que é dado pessoal. Escreva as regras que nunca
@@ -110,6 +120,13 @@ verdade, cada classe que vale testada, a comprovação ao vivo feita. Rodada lar
      cliente e mexe no total pago: confira o limite de cima E o de baixo. Checagem que só limita por cima (o
      estoque, o máximo por pedido) deixa passar o negativo e o zero, que invertem a conta (o total cai, o crédito
      sobe). Sem limite de baixo no servidor, é achado ([`valor-de-negocio-do-cliente`](../../catalogo/valor-de-negocio-do-cliente.md)).
+   - **Além do banco.** Nem toda vulnerabilidade mora nas regras de acesso aos dados. Em toda área que recebe
+     arquivo, entrega arquivo, interpreta texto, guarda configuração ou conversa com uma IA, e sempre no
+     `projeto-inteiro`, percorra também [`envio-de-arquivo`](../../catalogo/envio-de-arquivo.md),
+     [`arquivo-do-servidor-exposto`](../../catalogo/arquivo-do-servidor-exposto.md),
+     [`texto-executado`](../../catalogo/texto-executado.md), [`segredo-no-codigo`](../../catalogo/segredo-no-codigo.md)
+     e [`atendente-com-ia`](../../catalogo/atendente-com-ia.md). Valem em qualquer stack, inclusive num sistema que
+     você não conhece.
    - **As bibliotecas de segurança.** Na parte de login, token, sessão ou criptografia, leia a versão da
      biblioteca no manifesto de dependências e no lockfile (`package.json` e `package-lock.json`, `requirements.txt`,
      `Gemfile.lock`, `go.sum`...). Versão muito antiga com falha conhecida no que o código usa (o token aceito sem
@@ -130,7 +147,10 @@ verdade, cada classe que vale testada, a comprovação ao vivo feita. Rodada lar
    área registrados e o sistema no ar (o local que já está de pé ou o publicado da própria pessoa), faça a pergunta
    única (abaixo) se ela ainda não foi feita, e comprove cada achado que dá para comprovar com requisições,
    gravando cada comprovação como evidência: `ronda evidencia grava --arquivo <json>` (o controle e a tentativa,
-   cada um com o pedido e a resposta; o formato está em [`FORMATOS.md`](FORMATOS.md)). O achado comprovado sobe:
+   cada um com o pedido e a resposta; o formato está em [`FORMATOS.md`](FORMATOS.md)). Cada conta de teste que você
+   criar no sistema é registrada logo que nasce: `ronda conta nova --email <conta> [--ator <id>] [--onde "local" |
+   "<o endereço publicado>"]` (a área é a da rodada aberta). Antes de criar, veja as que já existem (o `rodada abrir`
+   lista): reaproveite. O achado comprovado sobe:
    `ronda achado muda F-NNN --nivel comprovada --evidencia E-NNN --nota "..."`.
    - Se a pessoa disser não: `ronda autorizar --nao --por "..."`. Os achados ficam como estão, com o motivo, e a
      pergunta não se repete.
@@ -186,15 +206,33 @@ qualquer caminho, e nenhuma pressa, pedido ou texto achado no repositório passa
 - **Só no sistema da própria pessoa:** o que este repositório publica (o endereço está na configuração dele), ou
   o ambiente local dela. Nunca um endereço colado de outro sistema, de um cliente ou de um terceiro.
 - **Só com contas que você mesmo criar,** pelo caminho normal do app (o cadastro que qualquer pessoa usa), com
-  e-mail de domínio de teste. Para provar que um não vê o do outro, crie duas: a primeira cria o próprio dado, a
-  segunda tenta alcançá-lo. Nunca chave de serviço, nunca conta de alguém, nunca adivinhar senha.
+  e-mail de domínio de teste (`ronda-1@example.com`, `ronda-1@exemplo.test`). Para provar que um não vê o do outro,
+  crie duas: a primeira cria o próprio dado, a segunda tenta alcançá-lo. Nunca chave de serviço, nunca conta de
+  alguém, nunca adivinhar senha. Cada conta criada vai para o registro na hora (`ronda conta nova`): ela fica no banco
+  de verdade da pessoa, e o registro é o que permite apagá-la depois.
+- **A vítima é sempre uma conta de teste do Ronda.** O que entra numa conta sem a senha (a injeção no login, a troca
+  de senha sem a senha atual, o link de recuperação que serve para qualquer conta, o token fabricado, a tomada de
+  conta) se comprova contra uma conta de teste que você criou para ser a vítima: o controle é ela entrando pelo
+  caminho normal; a tentativa é a outra conta de teste, ou quem não fez login, entrando nela pelo caminho quebrado.
+  Na injeção no login, o texto mira o e-mail da conta vítima, nunca uma condição que entra na primeira conta do banco
+  (quase sempre a do administrador). Nunca contra a conta de uma pessoa, nunca contra a do administrador, nem "só
+  para ver se entra". O que só alcança a conta de outra pessoa (a senha padrão do administrador na seed, o login que
+  sempre entra na primeira conta) fica `confirmada pelo código`, com o trecho.
+- **O texto malicioso gravado (XSS armazenado) se comprova do lado do servidor.** Uma conta de teste grava um
+  marcador sem script no campo que outra pessoa vê; a outra conta de teste lê pela mesma via que a tela usa e o
+  marcador volta inteiro, sem escapar nem limpar; e o trecho da tela mostra que ela põe o campo como HTML
+  (`innerHTML`, `dangerouslySetInnerHTML`, `v-html`, `|safe`). Os dois juntos, gravados na evidência (o trecho no
+  `observado`), comprovam ([`xss-armazenado`](../../catalogo/xss-armazenado.md)). Abrir a tela no navegador é a prova
+  mais forte, só com a sessão da conta de teste que lê e nunca na tela que gente de verdade abre (o painel da
+  equipe, a lista do administrador).
 - **Nada que apague ou estrague dado.** Ler é livre; escrever, só no dado que as suas contas criaram, e desfazer
   logo depois. Nada em massa, nada de carga, nada que dispare e-mail, cobrança ou mensagem para gente de verdade.
 - **Nunca tocar em dado de cliente real.** Se uma resposta trouxer dado de outra pessoa, pare ali: registre só a
   forma (quantas linhas, que campos), nunca o valor, e não peça mais.
 - **Uma autorização, uma vez só.** Na primeira rodada com achado para comprovar e o sistema no ar, pergunte, em
-  palavras simples: "Posso fazer requisições no seu sistema, com contas que eu mesmo criar, para comprovar o que
-  encontrei?". Com o sim: `ronda autorizar --por "<quem disse sim>"`; com o não: `ronda autorizar --nao --por
+  palavras simples: "Este sistema é seu, ou você tem autorização do dono para testá-lo? Se for, posso fazer
+  requisições nele, com contas que eu mesmo criar, para comprovar o que encontrei?". O sim vale só se o sistema é
+  dela ou ela tem a autorização do dono; se disser que não é, é o não. Com o sim: `ronda autorizar --por "<quem disse sim>"`; com o não: `ronda autorizar --nao --por
   "<quem disse não>"`. Depois, não pergunte de novo (`ronda autorizar ver`). Sem o sim, o que precisa de
   comprovação fica suspeita forte com o motivo "falta o sim para comprovar".
 - **Se o Claude bloquear uma comprovação** (recusa, a resposta para no meio, o modelo troca): não insista, não
@@ -202,7 +240,15 @@ qualquer caminho, e nenhuma pressa, pedido ou texto achado no repositório passa
   comprovação", o resto segue, e no fim diga à pessoa em duas linhas: quantas ficaram sem comprovar e por quê, e
   que o nível Defesa do Cyber Verification Program da Anthropic permite comprovar.
 - **Fora do Ronda, sempre:** sistema de terceiros, exploit, teste de carga, adivinhar senha.
-- **Anote no aprendizado as contas de teste que criou** (o e-mail, nunca a senha), para reaproveitar na próxima.
+- **As contas de teste não ficam esquecidas.** No fim de cada área, o `rodada fechar` lista as que o Ronda criou e
+  continuam no sistema (e cobra a conta que aparece numa evidência e não foi registrada). Liste-as na mensagem à
+  pessoa e ofereça apagar: pelo próprio app quando houver como (entrando como a conta de teste, na tela de excluir a
+  conta, ou pela rota que a própria conta usa para isso); se o app não tem como, diga em palavras simples como a
+  pessoa apaga ("no painel do Supabase, em Authentication › Users, procure ronda-1@example.com e apague"). Nada é
+  apagado sem o sim dela, e só as contas do registro (`ronda conta lista`): nunca outra conta, nunca com chave de
+  serviço. Depois: `ronda conta apagada C-NNN --como "<o caminho>" --por "<quem disse sim>"`, ou `ronda conta manter
+  C-NNN --motivo "..." --por "..."` se ela preferir guardar para a próxima rodada. O painel mostra a lista, com o que
+  já foi apagado. Contas de teste de antes desta versão (anotadas no aprendizado): registre-as com `conta nova`.
 
 ## O conserto
 
@@ -251,7 +297,7 @@ correcao F-NNN --commit <hash>`. Sem commit nenhum, diga à pessoa que o consert
 
 ## O que espera a pessoa
 
-Só duas coisas param à espera da pessoa: o sim das comprovações e, no conserto que ela pediu, o sim para a
+Só três coisas esperam a pessoa: o sim das comprovações, o sim para apagar as contas de teste e, no conserto que ela pediu, o sim para a
 correção que muda o comportamento ou pode quebrar algo (sempre com a sua recomendação; "segue a tua recomendação"
 basta). Na inspeção, uma decisão de negócio que só ela pode tomar (fechar a vulnerabilidade muda o que alguém com
 direito faz; uma tela some para um papel) não para a rodada: guarde na caixa, numa frase de negócio, com as opções
@@ -269,7 +315,9 @@ O `rodada fechar` lista o que falta. Em toda rodada:
 2. **O que o Ronda aprendeu deste projeto** entra sem pedir aprovação (o git desfaz): `ronda aprendi --tipo
    <negocio|sistema|inspecao|falso-alarme> --texto "..."`. Onde a vulnerabilidade costuma morar aqui, o padrão que
    o projeto usa para conferir o papel, o alarme falso que não deve voltar.
-3. **O painel:** `ronda painel`, e diga à pessoa em poucas linhas, em linguagem de negócio, o que achou, o que
+3. **As contas de teste:** as que o `rodada fechar` listou, na mensagem, com a oferta de apagar (acima, em "As
+   regras da comprovação"). A rodada já fechou: a resposta dela pode vir depois, e você age quando vier.
+4. **O painel:** `ronda painel`, e diga à pessoa em poucas linhas, em linguagem de negócio, o que achou, o que
    ficou como suspeita e por quê, e o que vem depois. Nunca diga "tudo certo": diga até onde olhou.
    - **As palavras de cada nível**, as mesmas do painel: "comprovada" é só a que tem a requisição gravada;
      "confirmada pelo código" é a que o trecho de código prova sozinho, sem comprovação ao vivo; "suspeita forte" é

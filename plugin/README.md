@@ -46,7 +46,10 @@ Numa rodada, o Claude:
    amostra" nem de "não deu tempo";
 5. **comprova** o que achou, na mesma rodada, com um sim só da pessoa: poucas requisições no sistema dela, com contas que o próprio
    Claude criar, sem apagar nem estragar nada e sem tocar em dado de cliente real. Cada comprovação fica gravada
-   como evidência (o que quem tem direito vê e o que a outra conta conseguiu, sem segredo): "comprovada" só com ela;
+   como evidência (o que quem tem direito vê e o que a outra conta conseguiu, sem segredo): "comprovada" só com ela.
+   O que entra numa conta sem a senha se comprova contra uma conta de teste do próprio Ronda, nunca contra a de uma
+   pessoa ou a do administrador. Cada conta de teste fica registrada e, no fim da área, o Ronda a lista e oferece
+   apagar (pelo próprio app, quando há como), só com o sim da pessoa;
 6. propõe o **conserto** no código, do jeito que o projeto já trabalha: agrupa por causa, das críticas para as
    baixas, faz o plano antes de mexer (o que muda, quem pode ser afetado, o risco), testa numa cópia antes de
    publicar, diz como desfazer, nunca aplica em produção sem a pessoa e, depois de publicado, comprova de novo que
@@ -60,7 +63,8 @@ conferida); um aviso só quando há correção no código que ainda não está n
 do negócio dela (de pé, quebrada ou ainda não testada) e um selo que segue a cobertura: "Não inspecionada" sem
 nenhuma parte conferida, "Inspeção incompleta · 5 de 10" com parte sem conferir, e "Nenhuma vulnerabilidade
 encontrada" só com todas conferidas. Cada
-vulnerabilidade e cada suspeita traz a frase pronta para pedir ao Claude Code. O mapa do negócio e o aprendizado
+vulnerabilidade e cada suspeita traz a frase pronta para pedir ao Claude Code. Quando o Ronda cria contas de teste no
+sistema, o painel mostra "Contas de teste criadas pelo Ronda", com as que continuam lá e as já apagadas. O mapa do negócio e o aprendizado
 ficam em `.ronda/`, fora da página: o que estiver errado no negócio, a pessoa diz ao Claude. O painel é uma página
 local, sem nada da internet, que mostra o que está no ar e se atualiza enquanto estiver aberta.
 
@@ -79,6 +83,9 @@ claude plugin marketplace add pedro-codar/ronda
 claude plugin install ronda@ronda
 ```
 
+**Use só no seu próprio sistema, ou com autorização do dono dele:** para comprovar o que encontra, o Ronda faz
+requisições de verdade ao sistema.
+
 Sem `npm install`, sem Docker, sem conta de teste. Para as versões novas chegarem sozinhas, ligue a atualização
 automática: `/plugin` → Marketplaces → ronda (ou use a frase de [Instale em 1 minuto](#instale-em-1-minuto), que já
 liga). Para atualizar na hora: `claude plugin update ronda@ronda`.
@@ -88,12 +95,14 @@ liga). Para atualizar na hora: `claude plugin update ronda@ronda`.
 Abra o Claude Code na pasta do projeto e peça **`/ronda`** (ou "o meu projeto está seguro?"). Na primeira vez, o
 Claude só organiza: monta o mapa do sistema inteiro, abre o painel com as áreas na ordem da importância (todas "Não
 inspecionada") e sugere por onde começar ("Sugiro começar por Pagamentos, onde está o dinheiro. Digite /ronda para
-inspecionar, ou peça outra área"). Cada `/ronda` seguinte é uma área inspecionada até o fim, com a comprovação, e
-termina dizendo a próxima. "Ronda, inspeciona a área X" escolhe a área. O Claude não faz
+inspecionar, ou peça outra área"), dizendo quanto tempo cada área leva (pequena, média ou grande, com os minutos
+aproximados). Cada `/ronda` seguinte é uma área inspecionada até o fim, com a comprovação, e termina dizendo a
+próxima. Dá para parar a qualquer momento: o que foi olhado fica guardado, e o próximo `/ronda` diz que está
+retomando a área de onde parou. "Ronda, inspeciona a área X" escolhe a área. O Claude não faz
 pergunta técnica: decide e diz, em palavras simples, o que considerou. As únicas perguntas são o sim para as
-comprovações (uma vez só: "Posso fazer requisições no seu sistema, com contas que eu mesmo criar, para comprovar o
-que encontrei?") e, no conserto, o sim para a correção que muda o que alguém com direito faz ou pode quebrar algo
-(sempre com a recomendação do Claude).
+comprovações (uma vez só: "Este sistema é seu, ou você tem autorização do dono para testá-lo? Se for, posso fazer
+requisições nele, com contas que eu mesmo criar, para comprovar o que encontrei?"), o sim para apagar as contas de teste que ele criou (no fim de cada área) e, no conserto, o sim
+para a correção que muda o que alguém com direito faz ou pode quebrar algo (sempre com a recomendação do Claude).
 
 Depois, pelo painel ou na conversa:
 
@@ -137,7 +146,8 @@ Tudo num lugar só, para quem quer saber exatamente o que acontece na máquina:
   credenciais que o git dela já tem (o Ronda nunca pede nem guarda senha ou chave).
 - **Envia:** nada sai do código do Ronda para fora da máquina. Na **comprovação**, quem faz as requisições é o Claude,
   e só no sistema da própria pessoa, só depois do sim dela (gravado em `.ronda/dados/`), com contas que ele mesmo
-  criar, sem apagar nada e sem tocar em dado de cliente real.
+  criar, sem apagar nada e sem tocar em dado de cliente real. As contas de teste ficam registradas em
+  `.ronda/dados/contas-de-teste.json` e só são apagadas com outro sim dela.
 - **Serve:** o painel ao vivo é um servidor local do Node, só em `127.0.0.1`, com uma chave aleatória no endereço;
   sai sozinho quando a página fecha.
 - **Nunca:** nada vai para a Anthropic, para o autor do Ronda ou para terceiros. Não há telemetria, conta nem
@@ -153,7 +163,7 @@ O que o Ronda lê, manda e guarda está também na [política de privacidade](PR
 | `.ronda/partes.json` | as áreas e as partes do sistema |
 | `.ronda/aprendizado.json` | o que o Ronda aprendeu deste projeto |
 | `.ronda/producao.json` | de onde sai o que está no ar (só quando a pessoa corrige) |
-| `.ronda/dados/` | fora do git: os achados, as evidências, a cobertura, a autorização, as pendências, os briefs de conserto, a foto do painel (`situacao.html`), a última leitura do ar (`atualizacao.json`) e o endereço do painel ao vivo enquanto ele está aberto (`painel.json`) |
+| `.ronda/dados/` | fora do git: os achados, as evidências, a cobertura, a autorização, as contas de teste que o Ronda criou no sistema (`contas-de-teste.json`: o e-mail de teste, a data, a área e se já foi apagada, nunca a senha), as pendências, os briefs de conserto, a foto do painel (`situacao.html`), a última leitura do ar (`atualizacao.json`) e o endereço do painel ao vivo enquanto ele está aberto (`painel.json`) |
 
 `.ronda/` vai para o git do projeto (o git desfaz qualquer engano). Um `.ronda/` da 0.x continua legível: os achados
 antigos aparecem no painel e as áreas antigas valem até existir o `partes.json`.
@@ -172,6 +182,7 @@ Quem chama é o Claude; a lista completa está em `node "${CLAUDE_PLUGIN_ROOT}/s
 | `achado novo\|muda\|correcao\|brief\|ver` | os achados: comprovada (com a evidência), confirmada pelo código ou suspeita forte (sempre com o motivo); o brief leva o conserto para outra sessão, e o commit do conserto com a linha `Ronda: F-NNN` no fim da mensagem é ligado sozinho (o `correcao` é para o commit sem ela) |
 | `pendencia nova\|lista\|responder\|resolver` | a decisão de negócio que espera a pessoa, sem parar a rodada |
 | `autorizar [--nao\|ver\|retirar]` | a resposta única à pergunta das comprovações (o não também fica gravado) |
+| `conta nova\|lista\|apagada\|manter` | as contas de teste que o Claude criou no sistema: registradas logo que nascem, listadas no fim da área e apagadas só com o sim da pessoa |
 | `aprendi` | o aprendizado do projeto |
 | `painel` | o painel ao vivo: mostra o que está no ar e se atualiza enquanto estiver aberto |
 | `situacao [--abrir]` | a foto do painel e o placar; `--abrir` abre o painel ao vivo |

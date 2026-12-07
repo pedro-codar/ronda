@@ -16,7 +16,8 @@ import { readFileSync, rmSync } from 'node:fs';
 import { estaAberto, ehSuspeita, loadInspections, nivelDe, whoIsRunning, type Nivel } from '../achados.ts';
 import { lerAprendizado } from '../aprendizado.ts';
 import { lerAutorizacao, lerRecusa, PERGUNTA_DA_AUTORIZACAO } from '../autorizacao.ts';
-import { faltamNaRodada, gravarInspecao, lerCobertura, lerRodada, partesDoEscopo, percentualConferido, proximaArea, registrarOlhadas, type ItemOlhado, type RodadaAberta } from '../cobertura.ts';
+import { contaEmTexto, contasDaRodada, contasNoSistema, contasSemRegistro, lerContas } from '../contas.ts';
+import { faltamNaRodada, fraseDaRetomada, gravarInspecao, lerCobertura, lerRodada, partesDoEscopo, percentualConferido, proximaArea, registrarOlhadas, type ItemOlhado, type RodadaAberta } from '../cobertura.ts';
 import { lerEvidencias } from '../evidencia.ts';
 import { mascarar } from '../guard.ts';
 import { writeFileAtomic } from '../lock.ts';
@@ -68,8 +69,10 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
       const antiga = lerRodada(p.arquivos.rodada);
       // Sem --area: a próxima área da lista (o mapa põe primeiro o que mexe com dinheiro e dado sensível), uma por
       // rodada, até o fim. Com uma rodada aberta, ela continua: termina-se a área antes de abrir outra.
+      // A rodada que parou no meio (a sessão caiu, o limite de uso acabou) continua de onde parou: nada se perde.
       if (!o.area && antiga) {
-        out(`Já há uma rodada aberta (${antiga.areas.join(', ')}): termine-a antes da próxima área. "rodada falta" diz o que falta.`);
+        out(fraseDaRetomada(antiga, partes, lerCobertura(p.arquivos.cobertura)).linha);
+        out(`Termine esta área antes da próxima (${antiga.areas.join(', ')}).`);
         return 0;
       }
       const proxima = o.area ? undefined : proximaArea(partes, loadInspections(p.arquivos.inspecoes), [], lerCobertura(p.arquivos.cobertura));
@@ -91,6 +94,12 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
       out(`Rodada ${antiga ? 'ampliada' : 'aberta'}: ${plural(areas.length, 'área', 'áreas')} (${titulos.join(', ')}), ${plural(escopo.length, 'parte', 'partes')} para olhar até o fim. Cada uma sai olhada (com o resultado) ou pulada com motivo real (fora do escopo, não se aplica): o fechar cobra.`);
       out('A comprovação ao vivo faz parte desta rodada: com o sistema no ar, a pergunta única (se ainda não foi feita) e as evidências antes do fechar.');
       if (c?.origem === 'producao') out(`Leia o código do que está no ar, em ${c.pasta}.`);
+      const jaTem = contasNoSistema(lerContas(p.arquivos.contas));
+      out(
+        jaTem.length
+          ? `Contas de teste do Ronda que continuam no sistema (reaproveite antes de criar outra): ${jaTem.slice(0, 10).map(contaEmTexto).join('; ')}${jaTem.length > 10 ? `; e mais ${jaTem.length - 10}` : ''}. Cada conta nova: "conta nova --email <conta>", logo que criar.`
+          : 'Cada conta de teste que você criar no sistema: "conta nova --email <conta>", logo que criar (no fim da área, o Ronda as lista para a pessoa decidir se apaga).',
+      );
       return 0;
     }
     case 'olhei': {
@@ -202,6 +211,19 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
       out('Para fechar a rodada:');
       out(`  - as regras do negócio: ${naoTestadas.length ? `${plural(naoTestadas.length, 'regra destas áreas ainda não foi testada', 'regras destas áreas ainda não foram testadas')} (${naoTestadas.map((g) => g.id).join(', ')}); atualize o negocio.json com o que a rodada testou` : 'todas as destas áreas têm estado'}.`);
       out(`  - o que o Ronda aprendeu deste projeto: ${aprendeuHoje ? 'já registrado hoje' : 'registre com "aprendi" (ator novo, regra, onde a vulnerabilidade costuma morar, alarme falso que não deve voltar)'}.`);
+      // As contas de teste ficam no banco de verdade da pessoa: no fim da área, a lista e a oferta de apagar.
+      const contas = lerContas(p.arquivos.contas);
+      const daRodada = contasDaRodada(contas, r);
+      const usadas = lerEvidencias(p.dadosDir)
+        .filter((e) => e.data >= r.aberta_em)
+        .flatMap((e) => [e.controle?.conta, e.tentativa.conta, e.desfazer?.conta]);
+      const semRegistro = contasSemRegistro(usadas, contas);
+      if (semRegistro.length) out(`  - as contas de teste das comprovações que não estão no registro: ${semRegistro.join(', ')}. Registre cada uma ("conta nova --email <conta> --area <área>") antes de oferecer apagar.`);
+      out(
+        daRodada.length
+          ? `  - as contas de teste: ${plural(daRodada.length, 'conta que o Ronda criou continua', 'contas que o Ronda criou continuam')} no sistema da pessoa (${daRodada.map(contaEmTexto).join('; ')}). Liste-as na mensagem e ofereça apagar: pelo próprio app (entrando como a conta de teste, na tela de excluir a conta) quando houver como; senão, diga em palavras simples como a pessoa apaga. Só com o sim dela, e só estas. Depois: "conta apagada C-NNN --como "..." --por "..."", ou "conta manter C-NNN" se ela quiser guardar.`
+          : '  - as contas de teste: nenhuma conta criada nesta área continua no sistema.',
+      );
       out('  - o painel: "situacao".');
       const proxima = proximaArea(partes, loadInspections(p.arquivos.inspecoes), [], cob);
       out(

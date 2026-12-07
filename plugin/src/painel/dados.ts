@@ -10,6 +10,8 @@ import { erroAtual, lerAtualizacao, type ErroDaAtualizacao } from '../atualizaca
 import { lerAutorizacao } from '../autorizacao.ts';
 import { PASTA_DOS_BRIEFS } from '../brief.ts';
 import { lerCobertura, lerRodada, percentualConferido, proximaArea } from '../cobertura.ts';
+import { lerContas, type EstadoDaConta } from '../contas.ts';
+import { estimativaDaArea, minutosDe, tempoEmTexto } from '../estimativa.ts';
 import { lerEvidencias, passoEmTexto, type Evidencia } from '../evidencia.ts';
 import { areasAntigas, olhadasAntigas } from '../legado.ts';
 import { estadoDaRegra, lerNegocio, type EstadoDaRegra } from '../negocio.ts';
@@ -122,6 +124,22 @@ export interface AreaNoPainel {
   foraDaLista?: boolean;
   /** A próxima área que o /ronda inspeciona: a primeira da lista (a ordem do risco) ainda não inspecionada. */
   proxima?: boolean;
+  /** Quanto tempo a inspeção leva (a nunca olhada: "média, cerca de 25 min"; a incompleta: "falta cerca de 10 min"). */
+  tempo?: string;
+}
+
+/** Uma conta de teste que o Ronda criou no sistema da pessoa, para a lista do painel. */
+export interface ContaNoPainel {
+  id: string;
+  conta: string;
+  /** O título da área em que nasceu. */
+  area: string;
+  criada: string;
+  estado: EstadoDaConta;
+  /** Na apagada, como; na mantida, o motivo. */
+  detalhe?: string;
+  /** Na apagada, quando. */
+  apagadaEm?: string;
 }
 
 export interface Situacao {
@@ -148,6 +166,8 @@ export interface Situacao {
   arquivadas: Array<{ nome: string; titulo: string; em: string; motivo: string; achados: number }>;
   /** As perguntas de negócio esperando a pessoa (ronda pendencia lista). */
   pendencias: number;
+  /** As contas de teste que o Ronda criou no sistema da pessoa (as apagadas também, com quando). */
+  contasDeTeste: ContaNoPainel[];
   avisos: string[];
 }
 
@@ -306,6 +326,8 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
                 ? 'limpa'
                 : 'nunca';
     const base = { status, partes: partesDaArea.length, olhadas, vulnerabilidades };
+    const faltam = partesDaArea.length - olhadas;
+    const tempo = status === 'nunca' && partesDaArea.length ? estimativaDaArea(partesDaArea.length).frase : faltam > 0 && status !== 'em-inspecao' ? `falta ${tempoEmTexto(minutosDe(faltam))}` : undefined;
     return {
       nome: a.nome,
       titulo: a.titulo,
@@ -323,6 +345,7 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       vulnerabilidades,
       suspeitas,
       ...(a.fora ? { foraDaLista: true } : {}),
+      ...(tempo ? { tempo } : {}),
     };
   });
   // A próxima do /ronda: a primeira da lista, na ordem do risco, ainda não inspecionada (sem rodada aberta).
@@ -361,6 +384,15 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       .filter((a) => a.arquivada)
       .map((a) => ({ nome: a.nome, titulo: a.titulo, em: a.arquivada!.em, motivo: a.arquivada!.motivo, achados: achados.filter((f) => f.area === a.nome).length })),
     pendencias,
+    contasDeTeste: (tenta('As contas de teste', () => lerContas(arq.contas)) ?? []).map((c) => ({
+      id: c.id,
+      conta: c.conta,
+      area: (partes?.areas ?? []).find((a) => a.nome === c.area)?.titulo ?? c.area,
+      criada: c.criada_em,
+      estado: c.estado,
+      ...(c.estado === 'apagada' && c.apagada ? { detalhe: c.apagada.como, apagadaEm: c.apagada.em } : {}),
+      ...(c.estado === 'mantida' && c.mantida ? { detalhe: c.mantida.motivo } : {}),
+    })),
     avisos,
   };
 }

@@ -48,9 +48,10 @@ const MARCA_DA_REGRA = { 'de-pe': '✓', quebrada: '✕', 'nao-testada': '○' }
 
 /** As frases prontas que a pessoa copia e manda ao Claude Code. */
 export const FRASES = {
-  autorizar: 'Ronda, pode fazer requisições no meu sistema, com contas que você mesmo criar, para comprovar o que encontrou.',
+  autorizar: 'Ronda, o sistema é meu (ou tenho autorização do dono): pode fazer requisições nele, com contas que você mesmo criar, para comprovar o que encontrou.',
   inspecionar: 'Ronda, inspecione a segurança do meu sistema.',
   pendencias: 'Ronda, me mostre as decisões que esperam por mim.',
+  contas: 'Ronda, apague as contas de teste que você criou no meu sistema.',
 };
 
 const VEREDITO: Record<string, string> = { vazou: 'conseguiu', protegido: 'foi recusada', inconclusivo: 'inconclusiva' };
@@ -125,7 +126,7 @@ export const MUDOU_NO_AR = 'Mudou no ar, falta conferir';
 function area(a: AreaNoPainel): string {
   const contagem = [a.vulnerabilidades.length ? plural(a.vulnerabilidades.length, 'vulnerabilidade', 'vulnerabilidades') : '', a.suspeitas.length ? plural(a.suspeitas.length, 'suspeita', 'suspeitas') : ''].filter(Boolean).join(' · ');
   const partes = a.partes ? `${a.olhadas} de ${plural(a.partes, 'parte conferida', 'partes conferidas')}` : '';
-  const rodape = [contagem, partes, a.ultima ? `inspecionada em ${dia(a.ultima)}` : ''].filter(Boolean).join(' · ');
+  const rodape = [contagem, partes, a.ultima ? `inspecionada em ${dia(a.ultima)}` : '', a.tempo ?? ''].filter(Boolean).join(' · ');
   const vazio =
     a.status === 'nunca'
       ? a.proxima
@@ -150,6 +151,32 @@ function area(a: AreaNoPainel): string {
       ${a.status === 'em-inspecao' ? '' : pedido(proximo)}
     </div>
   </details>`;
+}
+
+/** O título da lista das contas de teste no painel. */
+export const TITULO_DAS_CONTAS = 'Contas de teste criadas pelo Ronda';
+
+/**
+ * As contas que o Ronda criou no sistema da pessoa para comprovar: as que continuam lá e as já apagadas. Só aparece
+ * quando ele criou alguma.
+ */
+function contasDeTeste(contas: Situacao['contasDeTeste']): string {
+  if (!contas.length) return '';
+  const noSistema = contas.filter((c) => c.estado !== 'apagada').length;
+  const estado = (c: Situacao['contasDeTeste'][number]) =>
+    c.estado === 'apagada'
+      ? `<span class="status st-limpa">Apagada${c.apagadaEm ? ` em ${esc(dia(c.apagadaEm))}` : ''}</span>${c.detalhe ? ` <span class="pequeno">${texto(c.detalhe)}</span>` : ''}`
+      : c.estado === 'mantida'
+        ? `<span class="status st-nunca">Mantida</span>${c.detalhe ? ` <span class="pequeno">${texto(c.detalhe)}</span>` : ''}`
+        : '<span class="status st-andamento">No sistema</span>';
+  return `<section class="contas" data-id="contas">
+    <h2>${esc(TITULO_DAS_CONTAS)}</h2>
+    <p class="pequeno">Para comprovar o que encontrou, o Ronda cria contas de teste no seu sistema, pelo cadastro normal, com e-mail de teste. Elas ficam no seu banco até serem apagadas. ${
+      noSistema ? `${noSistema === 1 ? '1 continua' : `${noSistema} continuam`} no sistema.` : 'Todas já foram apagadas.'
+    } O Ronda só apaga as que ele mesmo criou, e só com o seu sim.</p>
+    <ul class="lista">${contas.map((c) => `<li><code>${texto(c.conta)}</code> · ${texto(c.area)} · criada em ${esc(dia(c.criada))} · ${estado(c)}</li>`).join('')}</ul>
+    ${noSistema ? pedido(FRASES.contas) : ''}
+  </section>`;
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -300,6 +327,7 @@ const CSS = `
   .tecnico-corpo { display:grid; gap:6px; font-size:13px; }
   .prova { border-left:3px solid var(--borda); padding-left:8px; display:grid; gap:2px; }
   .arquivadas { margin-top:8px; font-size:14px; color:var(--cinza-t); }
+  .contas { margin-top:20px; } .contas ul.lista { display:grid; gap:4px; font-size:14px; }
   ul.lista { margin:2px 0 0; padding-left:18px; }
   ul.regras { list-style:none; padding:0; margin:0; display:grid; gap:6px; } ul.regras li { display:flex; gap:10px; align-items:flex-start; }
   .marca { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:999px; font-size:12px; font-weight:800; flex:none; margin-top:1px; }
@@ -362,6 +390,7 @@ export function conteudoDoPainel(s: Situacao, versao = '', aoVivo = false): stri
         : ''
     }
   </section>
+  ${contasDeTeste(s.contasDeTeste ?? [])}
   <p class="pequeno negocio">Algo errado sobre o seu negócio? É só dizer ao Claude.</p>
   <footer class="pequeno"><p class="limite">${esc(AVISO_DO_LIMITE)}</p>Gerado pelo Ronda${versao ? ` ${esc(versao.replace(/^ronda /, ''))}` : ''} em ${esc(dataBr(s.geradoEm))}. Esta página fica só nesta máquina.</footer>`;
 }

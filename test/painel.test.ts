@@ -145,7 +145,9 @@ test('o selo segue a cobertura: 0 conferidas é "Não inspecionada", parte sem c
   const html = paginaDaSituacao(s);
   assert.match(html, /<b>0<\/b><span>vulnerabilidades comprovadas ao vivo<\/span>/);
   assert.match(html, /<b>1<\/b><span>confirmada pelo código, sem teste ao vivo<\/span>/);
-  assert.match(html, /<span class="status st-nunca">Não inspecionada<\/span><span class="nome">Arquivos<\/span><span class="chip-velha">Próxima<\/span><span class="rodape">0 de 5 partes conferidas<\/span>/);
+  assert.match(html, /<span class="status st-nunca">Não inspecionada<\/span><span class="nome">Arquivos<\/span><span class="chip-velha">Próxima<\/span><span class="rodape">0 de 5 partes conferidas · pequena, cerca de 15 min<\/span>/);
+  // A incompleta diz quanto falta.
+  assert.match(html, /5 de 10 partes conferidas · [^<]*falta cerca de 15 min<\/span>/);
   assert.match(html, /<span class="status st-suspeitas">Inspeção incompleta · 5 de 10<\/span>/);
   assert.match(html, /1 confirmada pelo código<\/p>/);
   assert.doesNotMatch(html, /Vulnerabilidade é o que foi comprovado/);

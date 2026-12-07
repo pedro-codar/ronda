@@ -27,6 +27,12 @@ e uma `comprovada` só fecha com a evidência refeita, veredito `protegido`, com
    dona), precisa devolver o dado ou ter o efeito. Sem isso o veredito é `inconclusivo`, nunca `protegido`.
    - Quando a conta dona não lê aquele dado por desenho (o dado é de um usuário do portal, ou de um papel só), o
      controle é o dono do dado.
+   - Na tomada de conta (entrar sem a senha: a injeção no login, a troca de senha sem a senha atual, o link de
+     recuperação que serve para qualquer conta, o token fabricado), a conta dona é uma conta de teste do Ronda, a
+     vítima: o controle é ela entrando pelo caminho normal; a tentativa é a outra conta de teste, ou quem não fez
+     login, entrando nela pelo caminho quebrado. A marca é o dado da vítima (o e-mail dela, o canário do perfil).
+     Nunca a conta de uma pessoa nem a do administrador: o que só alcança a conta de outra pessoa fica
+     `confirmada pelo código`.
    - O que só o servidor executa (a rotina com poder de administrador que ninguém chama direto): o controle é o
      caminho legítimo que a chama (a rota, a função da tela) com a conta dona; a tentativa é a chamada direta com a
      outra conta, e o mesmo caminho legítimo com ela, que é onde a porta fica. Ler as permissões no código ou no
@@ -34,6 +40,11 @@ e uma `comprovada` só fecha com a evidência refeita, veredito `protegido`, com
 2. **Prova de leitura é a marca da conta dona** numa resposta de sucesso de quem não devia ver.
 3. **Valor mandado que volta não é prova.** Se o id foi no pedido e voltou igual na resposta, não conta: a marca
    precisa vir do sistema, não do eco do que se mandou.
+   - O texto gravado que outra pessoa vê (XSS armazenado) se prova do lado do servidor, por um par: o marcador que
+     a conta de teste gravou volta do servidor inteiro, sem escapar nem limpar, para a outra conta de teste que lê,
+     pela mesma via que a tela usa (a tentativa e o controle); **e** o trecho da tela que põe esse campo como HTML
+     (`innerHTML`, `dangerouslySetInnerHTML`, `v-html`, `|safe`), escrito no `observado` do controle. Os dois juntos
+     são `vazou`; o eco sem o trecho da tela não é.
 4. **Resposta vazia ou erro não é `protegido` sozinha.** Só é `protegido` quando a regra 1 passou e a tentativa
    não recebeu a marca pela mesma via.
 5. **Sucesso com erro no corpo é recusa.** E a lista vazia também: é a regra de acesso filtrando, não uma falha.
