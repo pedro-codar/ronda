@@ -61,14 +61,15 @@
   .moldura { margin:56px auto 0; max-width:920px; border-radius:20px; padding:10px; background:rgba(255,255,255,.04); border:1px solid rgba(231,236,247,.12); }
   .moldura[hidden] { display:none; }
   .video { position:relative; aspect-ratio:16/9; border-radius:13px; overflow:hidden; background:#0E1630; }
-  .video button, .video iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
+  .video button, .video video { position:absolute; inset:0; width:100%; height:100%; border:0; }
+  .video video { background:#070B16; }
   .video button { display:block; padding:0; margin:0; cursor:pointer; font:inherit; background:#0E1630;
     background-image:radial-gradient(circle at 30% 30%,rgba(59,108,255,.45),transparent 55%),radial-gradient(circle at 80% 80%,rgba(127,162,255,.25),transparent 50%); }
   .video img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
   .video .sombra { position:absolute; inset:auto 0 0 0; height:40%; background:linear-gradient(to top,rgba(7,11,22,.75),transparent); }
-  .video .tocar { position:absolute; left:50%; top:50%; width:84px; height:84px; margin:-42px 0 0 -42px; border-radius:50%; background:#fff; display:flex; align-items:center; justify-content:center; box-shadow:0 0 0 12px rgba(255,255,255,.12); }
-  .video .tocar svg { width:30px; height:30px; fill:#070B16; }
-  .video button:hover .tocar { box-shadow:0 0 0 14px rgba(255,255,255,.2); }
+  .video .tocar { position:absolute; left:50%; top:50%; width:84px; height:84px; margin:-42px 0 0 -42px; border-radius:50%; background:#3B6CFF; display:flex; align-items:center; justify-content:center; box-shadow:0 0 0 12px rgba(59,108,255,.3), 0 12px 40px rgba(7,11,22,.5); }
+  .video .tocar svg { width:30px; height:30px; fill:#fff; margin-left:4px; }
+  .video button:hover .tocar { background:#5A84FF; box-shadow:0 0 0 14px rgba(59,108,255,.4), 0 12px 40px rgba(7,11,22,.5); }
   .video .legenda { position:absolute; left:20px; bottom:18px; color:#E7ECF7; font-size:15px; font-weight:500; text-align:left; }
   .video button:focus-visible { outline:3px solid #8FB3FF; outline-offset:-3px; }
 
@@ -155,7 +156,7 @@
     .so-largo { display:none; }
     .faixa { padding-top:88px; }
     footer { margin-top:88px; }
-    .video .tocar { width:68px; height:68px; margin:-34px 0 0 -34px; box-shadow:0 0 0 10px rgba(255,255,255,.12); }
+    .video .tocar { width:68px; height:68px; margin:-34px 0 0 -34px; box-shadow:0 0 0 10px rgba(59,108,255,.3), 0 10px 30px rgba(7,11,22,.5); }
     .video .tocar svg { width:26px; height:26px; }
     .video .legenda { left:14px; bottom:12px; font-size:14px; }
   }
@@ -191,10 +192,17 @@
       <a href="https://wa.me/5573998074737" class="btn btn-linha" rel="noopener">Falar comigo no WhatsApp</a>
     </div>
 
-    <!-- Vídeo de apresentação. Troque aqui o ID do vídeo (o trecho depois de "v=" no endereço do YouTube).
-         Se o ID ficar vazio, o espaço do vídeo some da página. Nada do YouTube carrega antes do clique, só a miniatura. -->
-    <div class="moldura" id="video" data-video-id="sof3vW4mHTs" hidden>
-      <div class="video"></div>
+    <!-- Vídeo de apresentação, hospedado aqui mesmo (docs/video/). Até o clique só a capa carrega;
+         no clique o vídeo toca no lugar dela. O arquivo precisa ficar abaixo de 100 MB (limite do GitHub). -->
+    <div class="moldura" id="video">
+      <div class="video">
+        <button type="button" aria-label="Assistir ao vídeo de apresentação do Ronda">
+          <img src="video/capa.jpg" alt="" width="1920" height="1080">
+          <span class="sombra"></span>
+          <span class="tocar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.4-6.5a1 1 0 0 0 0-1.8L9.5 4.6A1 1 0 0 0 8 5.5z"/></svg></span>
+          <span class="legenda">Veja o Ronda em 8 minutos</span>
+        </button>
+      </div>
     </div>
   </section>
 </div>
@@ -328,35 +336,21 @@
 </div>
 <script>
   (function () {
-    var moldura = document.getElementById('video');
-    var caixa = moldura.querySelector('.video');
-    var id = (moldura.getAttribute('data-video-id') || '').trim();
-    if (!/^[A-Za-z0-9_-]{6,20}$/.test(id)) return;
-    var titulo = 'Vídeo de apresentação do Ronda';
-    var botao = document.createElement('button');
-    botao.type = 'button';
-    botao.setAttribute('aria-label', 'Assistir ao vídeo de apresentação do Ronda');
-    var img = document.createElement('img');
-    img.src = 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg';
-    img.alt = '';
-    img.width = 480; img.height = 360;
-    img.onerror = function () { if (img.parentNode) img.parentNode.removeChild(img); };
-    botao.appendChild(img);
-    botao.insertAdjacentHTML('beforeend',
-      '<span class="sombra"></span>' +
-      '<span class="tocar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.4-6.5a1 1 0 0 0 0-1.8L9.5 4.6A1 1 0 0 0 8 5.5z"/></svg></span>' +
-      '<span class="legenda">Veja o Ronda em 2 minutos</span>');
+    var caixa = document.querySelector('#video .video');
+    var botao = caixa.querySelector('button');
     botao.addEventListener('click', function () {
-      var quadro = document.createElement('iframe');
-      quadro.src = 'https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1';
-      quadro.title = titulo;
-      quadro.allow = 'autoplay; encrypted-media; picture-in-picture';
-      quadro.allowFullscreen = true;
-      quadro.referrerPolicy = 'strict-origin-when-cross-origin';
-      caixa.replaceChild(quadro, botao);
+      var video = document.createElement('video');
+      video.src = 'video/ronda.mp4';
+      video.poster = 'video/capa.jpg';
+      video.controls = true;
+      video.autoplay = true;
+      video.playsInline = true;
+      video.preload = 'auto';
+      video.title = 'Vídeo de apresentação do Ronda';
+      caixa.replaceChild(video, botao);
+      var tocando = video.play();
+      if (tocando && tocando.catch) tocando.catch(function () {});
     });
-    caixa.appendChild(botao);
-    moldura.hidden = false;
   })();
 </script>
 <script>

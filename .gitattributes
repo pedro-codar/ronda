@@ -3,3 +3,7 @@
 
 # Imagens são binárias: sem conversão de fim de linha.
 *.png binary
+
+# Vídeo e foto do site são binários.
+*.mp4 binary
+*.jpg binary

@@ -36,6 +36,17 @@ function git(args: string[]): string {
   return execFileSync('git', args, { cwd: RAIZ, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
 }
 
+/** Arquivos binários: imagem, vídeo, fonte. */
+const BINARIO = /\.(png|jpe?g|gif|webp|ico|mp4|webm|mov|woff2?|pdf)$/i;
+
+/**
+ * Num binário, só o que se lê: trechos de 8 ou mais caracteres imprimíveis (metadado, título, texto embutido).
+ * Lido inteiro, um vídeo comprimido de dezenas de MB forma por acaso qualquer sequência curta de letras.
+ */
+function legivel(bytes: Buffer): string {
+  return (bytes.toString('latin1').match(/[\x20-\x7e]{8,}/g) ?? []).join('\n');
+}
+
 function rastros(texto: string): string[] {
   const minusculo = texto.toLowerCase();
   const achados = PROIBIDOS.filter((termo) => minusculo.includes(termo));
@@ -52,7 +63,8 @@ test('nenhum arquivo do repositório carrega rastro do sistema de origem', () =>
   for (const caminho of arquivos) {
     let texto: string;
     try {
-      texto = readFileSync(join(RAIZ, caminho), 'utf8');
+      const bytes = readFileSync(join(RAIZ, caminho));
+      texto = BINARIO.test(caminho) ? legivel(bytes) : bytes.toString('utf8');
     } catch {
       continue; // apagado no disco e ainda no índice
     }
@@ -80,4 +92,12 @@ test('o detector acha o que deve achar', () => {
   assert.ok(rastros(`select * from public.${'clientes'}_tb`).length);
   assert.ok(rastros(PROIBIDOS.at(0) ?? '').length);
   assert.deepEqual(rastros('organizacoes, membros, projetos, tarefas'), []);
+});
+
+test('num binário, o detector acha o texto embutido e ignora o acaso da compressão', () => {
+  const termo = PROIBIDOS.at(0) ?? '';
+  const embutido = Buffer.concat([Buffer.from([0, 1, 2]), Buffer.from(`title=${termo}`), Buffer.from([0, 255])]);
+  assert.ok(rastros(legivel(embutido)).length);
+  const acaso = Buffer.concat([Buffer.from([0, 7]), Buffer.from(termo.slice(0, 4)), Buffer.from([0, 9])]);
+  assert.deepEqual(legivel(acaso), '');
 });
