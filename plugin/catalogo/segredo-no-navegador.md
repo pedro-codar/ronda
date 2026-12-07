@@ -14,7 +14,9 @@ resto do cadastro (o token da conta de mensagens da clínica, a senha do emissor
 entrega a linha inteira: a tela pede só o nome, mas o navegador recebe o segredo.
 
 A chave pública do projeto (a `anon` ou `publishable` do Supabase, a `apiKey` do Firebase) é pública de
-propósito e não é achado: quem protege os dados são as regras de acesso, não ela.
+propósito e não é achado: quem protege os dados são as regras de acesso, não ela. O segredo que fica no servidor,
+mas escrito no código (a chave que assina o login, a senha padrão da seed), é
+[segredo-no-codigo](segredo-no-codigo.md).
 
 ### A regra de negócio que ela costuma quebrar
 

@@ -15,7 +15,8 @@ paga a conta ou tem o domínio de e-mail queimado.
 
 O provedor de login costuma trazer limites próprios para o que é dele (login, código, e-mail de recuperação),
 e é fácil achar que isso cobre o resto. Não cobre: a função que confere o código do convite, a rota que
-manda o lembrete e a chamada à IA só têm o limite que o código do projeto fizer.
+manda o lembrete e a chamada à IA só têm o limite que o código do projeto fizer. O atendente com IA que,
+além de custar, faz o que a conversa pede é [atendente-com-ia](atendente-com-ia.md).
 
 ### A regra de negócio que ela costuma quebrar
 

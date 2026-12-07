@@ -13,6 +13,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Inspection } from './achados.ts';
 import { mascarar } from './guard.ts';
+import { estimativaDaArea, minutosDe, tempoEmTexto } from './estimativa.ts';
 import { writeFileAtomic } from './lock.ts';
 import { partesAtivas, type AreaDoSistema, type Partes } from './partes.ts';
 import { lerJsonSe } from './projeto.ts';
@@ -168,6 +169,44 @@ export function proximaArea(partes: Pick<Partes, 'areas'> & Partial<Pick<Partes,
   const feitas = new Set(inspecoes.filter((i) => !i.live).map((i) => i.area));
   const faltaOlhar = (area: string) => Boolean(cobertura && partes.partes?.some((p) => p.area === area && !cobertura.olhadas[p.id]));
   return partes.areas.find((a) => !a.arquivada && !menos.includes(a.nome) && (!feitas.has(a.nome) || faltaOlhar(a.nome)));
+}
+
+/** 06/12 19:03, na hora local. */
+const quando = (iso: string): string => {
+  const t = new Date(iso);
+  const d = (n: number) => String(n).padStart(2, '0');
+  return Number.isNaN(t.getTime()) ? iso : `${d(t.getDate())}/${d(t.getMonth() + 1)} ${d(t.getHours())}:${d(t.getMinutes())}`;
+};
+
+/**
+ * A rodada aberta pela metade (a sessão parou, o limite de uso acabou): o que já foi olhado e o que falta, numa frase
+ * para o Claude dizer à pessoa que está retomando aquela área de onde parou. Nada se perde: o que foi olhado está na
+ * cobertura.
+ */
+export function fraseDaRetomada(r: RodadaAberta, partes: Pick<Partes, 'partes'> & { areas: readonly AreaDoSistema[] }, cobertura: Cobertura): { titulos: string; total: number; faltam: number; linha: string } {
+  const titulos = r.areas.map((a) => partes.areas.find((x) => x.nome === a)?.titulo ?? a).join(', ');
+  const total = partesDoEscopo(partes, r.areas).length;
+  const faltam = faltamNaRodada(r, partes, cobertura).length;
+  const resto = faltam ? `faltam ${faltam} (${tempoEmTexto(minutosDe(faltam))})` : 'nenhuma falta: só a comprovação e o fechar';
+  const frase = faltam ? `Retomando a área ${titulos}, de onde parou: faltam ${faltam} de ${total} partes.` : `Retomando a área ${titulos}, de onde parou: as partes já foram olhadas, falta fechar.`;
+  return {
+    titulos,
+    total,
+    faltam,
+    linha: `RODADA ABERTA desde ${quando(r.aberta_em)}: ${titulos}, ${total - faltam} de ${total} partes já olhadas, ${resto}. Este /ronda retoma essa área: diga à pessoa numa linha "${frase}" e siga ("rodada falta" diz quais).`,
+  };
+}
+
+/** As áreas que valem, com o tamanho de cada uma: o que o primeiro /ronda diz à pessoa antes de começar. */
+export function tempoDasAreas(partes: Pick<Partes, 'partes'> & { areas: readonly AreaDoSistema[] }): { linhas: string[]; total: string } {
+  const valem = partesAtivas(partes);
+  const linhas = partes.areas
+    .filter((a) => !a.arquivada)
+    .map((a) => {
+      const n = valem.filter((x) => x.area === a.nome).length;
+      return `  ${a.titulo} [${a.nome}]: ${n} ${n === 1 ? 'parte' : 'partes'}, ${estimativaDaArea(n).frase}`;
+    });
+  return { linhas, total: tempoEmTexto(minutosDe(valem.length)) };
 }
 
 /** Grava o registro de uma área (o painel lê daqui a data e a versão da última inspeção). */

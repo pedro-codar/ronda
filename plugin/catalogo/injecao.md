@@ -19,7 +19,9 @@ como parâmetro, e acaba colado); o filtro da API de dados montado com texto do 
 passa pela regra de acesso; o objeto do corpo que vira consulta no banco de documentos, com operadores no lugar
 do valor (`{"$ne": null}`); e o comando do sistema montado com o nome de um arquivo ou um endereço que veio do
 pedido. A injeção que lê outra tabela também é [exposicao-excessiva](exposicao-excessiva.md) no grau máximo; a
-que vive numa função com poder de administrador soma com [definer-sem-guarda](definer-sem-guarda.md).
+que vive numa função com poder de administrador soma com [definer-sem-guarda](definer-sem-guarda.md). Quando o
+texto vira código na linguagem do próprio servidor (o `eval`, o template, a desserialização), é
+[texto-executado](texto-executado.md).
 
 ### A regra de negócio que ela costuma quebrar
 

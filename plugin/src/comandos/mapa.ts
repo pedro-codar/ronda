@@ -4,7 +4,7 @@
 // pessoa; estes comandos conferem a forma, ligam as regras aos achados e cobram, na lista das partes, o que o código
 // mostra e nenhuma parte cita.
 import { ehSuspeita, estaAberto, loadInspections } from '../achados.ts';
-import { lerRodada, proximaArea } from '../cobertura.ts';
+import { lerRodada, proximaArea, tempoDasAreas } from '../cobertura.ts';
 import { conferirNegocio, estadoDaRegra, ROTULO_DA_REGRA, SEM_LOGIN } from '../negocio.ts';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -149,6 +149,10 @@ export function runPartes(pasta: string | undefined, sub: string | undefined, ou
     const primeira = proximaArea(partes, []);
     if (primeira) {
       out(`O mapa está pronto e nada foi inspecionado ainda. Se este é o primeiro /ronda, pare aqui: não abra rodada. Abra o painel ("painel", todas as áreas como "Não inspecionada") e termine com: "Sugiro começar por ${primeira.titulo}, onde está o dinheiro. Digite /ronda para inspecionar, ou peça outra área." (se a primeira área for a dos dados pessoais, diga isso no lugar do dinheiro).`);
+      const tempo = tempoDasAreas(partes);
+      out(`O tempo de cada área (diga à pessoa, em poucas linhas, antes da sugestão; é uma estimativa pelo número de partes, com a comprovação):`);
+      tempo.linhas.forEach((l) => out(l));
+      out(`  O sistema inteiro: ${tempo.total}, uma área por /ronda. Diga também que dá para parar a qualquer momento e voltar depois sem perder nada: o que foi olhado fica guardado, e o próximo /ronda retoma de onde parou.`);
     }
   }
   return 0;

@@ -7,6 +7,7 @@
 //   ver       o que foi lido da última vez, sem buscar nada
 //   descobrir refaz a descoberta da branch de produção (o deploy mudou) e atualiza
 import { loadInspections } from '../achados.ts';
+import { fraseDaRetomada, lerCobertura, lerRodada } from '../cobertura.ts';
 import { withLock } from '../lock.ts';
 import { fraseDaLigacao, ligarCorrecoesPelaMarca } from '../marca.ts';
 import { areasDesatualizadas, fraseDoAr, lerCodigoLido, lerProducao, prepararCodigo, type AreaParaConferir, type CodigoLido, type OpcoesDoCodigo } from '../producao.ts';
@@ -69,6 +70,9 @@ export function runProducao(pasta: string | undefined, sub: string | undefined, 
   for (const l of ligadas) out(fraseDaLigacao(l));
 
   const { partes } = lerPartesSe(p.arquivos.partes);
+  // O /ronda que começa com uma rodada aberta pela metade retoma aquela área.
+  const aberta = lerRodada(p.arquivos.rodada);
+  if (partes && aberta) out(fraseDaRetomada(aberta, partes, lerCobertura(p.arquivos.cobertura)).linha);
   if (partes && c.origem === 'producao') {
     const velhas = areasDesatualizadas(p.raiz, areasParaConferir(partes), versoesInspecionadas(p.arquivos.inspecoes), c, opcoes.codigo?.git ? { git: opcoes.codigo.git } : {});
     if (velhas.size) {

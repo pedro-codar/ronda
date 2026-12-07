@@ -66,6 +66,11 @@ suspeita com o motivo) ou é descartado com o que o neutraliza, escrito na nota 
 cliente e mexe no dinheiro tem as duas pontas conferidas (o máximo e o negativo ou zero), como toda biblioteca de
 login, token ou criptografia tem a versão conferida no lockfile.
 
+Nem toda classe mora no banco. O envio de arquivos, a pasta pública e a rota que lê arquivo pelo nome, o texto que
+o servidor executa, o segredo escrito no código e o atendente com IA valem em qualquer stack, inclusive num sistema
+que o Claude não conhece: percorra essas classes em toda área que recebe arquivo, entrega arquivo, interpreta texto,
+guarda configuração ou conversa com uma IA, e no `projeto-inteiro`.
+
 No fim da rodada, toda classe do catálogo aparece no relatório: testada (com os vereditos) ou não testada,
 com o motivo. O catálogo é piso, não teto: a vulnerabilidade que não cabe em nenhuma classe também se procura
 e se comprova pelas mesmas regras.
@@ -101,6 +106,11 @@ e se comprova pelas mesmas regras.
 | [xss-armazenado](xss-armazenado.md) | O que um usuário grava vira código na tela de outra pessoa (XSS armazenado) | `escrita` |
 | [csrf-cors-com-cookie](csrf-cors-com-cookie.md) | Outro site usa o login que está no navegador da pessoa (CSRF e CORS, só com login em cookie) | `leitura`, `escrita` |
 | [componente-vulneravel](componente-vulneravel.md) | A biblioteca de login, token ou criptografia está numa versão antiga com falha conhecida | `leitura` |
+| [envio-de-arquivo](envio-de-arquivo.md) | O arquivo enviado é aceito pelo que a tela diz (tipo, tamanho, ZIP, XML, SVG) | `escrita` |
+| [arquivo-do-servidor-exposto](arquivo-do-servidor-exposto.md) | Os arquivos do servidor ficam ao alcance de quem pede (pasta pública, backup, travessia de pasta) | `leitura` |
+| [texto-executado](texto-executado.md) | O servidor executa o texto que o cliente mandou (eval, template, desserialização) | `diferencial` |
+| [segredo-no-codigo](segredo-no-codigo.md) | Um segredo ou uma senha padrão está escrita no código do servidor | `leitura` |
+| [atendente-com-ia](atendente-com-ia.md) | O atendente com IA faz o que a pessoa pede, e não o que o negócio permite | `leitura`, `escrita`, `limite` |
 
 O nome do arquivo é o id da classe: o código do Ronda e o `.ronda/` de cada projeto apontam para ele. Por
 isso algumas classes têm id com nome de ferramenta (`rls-`, `definer-`, `edge-`, `storage-`, `realtime-`)
