@@ -23,6 +23,7 @@ import { mascarar } from '../guard.ts';
 import { writeFileAtomic } from '../lock.ts';
 import { estadoDaRegra } from '../negocio.ts';
 import { areasAtivas, type Candidato } from '../partes.ts';
+import { modoMantenedor } from '../mantenedor.ts';
 import { lerCodigoLido } from '../producao.ts';
 import { hoje } from '../projeto.ts';
 import { achadosDe, negocioDe, partesDe, plural, projetoDe, UsageError, type Projeto, type Saida } from './comum.ts';
@@ -225,6 +226,9 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
           : '  - as contas de teste: nenhuma conta criada nesta área continua no sistema.',
       );
       out('  - o painel: "situacao".');
+      // Só no modo mantenedor (RONDA_MANTENEDOR=1): sem a chave, esta linha não existe.
+      if (modoMantenedor())
+        out('  - MODO MANTENEDOR: grave uma proposta para cada caso desta área ("proposta-interna grava"): achado ou suspeita que nenhuma entrada do catálogo cobria, comprovação que travou ou não saiu com segurança, erro do próprio Ronda, "sem vulnerabilidade" que virou achado. Só o padrão, nada do projeto.');
       const proxima = proximaArea(partes, loadInspections(p.arquivos.inspecoes), [], cob);
       out(
         proxima

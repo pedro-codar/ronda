@@ -40,6 +40,13 @@ Tudo fica na pasta `.ronda/` do projeto, no computador da pessoa:
 As evidências guardam o que foi pedido e o que o sistema respondeu, sem segredo e sem dado real de cliente: todo
 texto gravado passa por uma máscara que tira chaves, tokens e senhas. Para apagar tudo, basta apagar a pasta `.ronda/`.
 
+## O modo mantenedor
+
+É só para quem mantém o Ronda, e vem **desligado**: só liga com a variável de ambiente `RONDA_MANTENEDOR=1`, que
+ninguém precisa ter. Ligado, ele grava propostas de melhoria do próprio Ronda (só o padrão, sem nada do projeto) numa
+pasta do computador, fora de qualquer projeto e fora do git. Ele também não envia nada: as propostas não saem do
+computador.
+
 ## O painel
 
 O painel ao vivo é um servidor local do Node que escuta só em `127.0.0.1` (não aparece na rede), com uma chave

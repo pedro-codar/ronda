@@ -340,6 +340,27 @@ produção e se atualiza enquanto estiver aberto. Ele imprime o endereço: passe
 outra máquina abre com o redirecionamento de porta que o comando mostra). Se o painel disser que o acesso pede
 login, rode um `git fetch` na pasta do projeto com a pessoa, para o git guardar o acesso.
 
+## Modo mantenedor (só quando o CLI disser "MODO MANTENEDOR")
+
+Esta seção só vale quando o `rodada fechar` mostra a linha "MODO MANTENEDOR" (ou o `ronda versao` diz "Modo
+mantenedor ligado"): é o computador de quem mantém o Ronda. Sem essa linha, ignore a seção inteira e nunca chame
+`proposta-interna` (o comando nem existe).
+
+No fim de cada área, depois do `rodada fechar` (e no fechamento da rodada), grave uma proposta para cada caso:
+
+- `fora-do-catalogo`: achado ou suspeita que nenhuma entrada do catálogo cobria (a classe veio do seu conhecimento
+  geral);
+- `comprovacao`: comprovação que travou, que você mesmo bloqueou ou que o Ronda não soube fazer com segurança;
+- `erro-do-ronda`: comando do CLI que falhou, painel que mostrou errado, parte deixada para trás, regra desta SKILL
+  que atrapalhou;
+- `virou-achado`: "sem vulnerabilidade" que depois virou achado.
+
+`ronda proposta-interna grava --tipo <tipo> --texto "o que aconteceu" --mudar "o que mudar no Ronda" --onde
+<catalogo|skill|cli>`. Escreva só o padrão, nunca o projeto: sem nome de projeto, cliente, domínio, e-mail, dado,
+rota real nem trecho de código ("rota que lê arquivo pelo nome sem conferir o caminho", não a rota de verdade). O
+CLI recusa o que parece dado real e diz o porquê: reescreva em termos gerais. Nada disso é pergunta à pessoa nem
+para a rodada; no fim, diga numa linha quantas propostas gravou. Área sem nenhum dos quatro casos não grava nada.
+
 ## Um `.ronda/` da 0.x
 
 Continua legível: os achados antigos aparecem no painel (os provados contam como comprovados), as áreas do mapa
