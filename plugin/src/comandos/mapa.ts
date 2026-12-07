@@ -14,6 +14,9 @@ import { pastaDaLeitura } from '../producao.ts';
 import { lerJsonSe } from '../projeto.ts';
 import { achadosDe, negocioDe, plural, projetoDe, UsageError, type Projeto, type Saida } from './comum.ts';
 
+/** O aviso do primeiro /ronda: o Ronda faz requisições de verdade, então só no sistema da pessoa ou com autorização. */
+export const AVISO_DE_USO = 'O Ronda é só para o seu próprio sistema, ou para um sistema cujo dono autorizou: para comprovar o que encontra, ele faz requisições de verdade.';
+
 /** Código de saída quando a conferência acha problema (o Claude corrige e confere de novo). */
 export const SAIDA_COM_PROBLEMA = 6;
 
@@ -153,6 +156,7 @@ export function runPartes(pasta: string | undefined, sub: string | undefined, ou
       out(`O tempo de cada área (diga à pessoa, em poucas linhas, antes da sugestão; é uma estimativa pelo número de partes, com a comprovação):`);
       tempo.linhas.forEach((l) => out(l));
       out(`  O sistema inteiro: ${tempo.total}, uma área por /ronda. Diga também que dá para parar a qualquer momento e voltar depois sem perder nada: o que foi olhado fica guardado, e o próximo /ronda retoma de onde parou.`);
+      out(`E diga numa linha simples: "${AVISO_DE_USO}"`);
     }
   }
   return 0;

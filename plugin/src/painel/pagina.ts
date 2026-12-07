@@ -48,7 +48,7 @@ const MARCA_DA_REGRA = { 'de-pe': '✓', quebrada: '✕', 'nao-testada': '○' }
 
 /** As frases prontas que a pessoa copia e manda ao Claude Code. */
 export const FRASES = {
-  autorizar: 'Ronda, pode fazer requisições no meu sistema, com contas que você mesmo criar, para comprovar o que encontrou.',
+  autorizar: 'Ronda, o sistema é meu (ou tenho autorização do dono): pode fazer requisições nele, com contas que você mesmo criar, para comprovar o que encontrou.',
   inspecionar: 'Ronda, inspecione a segurança do meu sistema.',
   pendencias: 'Ronda, me mostre as decisões que esperam por mim.',
   contas: 'Ronda, apague as contas de teste que você criou no meu sistema.',

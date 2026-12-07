@@ -6,7 +6,8 @@ import { RefusedError } from './guard.ts';
 import { writeFileAtomic } from './lock.ts';
 import { lerJsonSe } from './projeto.ts';
 
-export const PERGUNTA_DA_AUTORIZACAO = 'Posso fazer requisições no seu sistema, com contas que eu mesmo criar, para comprovar o que encontrei?';
+/** A pergunta única: o sistema é da pessoa (ou ela tem autorização do dono), e o sim para as requisições. */
+export const PERGUNTA_DA_AUTORIZACAO = 'Este sistema é seu, ou você tem autorização do dono para testá-lo? Se for, posso fazer requisições nele, com contas que eu mesmo criar, para comprovar o que encontrei?';
 
 export interface Autorizacao {
   data: string;

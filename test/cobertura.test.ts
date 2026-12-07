@@ -107,7 +107,7 @@ test('a comprovação faz parte da rodada: sem a resposta à pergunta, ou com o 
   saida.length = 0;
   assert.equal(runRodada(raiz, 'fechar', { agora: new Date('2026-12-04T11:00:00Z') }, out), 6);
   assert.ok(saida.some((x) => /1 achado desta área não foi comprovado ao vivo \(F-001\)/.test(x)));
-  assert.ok(saida.some((x) => /Posso fazer requisições no seu sistema/.test(x)));
+  assert.ok(saida.some((x) => /Este sistema é seu, ou você tem autorização do dono para testá-lo\? Se for, posso fazer requisições nele/.test(x)));
   // Com o sim e nenhuma evidência nesta rodada, também não.
   autorizar(join(ronda, 'dados'), 'a pessoa, na conversa');
   saida.length = 0;

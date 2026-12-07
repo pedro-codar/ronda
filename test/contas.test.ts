@@ -174,6 +174,8 @@ test('o primeiro /ronda diz o tempo de cada área e que dá para parar e voltar 
   assert.ok(saida.includes('  Pedidos [pedidos]: 2 partes, pequena, cerca de 5 min'));
   assert.ok(saida.includes('  Projeto inteiro [projeto-inteiro]: 1 parte, pequena, cerca de 5 min'));
   assert.ok(saida.some((x) => /O sistema inteiro: cerca de 10 min, uma área por \/ronda\. .*parar a qualquer momento e voltar depois sem perder nada/.test(x)));
+  // E o aviso: só no sistema da própria pessoa, ou com autorização do dono.
+  assert.ok(saida.some((x) => /O Ronda é só para o seu próprio sistema, ou para um sistema cujo dono autorizou: .*requisições de verdade/.test(x)));
 });
 
 test('a rodada pela metade: o /ronda seguinte retoma a área e diz o que falta', () => {

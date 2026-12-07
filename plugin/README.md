@@ -83,6 +83,9 @@ claude plugin marketplace add pedro-codar/ronda
 claude plugin install ronda@ronda
 ```
 
+**Use só no seu próprio sistema, ou com autorização do dono dele:** para comprovar o que encontra, o Ronda faz
+requisições de verdade ao sistema.
+
 Sem `npm install`, sem Docker, sem conta de teste. Para as versões novas chegarem sozinhas, ligue a atualização
 automática: `/plugin` → Marketplaces → ronda (ou use a frase de [Instale em 1 minuto](#instale-em-1-minuto), que já
 liga). Para atualizar na hora: `claude plugin update ronda@ronda`.
@@ -97,8 +100,8 @@ aproximados). Cada `/ronda` seguinte é uma área inspecionada até o fim, com a
 próxima. Dá para parar a qualquer momento: o que foi olhado fica guardado, e o próximo `/ronda` diz que está
 retomando a área de onde parou. "Ronda, inspeciona a área X" escolhe a área. O Claude não faz
 pergunta técnica: decide e diz, em palavras simples, o que considerou. As únicas perguntas são o sim para as
-comprovações (uma vez só: "Posso fazer requisições no seu sistema, com contas que eu mesmo criar, para comprovar o
-que encontrei?"), o sim para apagar as contas de teste que ele criou (no fim de cada área) e, no conserto, o sim
+comprovações (uma vez só: "Este sistema é seu, ou você tem autorização do dono para testá-lo? Se for, posso fazer
+requisições nele, com contas que eu mesmo criar, para comprovar o que encontrei?"), o sim para apagar as contas de teste que ele criou (no fim de cada área) e, no conserto, o sim
 para a correção que muda o que alguém com direito faz ou pode quebrar algo (sempre com a recomendação do Claude).
 
 Depois, pelo painel ou na conversa:
