@@ -16,7 +16,9 @@ operação: ler, listar, subir, trocar, apagar e gerar link.
 Os jeitos de errar: a regra que só confere "está logado"; a empresa conferida no envio e esquecida na troca
 e na remoção (a empresa B substitui ou apaga o arquivo da A); a empresa do caminho tirada do que a tela
 mandou, e não da sessão; e o link assinado gerado pelo servidor para qualquer caminho pedido. Mesmo o nome
-dos arquivos já é dado: listar a pasta da outra empresa mostra o nome dos pacientes.
+dos arquivos já é dado: listar a pasta da outra empresa mostra o nome dos pacientes. O caminho ou a pasta
+gravados na configuração da empresa e usados depois por uma rotina com a chave de serviço (que lista ou apaga
+"a pasta da empresa" pelo que está no campo) são [valor-guardado-pelo-cliente](valor-guardado-pelo-cliente.md).
 
 ### A regra de negócio que ela costuma quebrar
 
@@ -39,7 +41,9 @@ São exemplos do jeito de errar, não roteiro.
   `key` que veio no pedido (`getSignedUrl({ Key: req.query.key })`) sem conferir de quem é o arquivo.
 
 Não é achado: a pasta pública com o que é público de propósito (logotipo, foto do perfil público da clínica),
-sem dado pessoal nem documento.
+sem dado pessoal nem documento. Mas a pasta pública de propósito ainda precisa limitar no servidor o tipo e o
+tamanho do que entra (no Supabase, `allowed_mime_types` e `file_size_limit` do bucket): sem isso, quem grava ali
+serve qualquer arquivo com o endereço do sistema, e é achado de [envio-de-arquivo](envio-de-arquivo.md).
 
 ## Como provar
 

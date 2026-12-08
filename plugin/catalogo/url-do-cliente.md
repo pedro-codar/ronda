@@ -15,6 +15,9 @@ a URL recebida (gerar miniatura, testar webhook, gerar PDF de uma página), e qu
 da rede do servidor: o endereço de metadados da nuvem (`169.254.169.254`, que entrega as credenciais da
 máquina), o banco ou o painel interno (`localhost`, `10.x`, `192.168.x`), ou um endereço de fora que
 redireciona para dentro. O HTML do usuário dentro do PDF faz o mesmo ([xss-armazenado](xss-armazenado.md)).
+O endereço gravado na configuração da empresa e usado depois por uma rotina com poder de servidor (o aviso que
+o robô manda para a URL que a loja cadastrou) também é
+[valor-guardado-pelo-cliente](valor-guardado-pelo-cliente.md).
 
 ### A regra de negócio que ela costuma quebrar
 

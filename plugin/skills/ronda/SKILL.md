@@ -34,7 +34,11 @@ do comando do Ronda, diga à pessoa numa linha o que aprovar e por quê.
   local se já estiverem prontos e forem o caminho mais curto; nunca como condição.
 - **Inspecione o que está no ar.** Comece toda rodada por `ronda producao`: ele descobre sozinho a branch que vai
   ao ar e tira o código dela para `.ronda/dados/producao/codigo/`. Leia dali, não da pasta de trabalho (mudança
-  não enviada não está no ar). Se a pessoa disser que publica de outra branch, corrija `.ronda/producao.json`.
+  não enviada não está no ar). Se a pessoa disser que publica de outra branch, corrija `.ronda/producao.json`. Se o
+  banco e as funções do servidor vão ao ar por outro caminho (um envio separado: o `producao` avisa quando o deploy
+  que ele achou não fala do banco), diga ao Ronda, sem perguntar: `ronda producao banco --caminho <pasta>` (e
+  `--branch <b>`, se publicam de outra branch). A correção que mexe ali só conta como publicada quando chega lá;
+  quando a pessoa disser que publicou o banco, `ronda producao banco --commit <hash do que foi publicado>`.
 - **Com a pessoa, as palavras são "vulnerabilidade" e "comprovação"**, e o achado é escrito em linguagem de
   negócio: "Um aluno consegue ver a nota de outro aluno", nunca "a tabela notas sem RLS". O técnico fica dentro.
 
@@ -59,7 +63,7 @@ verdade, cada classe que vale testada, a comprovação ao vivo feita. Rodada lar
 
 - **O primeiro `/ronda` só estrutura, não inspeciona nada** (sem o mapa pronto: falta `.ronda/negocio.json` ou
   `.ronda/partes.json`). Monte o mapa inteiro (passos 1 a 3: o que está no ar, o negócio, as partes e as áreas na
-  ordem da importância, o dinheiro e os dados pessoais primeiro), abra o painel (`ronda painel`: todas as áreas
+  ordem do caminho de quem ataca, abaixo), abra o painel (`ronda painel`: todas as áreas
   aparecem como "Não inspecionada", a primeira marcada como a próxima) e pare. Não abra rodada, não procure
   vulnerabilidade, não faça a pergunta das comprovações. Diga em poucas linhas o que o Ronda entendeu do sistema
   (quem usa, o que vale dinheiro, quantas áreas), **quanto tempo cada área leva** (o `partes conferir` dá, por área,
@@ -67,8 +71,8 @@ verdade, cada classe que vale testada, a comprovação ao vivo feita. Rodada lar
   depois sem perder nada** (o que foi olhado fica no `.ronda/`, e o próximo `/ronda` retoma de onde parou). Diga
   também, numa linha simples, que o Ronda é só para o sistema da própria pessoa, ou com autorização do dono, porque
   ele faz requisições de verdade para comprovar. Termine
-  sugerindo a primeira área, como o `partes conferir` diz: "Sugiro começar por Pagamentos, onde está o dinheiro.
-  Digite /ronda para inspecionar, ou peça outra área."
+  sugerindo a primeira área, como o `partes conferir` diz: "Sugiro começar por Cadastro e login, por onde quem
+  ataca entra. Digite /ronda para inspecionar, ou peça outra área."
 - **Cada `/ronda` seguinte (com o mapa pronto):** a inspeção. Comece por `ronda producao` e siga na próxima área
   (`ronda rodada abrir`, sem `--area`, abre a primeira que ainda tem parte sem olhar, na ordem da lista). Se o
   `producao` disser RODADA ABERTA (a sessão anterior parou no meio), diga à pessoa numa linha que está retomando
@@ -77,7 +81,9 @@ verdade, cada classe que vale testada, a comprovação ao vivo feita. Rodada lar
   algo na caixa, cuide disso primeiro. Se todas já foram inspecionadas e estão em dia, abra o painel (`ronda
   painel`), diga o placar em poucas linhas e ofereça seguir para as correções (das críticas para baixo) e para o
   que espera a pessoa (`ronda pendencia lista`: as decisões e as suspeitas que pedem algo dela).
-- **"Ronda, inspeciona a área X"** (ou "de novo a área X"): `ronda rodada abrir --area x`, a área que ela pediu.
+- **"Ronda, inspeciona a área X"**: `ronda rodada abrir --area x`, a área que ela pediu. A área desatualizada (o
+  código dela mudou no ar) reabre só com as partes que mudaram; as outras ficam com a olhada anterior, e o `abrir`
+  diz quais. **"De novo a área X, inteira"**: `--tudo`.
 - **"Inspeciona tudo"**: o sistema inteiro, área por área na ordem da lista, cada uma até o fim e com o fechamento
   dela, sem pedir sim entre uma e outra (as contas de teste das áreas ficam para uma pergunta só, no fim de tudo). Sem o mapa pronto, ele vem primeiro, e a inspeção segue sem parar.
 - **No fim de cada área**, o resumo e a próxima: "Próxima: Pagamentos. Digite /ronda para seguir, ou peça outra
@@ -95,8 +101,16 @@ verdade, cada classe que vale testada, a comprovação ao vivo feita. Rodada lar
    o app ("App do professor › Correção"). Cada área diz as telas dela e os atores do mapa do negócio que a usam; as
    regras do mapa citam as áreas onde valem. Cada parte que guarda ou move dado ou dinheiro fica em pelo menos uma
    área; o que vale para o sistema todo (login, cadastro, chaves, o que vai ao navegador) vai para
-   `projeto-inteiro`. Ponha as áreas na ordem do risco: o dinheiro e o dado sensível primeiro. Ninguém aprova as
-   áreas: você monta, o código confere a forma. `ronda partes conferir` compara a lista com o que o código mostra e
+   `projeto-inteiro`. Ponha as áreas na ordem do caminho de quem ataca: no topo, **o cadastro e o login** (por
+   onde ele entra e cria as contas que vai usar) e **a cobrança e a assinatura** (o dinheiro do dono do sistema:
+   o plano, o checkout, o cupom, os avisos do meio de pagamento); depois o dinheiro dos clientes e o dado
+   sensível; depois o resto. Ninguém aprova as áreas: você monta, o código confere a forma.
+   - **Toda porta sem login vira parte.** Liste, pelo código, TODA rota e função que atende sem usuário logado:
+     os avisos de fora, os robôs do agendador, as funções que quem não tem conta executa, as rotas "internas", as
+     funções do servidor com a conferência do login desligada. Cada uma é uma parte (não uma parte "os robôs"), e
+     sai da rodada com a nota: pública de propósito, máquina com segredo, ou vulnerável
+     ([`rota-de-maquina-aberta`](../../catalogo/rota-de-maquina-aberta.md); no Supabase, a armadilha "Toda porta
+     sem login" de [`plataformas/supabase.md`](../../catalogo/plataformas/supabase.md)). `ronda partes conferir` compara a lista com o que o código mostra e
    cobra a parte sem área, a área sem ator e a tela nova; acrescente, ou ponha em `fora` com o motivo. Não abra
    rodada sobre lista incompleta.
    - **O mapa é vivo.** A cada rodada, a tela nova vira área nova (o painel a mostra "Não inspecionada"), e a área
@@ -116,6 +130,18 @@ verdade, cada classe que vale testada, a comprovação ao vivo feita. Rodada lar
    que a tela manda. O que não estiver em classe nenhuma também conta. Onde uma classe escreve a comprovação como
    `req --area ...`, é a notação dos exemplos (`_COMO-USAR.md`, "As contas de teste e a notação dos exemplos"): a
    sequência de requisições (o controle, depois a tentativa), que você faz pelo caminho que escolher.
+   - **O dinheiro do dono do sistema.** Na cobrança e na assinatura, siga o plano do pedido até o acesso: o que
+     muda no cadastro antes de o provedor confirmar o pagamento
+     ([`acesso-antes-do-pagamento`](../../catalogo/acesso-antes-do-pagamento.md)), o aviso do provedor que passa
+     sem assinatura ([`rota-de-maquina-aberta`](../../catalogo/rota-de-maquina-aberta.md)), o cupom que se adivinha
+     ou não tem validade nem teto ([`sem-limite-de-repeticao`](../../catalogo/sem-limite-de-repeticao.md)).
+   - **O valor guardado e usado depois.** Toda configuração da empresa que uma rotina com poder de servidor lê
+     depois (o documento fiscal, o login de integração, o caminho de arquivo, o endereço) é candidata: a rotina
+     confere a quem pertence o valor? ([`valor-guardado-pelo-cliente`](../../catalogo/valor-guardado-pelo-cliente.md))
+   - **A proteção do painel não conta sem prova do ar.** O limite de senha, o captcha, o limite de cadastro e os
+     ganchos do login que o arquivo de configuração do repositório liga são do ambiente local. Sem uma resposta do
+     sistema publicado que prove (no Supabase, o `/auth/v1/settings` é público), a parte fica `suspeita`, com o
+     que a pessoa confere no painel (regra 13 do [juiz](JUIZ.md)).
    - **Os limites do valor, dos dois lados.** Toda quantidade, valor, preço, desconto, parcela ou pontos que vem do
      cliente e mexe no total pago: confira o limite de cima E o de baixo. Checagem que só limita por cima (o
      estoque, o máximo por pedido) deixa passar o negativo e o zero, que invertem a conta (o total cai, o crédito
@@ -134,11 +160,16 @@ verdade, cada classe que vale testada, a comprovação ao vivo feita. Rodada lar
      ([`componente-vulneravel`](../../catalogo/componente-vulneravel.md)). Use o que você já sabe; o Ronda não
      consulta a internet.
 6. **Registre.** Cada vulnerabilidade ou suspeita forte vira achado na hora (`ronda achado novo`, abaixo). Cada parte
-   olhada vira uma linha em `ronda rodada olhei` (em lote, com `--arquivo`): `sem-vulnerabilidade` (com o que você
+   olhada vira uma linha em `ronda rodada olhei` (em lote, com `--arquivo`; só com a rodada aberta: se o `abrir`
+   recusou, acerte o mapa e abra antes): `sem-vulnerabilidade` (com o que você
    olhou), `vulneravel` ou `suspeita` (com o achado), ou `pulada` (com o motivo). Nada de "olhei uma amostra": o
    `rodada fechar` recusa enquanto faltar parte.
    - **Pulada é só com motivo real:** fora do escopo, não se aplica (a rota morta, o código de outro projeto).
      "Nesta rodada", "não deu tempo" e "fica para a próxima" não são motivo, e o Ronda recusa: a área vai até o fim.
+   - **O que não basta para "sem vulnerabilidade"** está no [juiz](JUIZ.md) (regras 13 a 17): a proteção do
+     painel sem prova do ar; a função que grava papel, perfil, plano, status ou empresa sem conferir QUAIS valores
+     aceita; a função que só o servidor executa sem olhar quem a chama e que regra esse chamador aplica; a porta
+     sem login sem a nota; e, com a cópia local de pé, a função que dava para chamar e só foi lida.
    - **Nada visto e passado adiante.** O que você notou numa parte (o gancho que muda o papel no cadastro, a
      checagem comentada, a rota que parece aberta) vira achado (`confirmada` com o trecho, ou `suspeita` com o
      motivo) ou é descartado com o que o neutraliza, escrito na nota. Nunca "vi e pulei", nunca "sem
@@ -152,11 +183,19 @@ verdade, cada classe que vale testada, a comprovação ao vivo feita. Rodada lar
    "<o endereço publicado>"]` (a área é a da rodada aberta). Antes de criar, veja as que já existem (o `rodada abrir`
    lista): reaproveite. O achado comprovado sobe:
    `ronda achado muda F-NNN --nivel comprovada --evidencia E-NNN --nota "..."`.
+   - **Na cópia local, a varredura completa entre empresas.** Com o ambiente local de pé e duas empresas de
+     teste, cada uma com o próprio dado, chame TODAS as funções e rotas expostas da área como a empresa A com os
+     ids da B (não uma amostra), e registre o resultado por parte na nota do `rodada olhei` (quantas chamadas,
+     quantas recusaram, quais devolveram a marca da B). É o que quem ataca faz, e é barato ali. O método está no
+     catálogo ([`_COMO-USAR.md`](../../catalogo/_COMO-USAR.md), "A varredura completa entre empresas"). No sistema
+     publicado, não: lá, só a comprovação de cada achado.
    - Se a pessoa disser não: `ronda autorizar --nao --por "..."`. Os achados ficam como estão, com o motivo, e a
      pergunta não se repete.
    - Se o sistema não está no ar e não sobe pelo caminho que o projeto já tem (o comando de desenvolvimento do
      próprio projeto, que já funciona): os achados ficam como estão, e a rodada fecha com
-     `ronda rodada fechar --sem-comprovar "<o motivo, em palavras simples>"`.
+     `ronda rodada fechar --sem-comprovar "<o motivo, em palavras simples>"`. Se a comprovação travou por diferença
+     do ambiente local (uma extensão em outro esquema, uma versão diferente), e não pelo código do achado, o motivo
+     nomeia a diferença, para a próxima rodada saber o que ajustar.
    - O `rodada fechar` cobra: com achado sem comprovação ao vivo na área, ele recusa sem a resposta da pessoa, e
      com o sim e nenhuma evidência gravada na rodada.
 8. **Feche a rodada** (`ronda rodada fechar`) e faça o fechamento (abaixo).
@@ -271,8 +310,11 @@ corrija F-NNN", "corrija as vulnerabilidades"):
 3. **Teste antes de publicar, numa cópia, nunca na produção:** o mesmo ataque, agora recusado; cada uso legítimo da
    lista de quem chama ainda funcionando; os testes e o build do próprio projeto passando. Use a cópia que o
    projeto já tem (o ambiente local, o preview, o banco de teste ou uma branch do banco), com as regras da
-   comprovação: contas de teste que você criou, nada de dado real. Se não houver como testar antes, diga isso
-   claramente à pessoa: o risco, e o que conferir logo depois de publicar.
+   comprovação: contas de teste que você criou, nada de dado real. No banco, dá para aplicar as migrations novas
+   numa transação que termina em `rollback` e repetir os ataques ali dentro, cada um como um comando direto com o
+   papel e a identidade de quem ataca: nunca por uma função auxiliar de teste, porque a trava que olha a pilha de
+   chamadas deixa passar o que vem de dentro de outra função (o catálogo, "O método do conserto", passo 7). Se não
+   houver como testar antes, diga isso claramente à pessoa: o risco, e o que conferir logo depois de publicar.
 4. **Diga como desfazer.** Toda correção leva o caminho de volta (a migration inversa, o commit a reverter, a
    configuração anterior), caso algo dê errado depois de publicada.
 5. **Nunca aplique em produção sem a pessoa:** nada de publicar, rodar migração no banco do ar ou mudar

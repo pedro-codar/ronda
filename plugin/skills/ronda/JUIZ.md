@@ -58,7 +58,8 @@ e uma `comprovada` só fecha com a evidência refeita, veredito `protegido`, com
 8. **Sem limite de repetição:** só vale acima do limite que o sistema declara (no código, na configuração do
    provedor que está no repositório, ou o padrão documentado do provedor quando a configuração falta). Repetir
    menos que ele não comprova nada. O que só existe no painel do provedor não está no repositório: além do
-   veredito, diga que vale conferir a configuração de lá.
+   veredito, diga que vale conferir a configuração de lá. E o limite que o repositório declara não prova que ele
+   está no ar (regra 13).
 9. **Prova de escrita:** a outra conta escreve; depois quem tem direito (a conta dona, ou a própria outra conta
    quando o dado é dela) lê pela mesma via e o dado mudou. Guarde o "antes"; no fim, desfaça e confira que voltou.
 10. **Quatro vereditos:** `vazou`, `protegido`, `inconclusivo`, `nao-testado`. Os dois últimos sempre com o motivo
@@ -70,6 +71,36 @@ e uma `comprovada` só fecha com a evidência refeita, veredito `protegido`, com
 12. **Só conta o que tem as duas partes,** controle e tentativa. O que o código sugere e a requisição não provou
     é `suspeita forte`, com o motivo; o trecho de código que prova sozinho, sem depender de como o sistema roda (a
     chave secreta no que vai ao navegador, o arquivo criado público), é `confirmada pelo código`.
+
+### O que não basta para "sem vulnerabilidade"
+
+O `sem-vulnerabilidade` de uma parte (`rodada olhei`) é um veredito como os outros, e erra pelos mesmos atalhos.
+Estas regras valem para ele:
+
+13. **A proteção do painel não conta sem prova do ar.** O limite de senha, o captcha, o limite de cadastro, os
+    ganchos do login, o cadastro fechado e afins, que dependem de uma chave no painel do provedor, não valem
+    como "no ar" pelo arquivo de configuração do repositório: ele é o do ambiente local. A prova do ar é uma
+    resposta do sistema publicado (a configuração pública que o provedor mostra, ou a própria resposta ao pedido
+    repetido da regra 8) ou a pessoa dizendo o que vê no painel. Sem ela, a parte que depende da proteção fica
+    `suspeita`, com o motivo e o que a pessoa confere no painel.
+14. **Quem grava papel, perfil, plano, status ou empresa: o VALOR, não só quem chama.** A função (ou a rota) que
+    grava um desses campos só é `sem-vulnerabilidade` depois de conferir QUAIS valores ela aceita: uma lista
+    fechada; o papel só da própria empresa, nunca o da equipe da plataforma; ninguém dá a outro, nem a si, um papel
+    acima do próprio; o plano e o status só pelo caminho que o negócio diz (o pagamento confirmado, a aprovação).
+    A conferência de quem chama, no começo da função, não diz nada sobre o valor. Escreva na nota os dois: quem
+    pode chamar e o que ela aceita.
+15. **A função que só o servidor executa tem quem a chama.** "Ninguém de fora executa" não basta. A função
+    restrita ao servidor só é `sem-vulnerabilidade` depois de olhar quem a chama (a rota, a Edge, o serviço do
+    meio, o robô) e conferir que esse chamador aplica a mesma regra de visibilidade que a tabela aplica para quem
+    tem login: a empresa, o dono, a área isolada, a atribuição. O chamador que confere só uma permissão genérica e
+    passa adiante o id do pedido é a porta. Escreva na nota quem a chama e que regra o chamador aplica.
+16. **A porta sem login tem nota.** Toda rota ou função que atende sem usuário logado sai da rodada com a sua
+    classificação: pública de propósito (e por quê), máquina com segredo (qual, e onde é conferido) ou
+    vulnerável. "Parece interna" não é nota.
+17. **Na cópia local com duas empresas, chamada, não só lida.** Quando a rodada comprova na cópia local com duas
+    empresas de teste, a função ou a rota exposta que dá para chamar só é `sem-vulnerabilidade` depois de chamada
+    como a empresa A com os ids da B (a varredura completa do [catálogo](../../catalogo/_COMO-USAR.md), "A
+    comprovação"), com o resultado na nota.
 
 ## Os vereditos
 

@@ -52,6 +52,26 @@ Toda comprovação segue as mesmas regras, em toda classe (a [skill](../skills/r
 - **Controle e tentativa, os dois gravados** (`ronda evidencia grava`). Só conta o que tem as duas partes: quem tem
   direito consegue (o controle) e quem não tem também consegue (a tentativa). As regras 11 e 12 do juiz.
 
+### A varredura completa entre empresas
+
+Quem ataca um sistema de várias empresas não escolhe uma amostra: cria duas contas e chama TODAS as funções e
+rotas que a API expõe, uma por uma, como a empresa A com os ids da empresa B. A comprovação na cópia local faz o
+mesmo, porque é barata ali e pega o que a leitura do código deixou passar. Quando a rodada comprova na cópia local
+(o ambiente que o projeto já sobe) com duas empresas de teste, cada uma com o próprio dado e a própria marca:
+
+1. **A lista inteira** das funções e rotas expostas da área (no `projeto-inteiro`, do sistema), tirada do código
+   e do estado que roda, não da tela: a tela não chama tudo o que a API aceita.
+2. **Cada uma chamada como a A, com os ids da B** (o id da empresa, do registro, do arquivo, do usuário), com os
+   parâmetros que ela pede, mais o controle da B pela mesma via. Sem ids no pedido, a A chama e a resposta é
+   lida procurando a marca da B. Só leitura e só escrita no dado de teste, como sempre; a que dispara serviço de
+   fora fica pela leitura do código.
+3. **O resultado por parte**, na nota do `rodada olhei`: quantas chamadas, quantas recusaram, quantas devolveram
+   a marca da B (cada uma vira achado com a evidência). "Sem vulnerabilidade" numa parte comprovável na cópia
+   local quer dizer que ela foi chamada, não só lida.
+
+É o mesmo juiz (regras 1 a 6) aplicado a tudo, não a uma escolha. No sistema publicado, a varredura não se faz:
+lá, só a comprovação de cada achado, com o sim da pessoa.
+
 ## A ordem numa inspeção
 
 1. Leia o mapa do negócio do projeto e a abertura de cada classe; escolha as que valem na área.
@@ -89,6 +109,7 @@ e se comprova pelas mesmas regras.
 | [valor-de-negocio-do-cliente](valor-de-negocio-do-cliente.md) | O valor de negócio vem do pedido, e não do servidor (preço, status, papel) | `escrita` |
 | [autoria-forjada](autoria-forjada.md) | O autor do registro é quem o pedido diz, e não quem está logado | `escrita` |
 | [edge-confia-no-pedido](edge-confia-no-pedido.md) | O servidor com acesso total confia na empresa que veio no pedido | `leitura`, `escrita` |
+| [valor-guardado-pelo-cliente](valor-guardado-pelo-cliente.md) | O valor que o cliente guardou é usado depois com poder de servidor | `leitura`, `escrita` |
 | [metadados-do-usuario](metadados-do-usuario.md) | O papel ou a empresa vêm de um campo que o próprio usuário escreve | `leitura` |
 | [email-sem-confirmacao](email-sem-confirmacao.md) | O sistema confia num e-mail que ninguém provou ser de quem se cadastrou | `diferencial` |
 | [enumeracao-de-contas](enumeracao-de-contas.md) | A resposta conta se a conta existe (enumeração de contas) | `enumeracao` |
@@ -100,6 +121,7 @@ e se comprova pelas mesmas regras.
 | [storage-sem-separacao](storage-sem-separacao.md) | O arquivo de um cliente fica ao alcance de outro | `leitura`, `escrita` |
 | [realtime-sem-autorizacao](realtime-sem-autorizacao.md) | O canal de tempo real entrega o que é de outro cliente | `leitura`, `escrita` |
 | [plano-so-na-tela](plano-so-na-tela.md) | O limite do plano ou da assinatura só existe na tela | `escrita` |
+| [acesso-antes-do-pagamento](acesso-antes-do-pagamento.md) | O acesso pago é liberado antes de o pagamento ser confirmado | `escrita` |
 | [acesso-revogado-continua](acesso-revogado-continua.md) | Desligar o acesso não desliga o que já foi entregue (token, sessão, link) | `leitura`, `escrita` |
 | [rota-de-maquina-aberta](rota-de-maquina-aberta.md) | A rota que só máquinas deviam chamar (aviso, robô do agendador) aceita qualquer um | `leitura`, `escrita` |
 | [injecao](injecao.md) | O que o usuário escreve vira parte do comando (injeção: SQL, filtro, banco de documentos, comando do sistema) | `leitura`, `diferencial` |
@@ -267,6 +289,15 @@ que o projeto já trabalha (a branch, os testes, a revisão); estas são as regr
    a que o projeto já tem (o ambiente local, o preview, o banco de teste ou uma branch do banco), com as regras da
    comprovação: contas de teste criadas pelo Claude, nada de dado real. Sem como testar antes, o Claude diz isso
    claramente à pessoa, com o risco e o que conferir logo depois de publicar.
+
+   Um jeito barato no banco: aplicar as migrations novas numa transação que termina em `rollback`, e repetir ali
+   dentro os ataques, chamando o que se ataca direto, com o papel e a identidade de quem ataca (no Postgres,
+   `set local role authenticated` e as claims da conta de teste), e o controle com a identidade de quem tem
+   direito. Nada fica gravado. Cuidado com o ajudante de teste: escrito como função (para repetir os ataques), ele
+   muda a pilha de chamadas, e a trava que libera chamadas vindas de dentro de outra função do banco (a que olha
+   `pg_trigger_depth()`, o nível de aninhamento, ou quem é o chamador) deixa passar o ataque que, vindo da API,
+   ela recusaria; ou recusa o que a API deixaria passar. Faça cada tentativa como a API faz: um comando direto
+   da sessão com o papel de quem ataca, não de dentro de uma função auxiliar.
 8. **Publicar é da pessoa.** Nada vai ao ar, nenhuma migração roda no banco do ar e nenhuma configuração do ar
    muda sem ela. O commit do conserto termina a mensagem com a linha `Ronda: F-NNN` (com mais de um achado,
    `Ronda: F-012, F-015`): o `atualizar` e o `producao` acham o commit e ligam a correção sozinhos. Commit sem
@@ -286,6 +317,14 @@ ambiente local, comprova o código: tabelas, regras de acesso, funções, gatilh
 repositório. Não comprova a configuração que só existe no painel do provedor: limites e confirmação de e-mail do
 login, URLs de retorno permitidas, buckets e segredos criados à mão. O achado que depende disso diz que vale
 conferir a configuração de lá.
+
+O contrário também vale, e é onde o veredito mais erra: a proteção que depende de uma chave no painel do provedor
+(o limite de tentativas de senha, o captcha, o limite de cadastro, o gancho do login, o cadastro fechado) não vale
+como "no ar" só porque o arquivo de configuração do repositório a liga, porque esse arquivo é o do ambiente local
+(no Supabase, o `config.toml`; no Firebase e na Vercel, o equivalente). Sem prova do que está no ar (uma resposta
+do sistema publicado, ou a configuração publicada lida de onde o provedor a mostra), a parte que depende dela fica
+`suspeita`, com o motivo e o que a pessoa confere no painel ("no painel do provedor, em Autenticação, confira se o
+captcha está ligado"). Nunca `sem-vulnerabilidade` por ela (regra 13 do juiz).
 
 ## O catálogo cresce
 

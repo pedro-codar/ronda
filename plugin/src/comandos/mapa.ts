@@ -151,7 +151,7 @@ export function runPartes(pasta: string | undefined, sub: string | undefined, ou
   if (sub === 'conferir' && !loadInspections(p.arquivos.inspecoes).length && !lerRodada(p.arquivos.rodada)) {
     const primeira = proximaArea(partes, []);
     if (primeira) {
-      out(`O mapa está pronto e nada foi inspecionado ainda. Se este é o primeiro /ronda, pare aqui: não abra rodada. Abra o painel ("painel", todas as áreas como "Não inspecionada") e termine com: "Sugiro começar por ${primeira.titulo}, onde está o dinheiro. Digite /ronda para inspecionar, ou peça outra área." (se a primeira área for a dos dados pessoais, diga isso no lugar do dinheiro).`);
+      out(`O mapa está pronto e nada foi inspecionado ainda. Se este é o primeiro /ronda, pare aqui: não abra rodada. Abra o painel ("painel", todas as áreas como "Não inspecionada") e termine com: "Sugiro começar por ${primeira.titulo}, <por que ela vem primeiro, em poucas palavras: por onde quem ataca entra, onde está o dinheiro, onde estão os dados pessoais>. Digite /ronda para inspecionar, ou peça outra área." (a lista vai no caminho de quem ataca: o cadastro e o login, a cobrança e a assinatura, depois o dinheiro dos clientes e os dados pessoais).`);
       const tempo = tempoDasAreas(partes);
       out(`O tempo de cada área (diga à pessoa, em poucas linhas, antes da sugestão; é uma estimativa pelo número de partes, com a comprovação):`);
       tempo.linhas.forEach((l) => out(l));

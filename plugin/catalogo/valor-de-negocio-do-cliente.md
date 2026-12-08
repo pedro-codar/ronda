@@ -15,8 +15,18 @@ graça, aprova a própria solicitação, vira administrador ou grava na empresa 
 O mesmo erro aparece de dois jeitos: a escrita direta no dado (o campo que a tela não mostra, mas o
 servidor aceita) e a função que recebe `total`, `status` ou `papel` por parâmetro e grava sem recalcular.
 Os casos mais próximos têm página própria: quem é o autor do registro
-([autoria-forjada](autoria-forjada.md)) e o papel ou a empresa que vêm de um campo do perfil do usuário
-([metadados-do-usuario](metadados-do-usuario.md)).
+([autoria-forjada](autoria-forjada.md)), o papel ou a empresa que vêm de um campo do perfil do usuário
+([metadados-do-usuario](metadados-do-usuario.md)), o plano liberado antes de o pagamento ser confirmado
+([acesso-antes-do-pagamento](acesso-antes-do-pagamento.md)) e o valor guardado na configuração da empresa que
+uma rotina com poder de servidor usa depois ([valor-guardado-pelo-cliente](valor-guardado-pelo-cliente.md)).
+
+Um jeito que engana a revisão é a função que confere QUEM chama e não O QUE ela grava. A função de atualizar
+usuário confere que quem chama é o dono ou o administrador da empresa, e aceita no campo `papel` qualquer texto:
+o nome do papel da equipe da plataforma (`suporte`, `admin_sistema`), um papel de outra empresa, o próprio dono
+se dando um papel acima do que tem. O mesmo vale para o plano, o status, o perfil e a empresa gravados por função.
+Ela parece certa porque a conferência de quem chama está ali, no começo; mas o valor é a outra metade da regra.
+Toda função que grava papel, perfil, plano, status ou empresa precisa de uma lista fechada do que aceita: o papel
+existe e é da própria empresa (nunca da plataforma), e ninguém dá a outro, nem a si, um papel acima do próprio.
 
 Um terceiro jeito é o limite pela metade: o servidor confere o valor que veio, mas só de um lado. A quantidade
 não passa do estoque nem do máximo por pedido, e ninguém confere que ela é maior que zero; o desconto não passa
@@ -51,6 +61,13 @@ São exemplos do jeito de errar, não roteiro: o equivalente no projeto pode ter
   nem `diff().affectedKeys()`.
 - **API própria (Node, Next, Express):** o `Pedido.update(req.params.id, req.body)` que espalha o corpo
   inteiro no modelo (atribuição em massa), ou a rota de checkout que confia no `total` que o front calculou.
+
+A função que confere só quem chama aparece assim: `atualizar_usuario(p_usuario, p_papel)` com `if not
+tem_papel(v_clinica, 'dono') then raise ...` no começo e `update vinculos set papel = p_papel` sem `p_papel in
+(...)`; a coluna `papel` como `text` livre, sem `check` nem chave estrangeira para a tabela de papéis; numa API
+própria, o `z.string()` no campo `papel` onde devia ser `z.enum([...])`; no Firebase, a função que grava o custom
+claim `papel` com o valor que veio. Leia cada função que grava esses campos até o fim: a conferência de quem chama
+não diz nada sobre o valor.
 
 O limite pela metade aparece assim: `if (quantidade > produto.estoque) return erro` sem o `quantidade < 1`; o
 esquema de validação com `max` e sem `min` (ou `z.number()` sem `.int().positive()`); a `check (quantidade <=
@@ -149,6 +166,21 @@ if (!Number.isInteger(quantidade) || quantidade < 1 || quantidade > produto.esto
 
 No banco, a mesma regra vira `check (quantidade > 0)` ao lado da que já existe; no Firebase, a regra confere
 `request.resource.data.qtd is int && request.resource.data.qtd > 0`.
+
+Na função que grava papel, perfil, plano, status ou empresa, o conserto é a lista fechada do valor, conferida
+depois da de quem chama:
+
+```sql
+-- dentro de atualizar_usuario: o papel precisa existir, ser da empresa (nunca da plataforma) e não passar do de quem chama
+if not exists (select 1 from public.papeis p
+                where p.nome = p_papel and p.escopo = 'empresa'
+                  and p.nivel <= public.meu_nivel(v_clinica)) then
+  raise exception 'papel não permitido' using errcode = '42501';
+end if;
+```
+
+No banco, a coluna ganha a chave estrangeira para a tabela de papéis (ou o `check (papel in (...))`); numa API
+própria, `z.enum([...])` com os papéis da empresa; no Firebase, a função confere o valor antes de gravar o claim.
 
 No registro de saldo ou crédito, o conserto é tirar a escrita direta e deixar só a função que faz a
 operação: ela confere quem chama, calcula o valor a partir da venda, do cancelamento ou da troca, e grava o

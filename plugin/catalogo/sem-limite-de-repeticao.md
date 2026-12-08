@@ -18,11 +18,35 @@ e é fácil achar que isso cobre o resto. Não cobre: a função que confere o c
 manda o lembrete e a chamada à IA só têm o limite que o código do projeto fizer. O atendente com IA que,
 além de custar, faz o que a conversa pede é [atendente-com-ia](atendente-com-ia.md).
 
+Três casos que costumam escapar:
+
+- **O cupom e o código promocional** são um segredo curto que se adivinha: palavras e números da campanha
+  (`BEMVINDO10`, `NATAL50`). A rota que aplica o cupom precisa de limite por conta, por empresa e por endereço,
+  como a de senha; sem ele, quem ataca testa centenas por minuto até acertar um. E, como regra de negócio a
+  conferir no mapa: cupom ativo sem validade e sem teto de uso (desconto alto, vale para sempre, para quantos
+  quiserem) transforma o acerto num prejuízo sem fim.
+- **O cadastro aberto a robôs:** quem ataca cria contas por programa, às dezenas, para ter várias "empresas" de
+  teste contra o sistema (e para repetir o que tem limite por conta). Os sinais: sem captcha nem prova de que é
+  gente, sem filtro de e-mail descartável, sem limite de cadastro por endereço, e a confirmação de e-mail que
+  chega e se clica em segundos (o e-mail descartável lê o link sozinho). Sozinho, o cadastro aberto é `baixo`;
+  ele multiplica todo o resto.
+- **O teto de custo que é um só para todos os clientes:** o limite diário de um serviço pago (a IA, as mensagens),
+  ou o número de trabalhos ao mesmo tempo, conferido no total do sistema, e não por cliente. Um cliente (ou quem
+  ataca, com uma conta nova) esgota o teto, e todos os outros perdem a função até o dia virar. O conserto é o
+  teto por cliente (por empresa, por conta), com o global só como rede.
+
+E o limite que mora no painel do provedor (o de senha, o de cadastro, o captcha do login) não conta como "no
+ar" só porque o `config.toml` (ou o equivalente) do repositório tem o valor: esse arquivo é o do ambiente local.
+Sem prova do que está no ar, a parte fica `suspeita`, com o motivo e o que a pessoa confere no painel (regra 13
+do juiz).
+
 ### A regra de negócio que ela costuma quebrar
 
 As regras de custo e de sossego: "a clínica paga por mensagem enviada e não pode ser surpreendida na
 conta do provedor", "o paciente recebe no máximo um lembrete por consulta", "o plano gratuito tem tantas
-análises por mês". E a regra implícita de toda conta: "só entra quem sabe a senha ou recebeu o código".
+análises por mês", "o uso de uma clínica não tira a função das outras". As do dinheiro: "o cupom de campanha
+vale até o fim da campanha e para tantos usos". E a regra implícita de toda conta: "só entra quem sabe a senha
+ou recebeu o código".
 
 ## Onde achar
 
@@ -40,6 +64,14 @@ São exemplos do jeito de errar, não roteiro.
 - **API própria (Node, Next, Express):** a rota de login ou de "confirmar código" sem `express-rate-limit`
   (ou com o limitador em memória, que zera a cada deploy e não vale entre instâncias); a rota do Next que
   manda e-mail pelo provedor a cada clique de "reenviar".
+- **O cupom:** a função ou a rota `aplicar_cupom(p_codigo)` sem contador, que responde diferente para o
+  cupom que existe ("cupom vencido", "cupom aplicado") e para o que não existe; a tabela de cupons com
+  `validade` nula e `usos_maximos` nulos num cupom de desconto alto.
+- **O cadastro:** o cadastro do provedor de login sem captcha (no Supabase, `[auth.captcha]` desligado; no
+  Firebase, sem App Check nem reCAPTCHA no `createUser`), sem bloqueio de domínio descartável num gancho de
+  cadastro, sem limite por endereço.
+- **O teto compartilhado:** a contagem do dia feita com `count(*)` de todas as chamadas, sem filtrar a
+  empresa; a variável `LIMITE_DIARIO_IA` comparada com o total do sistema.
 
 Não é achado: o limite que existe e é baixo para o tamanho do segredo (seis dígitos, cinco tentativas por
 código), nem o envio só ao próprio usuário logado com teto por conta.
@@ -79,6 +111,13 @@ Armadilhas: o `--repetir` gasta o limite do endereço local por alguns minutos, 
 resto da rodada recebe 429 e parece protegido; 200 com erro de limite no corpo é recusa (regra 5); N abaixo
 do limite configurado não prova nada; e o limite configurado que não chega ao ambiente local vira dúvida de
 produção, não veredito.
+
+O cupom se comprova como o código curto: o controle é um cupom de teste que a conta de teste cria (ou que o
+ambiente local tem) sendo aceito; a tentativa é o `--repetir` de códigos inventados da mesma conta, sem nenhum
+barrado. O cadastro por robô e o teto compartilhado não se comprovam em massa: nada de criar dezenas de contas
+nem de esgotar a cota paga. O cadastro fica `confirmada` pela configuração e pelo código (sem captcha, sem filtro,
+sem limite por endereço), com no máximo o `--repetir` pequeno acima do limite declarado, quando houver; o teto
+compartilhado fica `confirmada` pelo trecho que conta o total do sistema.
 
 ## Como consertar
 
@@ -130,6 +169,12 @@ Na conferência de código, a chave é o alvo e não quem pede, porque quem expl
 (`'convite:' || p_convite`); na ação cara, é quem pede ou o destinatário. Numa API própria, o mesmo contador
 fica num Redis ou numa tabela (o `express-rate-limit` com um store compartilhado, não o de memória); no
 Firebase, num documento atualizado em transação dentro da Cloud Function, que devolve `resource-exhausted`.
+
+No cupom, três chaves ao mesmo tempo (`'cupom:conta:' || uid`, `'cupom:empresa:' || empresa`, `'cupom:ip:' ||
+endereço`), e a mesma resposta para o cupom que não existe e o vencido; o cupom ganha validade e teto de usos
+(decisão de negócio da pessoa, com a recomendação). No cadastro, o captcha do provedor ligado no painel, o limite
+por endereço e um gancho que recusa domínio descartável. No serviço pago, a chave é a empresa
+(`'ia:' || empresa || ':' || dia`), e o teto global fica só como rede.
 
 **Sem quebrar quem está no ar.**
 

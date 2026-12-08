@@ -93,9 +93,9 @@ liga). Para atualizar na hora: `claude plugin update ronda@ronda`.
 ## Usar
 
 Abra o Claude Code na pasta do projeto e peça **`/ronda`** (ou "o meu projeto está seguro?"). Na primeira vez, o
-Claude só organiza: monta o mapa do sistema inteiro, abre o painel com as áreas na ordem da importância (todas "Não
-inspecionada") e sugere por onde começar ("Sugiro começar por Pagamentos, onde está o dinheiro. Digite /ronda para
-inspecionar, ou peça outra área"), dizendo quanto tempo cada área leva (pequena, média ou grande, com os minutos
+Claude só organiza: monta o mapa do sistema inteiro, abre o painel com as áreas na ordem do caminho de quem ataca (todas "Não
+inspecionada") e sugere por onde começar ("Sugiro começar por Cadastro e login, por onde quem ataca entra. Digite /ronda
+para inspecionar, ou peça outra área"), dizendo quanto tempo cada área leva (pequena, média ou grande, com os minutos
 aproximados). Cada `/ronda` seguinte é uma área inspecionada até o fim, com a comprovação, e termina dizendo a
 próxima. Dá para parar a qualquer momento: o que foi olhado fica guardado, e o próximo `/ronda` diz que está
 retomando a área de onde parou. "Ronda, inspeciona a área X" escolhe a área. O Claude não faz

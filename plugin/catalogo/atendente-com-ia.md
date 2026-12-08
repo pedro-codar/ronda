@@ -23,7 +23,8 @@ O estrago depende do que o robô alcança:
 - **A ordem que vem de fora (injeção indireta):** o texto de uma avaliação de produto, de um e-mail ou de uma página
   entra no prompt e dá ordens ao robô.
 - **O custo:** cada mensagem paga a IA. Sem limite por conta, qualquer um (ou um robô) gasta a conta da empresa
-  ([sem-limite-de-repeticao](sem-limite-de-repeticao.md)).
+  ([sem-limite-de-repeticao](sem-limite-de-repeticao.md)). Com o teto de gasto um só para o sistema inteiro, um
+  cliente esgota o teto e o robô para para todos os outros até o dia virar: o teto é por cliente.
 
 ### A regra de negócio que ela costuma quebrar
 

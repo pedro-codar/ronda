@@ -1,7 +1,7 @@
 // A cobertura: o que foi olhado, parte por parte, e o que faltou.
 //
 // Uma rodada é uma área (ou poucas, se forem pequenas), inspecionada até o fim: sem área pedida, abre a próxima da
-// lista, que já vem na ordem do risco (o dinheiro e o dado pessoal primeiro). Cada parte do escopo precisa sair da
+// lista, que já vem na ordem do caminho de quem ataca (o cadastro e o login, a cobrança, o dinheiro e o dado pessoal). Cada parte do escopo precisa sair da
 // rodada olhada (com o resultado) ou pulada (com um motivo real: fora do escopo, não se aplica; "não deu tempo" não
 // é motivo). O `fechar` recusa enquanto faltar alguma: a parte que ninguém olhou não some calada, e "olhei uma
 // amostra" não fecha rodada. É o mesmo mecanismo que fechou o
@@ -44,6 +44,11 @@ export interface RodadaAberta {
   por?: string;
   /** O commit do que está no ar quando a rodada abriu. */
   commit?: string;
+  /**
+   * As partes que a rodada herda da olhada anterior: na reinspeção de uma área que ficou desatualizada, as partes
+   * cujo código não mudou no ar desde a última olhada ficam com o resultado de antes, e só as que mudaram se olham.
+   */
+  herdadas?: string[];
 }
 
 export class RodadaError extends Error {
@@ -70,6 +75,15 @@ export interface ItemOlhado {
   resultado: string;
   nota?: string;
   achados?: string[];
+  /** O singular também é aceito (um id ou uma lista): vira `achados`. */
+  achado?: string | string[];
+}
+
+/** O item do lote como ele chega: `achado` (singular, um id ou uma lista) vira `achados`. */
+export function normalizarItem(it: ItemOlhado): ItemOlhado {
+  if (it.achados !== undefined || it.achado === undefined) return it;
+  const { achado, ...resto } = it;
+  return { ...resto, achados: Array.isArray(achado) ? achado : [achado] };
 }
 
 /**
@@ -85,7 +99,7 @@ export function registrarOlhadas(itens: readonly ItemOlhado[], partes: Pick<Part
   const problemas: string[] = [];
   const validos: Array<[string, Olhada]> = [];
   const data = (opcoes.agora ?? new Date()).toISOString();
-  itens.forEach((it, i) => {
+  itens.map(normalizarItem).forEach((it, i) => {
     const onde = `item ${i + 1}${it.parte ? ` (${it.parte})` : ''}`;
     const p = ids.get(it.parte) ?? porNome.get(String(it.parte ?? '').toLowerCase());
     if (!p) {
@@ -105,7 +119,7 @@ export function registrarOlhadas(itens: readonly ItemOlhado[], partes: Pick<Part
       return;
     }
     if ((it.resultado === 'vulneravel' || it.resultado === 'suspeita') && !it.achados?.some((a) => /^F-\d{3,}$/.test(a))) {
-      problemas.push(`${onde}: "${it.resultado}" cita o achado (achados: ["F-NNN"]); registre o achado antes.`);
+      problemas.push(`${onde}: "${it.resultado}" precisa do campo "achados", a lista dos achados que a parte tem (por exemplo "achados": ["F-012"]); registre o achado antes com "achado novo".`);
       return;
     }
     validos.push([
@@ -128,10 +142,38 @@ export function registrarOlhadas(itens: readonly ItemOlhado[], partes: Pick<Part
 
 /** As partes do escopo que ainda não foram olhadas nem puladas desde que a rodada abriu. */
 export function faltamNaRodada(rodada: RodadaAberta, partes: Pick<Partes, 'partes'> & { areas?: readonly AreaDoSistema[] }, cobertura: Cobertura) {
+  const herdadas = new Set(rodada.herdadas ?? []);
   return partesDoEscopo(partes, rodada.areas).filter((p) => {
     const o = cobertura.olhadas[p.id];
-    return !o || o.data < rodada.aberta_em;
+    return !o || (o.data < rodada.aberta_em && !herdadas.has(p.id));
   });
+}
+
+/**
+ * Na reinspeção de uma área desatualizada (o código dela mudou no ar depois da última inspeção), as partes que a
+ * rodada herda: as que já têm olhada e cujo código não mudou desde ela. A área que não mudou no ar não herda nada (a
+ * pessoa pediu para olhar de novo: olha-se tudo), a que mudou sem dar para saber parte a parte também não (todas as
+ * partes dela estão em `mudaram`), e a que sobraria sem nenhuma parte para olhar também não.
+ *   mudaram       as partes cujo código mudou depois da olhada (partesDesatualizadas)
+ *   areasVelhas   as áreas cujo código mudou depois da última inspeção (areasDesatualizadas)
+ */
+export function partesHerdadas(
+  partes: Pick<Partes, 'partes'> & { areas?: readonly AreaDoSistema[] },
+  areas: readonly string[],
+  cobertura: Cobertura,
+  mudaram: ReadonlySet<string>,
+  areasVelhas: ReadonlySet<string>,
+): string[] {
+  const out: string[] = [];
+  for (const area of areas) {
+    const minhas = partesDoEscopo(partes, [area]);
+    const mudou = areasVelhas.has(area) || minhas.some((p) => mudaram.has(p.id));
+    if (!mudou) continue;
+    const ficam = minhas.filter((p) => cobertura.olhadas[p.id] && !mudaram.has(p.id)).map((p) => p.id);
+    // Nada a olhar de novo não é reinspeção: sem parte que mudou, olha-se a área inteira.
+    if (ficam.length < minhas.length) out.push(...ficam);
+  }
+  return out;
 }
 
 /**

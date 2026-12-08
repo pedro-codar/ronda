@@ -17,7 +17,7 @@ import { areasAntigas, olhadasAntigas } from '../legado.ts';
 import { estadoDaRegra, lerNegocio, type EstadoDaRegra } from '../negocio.ts';
 import { lerPartesSe, partesAtivas, PROJETO_INTEIRO, type AreaDoSistema } from '../partes.ts';
 import { lerPendencias, naCaixa } from '../pendencias.ts';
-import { areasDesatualizadas, correcaoPublicada, fraseDoAr, gitDe, lerCodigoLido, partesDesatualizadas, type CodigoLido } from '../producao.ts';
+import { areasDesatualizadas, correcaoNoAr, fraseDoAr, gitDe, lerCodigoLido, lerProducao, partesDesatualizadas, type CodigoLido } from '../producao.ts';
 import { caminhos, nomeDoProjeto, type Pasta } from '../projeto.ts';
 import { areasParaConferir, versoesInspecionadas } from '../comandos/producao.ts';
 import { fichasDoCatalogo } from './catalogo.ts';
@@ -84,8 +84,11 @@ export interface AchadoNoPainel {
   evidencias: Array<{ id: string; prova: string; veredito: string; controle?: string; tentativa: string; conclusao: string }>;
   /** Como foi provado que fechou (a evidência "protegido"). */
   fechamento?: string;
-  /** O conserto no código: aguardando (ainda não está no ar) ou publicada. */
-  publicacao?: 'aguardando' | 'publicada';
+  /**
+   * O conserto no código: aguardando (ainda não está no ar), aguardando-banco (chegou ao resto, mas o banco publica
+   * por outro caminho e ainda não chegou lá) ou publicada.
+   */
+  publicacao?: 'aguardando' | 'aguardando-banco' | 'publicada';
   /**
    * O brief do conserto saiu há dias (`briefEm`, ISO) e nenhuma correção foi ligada: "conserto em andamento?", para
    * alguém conferir (o commit sem a marca "Ronda: F-NNN", ou o conserto que parou).
@@ -235,10 +238,11 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
 
   // A publicação do conserto: o commit dele chegou à branch de produção?
   const git = !opcoes.semGit && codigo?.origem === 'producao' && codigo.commit ? gitDe(p.raiz) : undefined;
+  const producao = lerProducao(p.rondaDir);
   const publicacao = (f: FindingState): AchadoNoPainel['publicacao'] => {
     if (f.status !== 'corrigido' || !f.correcao) return undefined;
     if (!git || !codigo?.commit) return 'aguardando';
-    return correcaoPublicada(git, f.correcao.commit, codigo.commit) ? 'publicada' : 'aguardando';
+    return correcaoNoAr(git, f.correcao.commit, codigo.commit, producao) ?? 'aguardando';
   };
   // O brief saiu há dias e nenhum commit do conserto foi ligado: alguém confere.
   const agoraMs = (opcoes.agora ?? new Date()).getTime();
@@ -372,7 +376,7 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       comprovadas: emAberto.filter((f) => f.nivel === 'comprovada').length,
       confirmadas: emAberto.filter((f) => f.nivel === 'confirmada pelo código').length,
       suspeitas: abertos.filter((f) => f.nivel === 'suspeita forte').length,
-      aguardandoPublicacao: vulns.filter((f) => f.publicacao === 'aguardando').length,
+      aguardandoPublicacao: vulns.filter((f) => f.publicacao === 'aguardando' || f.publicacao === 'aguardando-banco').length,
       porGravidade: Object.fromEntries(DANGERS.map((g) => [g, emAberto.filter((f) => f.perigo === g).length])) as Record<Danger, number>,
       semGravidade: emAberto.filter((f) => !f.perigo).length,
     },

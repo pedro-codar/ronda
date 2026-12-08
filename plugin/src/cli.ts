@@ -48,14 +48,18 @@ git dele) e em <projeto>/.ronda/dados/ (o que é desta máquina, fora do git).
   producao [atualizar] | ver | descobrir
         o que está no ar: descobre a branch de produção sem perguntar, faz o git fetch dela e tira o código para
         .ronda/dados/producao/codigo. A inspeção lê dali. Diz as áreas que mudaram no ar depois da inspeção
+  producao banco [--caminho <pasta> ...] [--branch <b>] [--commit <hash>] [--nao]
+        o banco e as funções do servidor publicam por outro caminho: a correção que mexe neles só conta como
+        publicada quando chega lá (à --branch, ou até o --commit que a pessoa disse ter publicado). --nao tira
   negocio conferir | ver
         o mapa do negócio (.ronda/negocio.json): atores, o que cada um pode e não pode, o que vale dinheiro, as
         regras que nunca podem quebrar, cada uma testada e de pé, quebrada ou ainda não testada
   partes conferir | ver
         as partes do sistema e as áreas (.ronda/partes.json), conferidas contra o que o código mostra
-  rodada abrir [--area a,b] | olhei (--arquivo <json> | --parte <id> --resultado <r> --nota "..." [--achado F-NNN])
+  rodada abrir [--area a,b] [--tudo] | olhei (--arquivo <json> | --parte <id> --resultado <r> --nota "..." [--achado F-NNN])
         | falta | fechar [--sem-comprovar "<motivo>"] | ver
-        uma área por rodada, até o fim: sem --area, abre a próxima da lista (a ordem é a do risco). O fechar recusa
+        uma área por rodada, até o fim: sem --area, abre a próxima da lista (a ordem é a do risco). A área que mudou
+        no ar reabre só com as partes que mudaram (--tudo: a área inteira). O olhei só vale com a rodada aberta. O fechar recusa
         enquanto uma parte do escopo não foi olhada nem pulada com motivo real, e enquanto a comprovação ao vivo não
         aconteceu (o sim e as evidências, ou o não da pessoa, ou --sem-comprovar com o motivo). Diz a próxima área.
         resultado: sem-vulnerabilidade, vulneravel, suspeita, pulada
@@ -135,6 +139,9 @@ const OPCOES = {
   email: { type: 'string' },
   onde: { type: 'string' },
   como: { type: 'string' },
+  tudo: { type: 'boolean' },
+  caminho: { type: 'string', multiple: true },
+  branch: { type: 'string' },
 } as const;
 
 /** Roda um comando e devolve o código de saída (o painel ao vivo, depois de esperar o servidor). */
@@ -160,15 +167,15 @@ export function rodar(argv: string[], out: Saida = console.log, err: Saida = con
         if (mantenedor) out(`Modo mantenedor ligado: as propostas de melhoria do Ronda vão para ${pastaDasPropostas()}, fora do git.`);
         return SAIDA.ok;
       case 'producao':
-        return runProducao(projeto, sub, {}, out);
+        return runProducao(projeto, sub, { ...(v.caminho ? { caminhos: v.caminho } : {}), ...(v.branch ? { branch: v.branch } : {}), ...(v.commit ? { commit: v.commit } : {}), ...(v.nao ? { nao: true } : {}) }, out);
       case 'negocio':
         return runNegocio(projeto, sub, out);
       case 'partes':
         return runPartes(projeto, sub, out);
       case 'rodada':
-        return runRodada(projeto, sub, { ...(v.area ? { area: v.area } : {}), ...(v.por ? { por: v.por } : {}), ...(v.arquivo ? { arquivo: v.arquivo } : {}), ...(v.parte ? { parte: v.parte } : {}), ...(v.resultado ? { resultado: v.resultado } : {}), ...(v.nota ? { nota: v.nota } : {}), ...(v.achado ? { achados: v.achado } : {}), ...(v['sem-comprovar'] ? { semComprovar: v['sem-comprovar'] } : {}) }, out);
+        return runRodada(projeto, sub, { ...(v.area ? { area: v.area } : {}), ...(v.por ? { por: v.por } : {}), ...(v.arquivo ? { arquivo: v.arquivo } : {}), ...(v.parte ? { parte: v.parte } : {}), ...(v.resultado ? { resultado: v.resultado } : {}), ...(v.nota ? { nota: v.nota } : {}), ...(v.achado ? { achados: v.achado } : {}), ...(v['sem-comprovar'] ? { semComprovar: v['sem-comprovar'] } : {}), ...(v.tudo ? { tudo: true } : {}) }, out);
       case 'achado': {
-        const { projeto: _p, abrir: _a, nao: _n, 'sem-comprovar': _sc, achado: _x, por: _por, texto: _t, tipo: _tp, arquivo: _ar, resultado: _r, opcao: _o, resposta: _rs, detalhe: _d, padrao: _pd, todas: _td, email: _em, onde: _on, como: _co, ...o } = v;
+        const { projeto: _p, abrir: _a, nao: _n, 'sem-comprovar': _sc, achado: _x, por: _por, texto: _t, tipo: _tp, arquivo: _ar, resultado: _r, opcao: _o, resposta: _rs, detalhe: _d, padrao: _pd, todas: _td, email: _em, onde: _on, como: _co, tudo: _tu, caminho: _ca, branch: _br, ...o } = v;
         return runAchado(projeto, sub, args, { ...o, catalogo: join(RONDA_DIR, 'catalogo') }, out);
       }
       case 'evidencia':

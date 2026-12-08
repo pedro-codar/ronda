@@ -12,7 +12,10 @@ venceu, um `if` que esconde o menu do módulo. O servidor não pergunta nada, e 
 dono do sistema (mensagem, IA, nota fiscal) sai sem cobrança.
 
 Também entra o teto do plano conferido só na tela: o quinto usuário num plano de quatro, a centésima sala
-num plano de cinquenta.
+num plano de cinquenta. O plano que muda no cadastro antes de o pagamento ser confirmado (o checkout que grava o
+plano ao abrir, a troca de plano sem assinatura paga) é a classe vizinha,
+[acesso-antes-do-pagamento](acesso-antes-do-pagamento.md): aqui o plano está certo e não é conferido; lá o plano
+nem devia estar ali.
 
 ### A regra de negócio que ela costuma quebrar
 
@@ -68,6 +71,13 @@ custa dinheiro ou sai da máquina (uma chamada pontual pode; em lote, só com a 
 Armadilhas: mudar o plano no banco local é preparar o estado, não prova (a prova é o `req` antes e depois,
 com a mudança descrita na nota `"state"`); e a escrita direta no dado costuma ser barrada por permissão, então
 a escrita real passa pela função ou pela rota.
+
+Para montar o estado: a empresa de teste costuma nascer sem assinatura, e o controle precisa dela COM o plano.
+Ligue a assinatura e o plano da empresa de teste só durante a prova, mudando só a linha dela no banco local, e
+sem disparar os gatilhos que avisam gente de verdade (o e-mail de boas-vindas, a nota fiscal, o aviso ao
+financeiro): se a mudança dispara um gatilho assim, prefira o caminho que o próprio sistema usa para a
+cortesia, ou desligue só aquele gatilho na transação do preparo. No fim, devolva o estado de antes e diga isso
+na nota.
 
 ## Como consertar
 

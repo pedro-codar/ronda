@@ -113,6 +113,13 @@ Armadilhas: a resposta "sucesso" é apoio, não prova (a prova é a leitura do d
 feito pelo dono precisa funcionar (regra 1), senão o resultado é `inconclusivo`; e, com serviço no meio, o
 controle da operação de trás é a dona chamando ela direto, não só pela frente.
 
+Quando a permissão é por ação de um módulo (ver, criar, editar, apagar) e nenhum papel pronto do sistema tem
+exatamente "só ver", monte o estado com o que a própria tela da empresa oferece: um perfil próprio da empresa de
+teste, criado pela dona, com só a ação de ver naquele módulo, dado à conta de equipe de teste. Se a tela não deixa
+(o ajuste por empresa só aceita uma ação fixa), crie o perfil só na linha da empresa de teste no banco local,
+descrito na nota do estado, e apague no fim. Se o módulo depende do plano, a empresa de teste precisa do plano
+ligado durante a prova (a receita está em [plano-so-na-tela](plano-so-na-tela.md), "Como provar").
+
 ## Como consertar
 
 **Quem chama.** Liste quem dispara a ação: os botões da tela e para quais papéis cada um aparece, as rotas e
