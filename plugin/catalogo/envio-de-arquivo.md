@@ -25,6 +25,11 @@ As variantes do mesmo erro:
   expande em cadeia trava o servidor. DOCX, XLSX e SVG são XML por dentro.
 - **O SVG ou o HTML que roda script:** o arquivo enviado é servido no mesmo endereço do sistema com o tipo que o
   navegador executa, e o script roda com a sessão de quem abre ([xss-armazenado](xss-armazenado.md)).
+- **O armazenamento público sem tipo nem tamanho:** a pasta (o bucket) pública aceita qualquer arquivo de quem tem
+  permissão de gravar, e quem grava pode ser qualquer conta do cadastro aberto. A regra de quem grava está certa, mas
+  o servidor não limita o tipo nem o tamanho: qualquer conta guarda ali o HTML que vira página no endereço do
+  sistema, o executável que se espalha com o link "oficial" da empresa, ou gigabytes que a conta da hospedagem paga.
+  Em pasta pública, o limite de tipo e de tamanho é do servidor (a configuração do bucket), não da tela.
 
 Quem alcança o arquivo de quem é outra classe ([storage-sem-separacao](storage-sem-separacao.md)); o XML que faz o
 servidor buscar um endereço interno também é [url-do-cliente](url-do-cliente.md).
@@ -52,7 +57,7 @@ São exemplos do jeito de errar, não roteiro: o equivalente no projeto pode ter
   ou `load_dtd` ligados; no PHP, o `move_uploaded_file` com o nome que veio do cliente, a conferência por
   `$_FILES['arquivo']['type']` (que vem do pedido) e o `LIBXML_NOENT`.
 - **Supabase / Firebase:** o bucket sem `allowed_mime_types` nem `file_size_limit`, que aceita qualquer tipo e
-  tamanho; a regra do Storage do Firebase que só pede login (`allow write: if request.auth != null`), sem
+  tamanho (no bucket público, isso basta para ser achado quando qualquer conta grava nele); a regra do Storage do Firebase que só pede login (`allow write: if request.auth != null`), sem
   `request.resource.size` nem `request.resource.contentType.matches(...)`; a função do servidor que abre o arquivo
   enviado (a planilha, o ZIP) com os mesmos erros da API própria.
 

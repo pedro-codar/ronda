@@ -28,7 +28,15 @@ Três coisas valem para tudo o que vem abaixo:
 - **O `config.toml` não é o painel.** O `supabase/config.toml` descreve o Auth, a API e o Realtime do
   ambiente local; no projeto hospedado, as mesmas chaves ficam no painel e podem ser diferentes (a
   confirmação de e-mail, por exemplo, nasce desligada no local e ligada no projeto hospedado). O achado que
-  depende disso diz que vale conferir a configuração de lá.
+  depende disso diz que vale conferir a configuração de lá. E o contrário também vale: a proteção que o
+  `config.toml` liga (o limite de senha, o captcha, o gancho do login, o cadastro fechado) não conta como "no
+  ar" sem prova do projeto hospedado; sem ela, a parte fica `suspeita`, com o motivo e o que a pessoa confere
+  no painel (regra 13 do juiz). Uma prova sem login: o `GET <projeto>/auth/v1/settings`, só com a chave
+  pública, é público e mostra o que o Auth publicado faz de fato: se o cadastro está aberto (`disable_signup`),
+  se o e-mail se confirma sozinho (`mailer_autoconfirm`), o login anônimo (`anonymous_users`) e os provedores
+  ligados (`external`). Ele não mostra o limite de senha, o captcha nem os ganchos: para esses, a prova do ar é a
+  própria resposta do Auth publicado (o `--repetir` pequeno da regra 8, com a conta de teste e o sim da pessoa),
+  ou a pessoa conferindo no painel.
 - **A chave pública é pública.** A `anon` (ou a `publishable`, `sb_publishable_...`) vai em todo app e não
   é achado. Quem protege o banco é o RLS; o que importa é o que os papéis `anon` e `authenticated`
   conseguem fazer com ela.
@@ -332,7 +340,7 @@ Um JWT achado no front: leia só a parte do meio (base64) e o `role`. `anon` é 
 
 ### Bucket público, ou policy do `storage.objects` sem a empresa
 
-**Classe:** [storage-sem-separacao](../storage-sem-separacao.md).
+**Classe:** [storage-sem-separacao](../storage-sem-separacao.md); o bucket sem tipo nem tamanho, [envio-de-arquivo](../envio-de-arquivo.md).
 
 Cada arquivo é uma linha em `storage.objects`, e o RLS dessa tabela decide quem lê, sobe, troca e apaga.
 Bucket marcado como público serve qualquer arquivo a quem tiver a URL, sem login e sem policy nenhuma, e a
@@ -354,7 +362,9 @@ select bucket_id, (storage.foldername(name))[1] as primeira_pasta, count(*)
 
 Na tela, `storage.from(` mostra de onde vem a pasta (da sessão ou da URL), e `getPublicUrl` o que ela trata
 como público. Não é achado: bucket público com o que é público de propósito (o logotipo, a foto do perfil
-público), sem dado pessoal nem documento.
+público), sem dado pessoal nem documento. Mas todo bucket público precisa de `allowed_mime_types` e
+`file_size_limit` (a primeira consulta acima): sem eles, qualquer conta que a policy deixa gravar ali serve HTML,
+SVG ou arquivo gigante com o endereço do projeto, e isso é achado de envio de arquivo mesmo com a policy certa.
 
 ### Realtime: tabela publicada sem RLS, canal público, ou `realtime.messages` sem conferir o canal
 
@@ -429,6 +439,53 @@ select jobname, schedule, command from cron.job where command ~* 'http_post|func
 Os segredos das Edge Functions do projeto hospedado ficam no painel (`supabase secrets list`): o achado diz que
 vale conferir lá se a variável existe.
 
+### Toda porta sem login: a lista inteira, com a nota de cada uma
+
+**Classe:** [rota-de-maquina-aberta](../rota-de-maquina-aberta.md); a que entrega dado sem login, [sem-autenticacao](../sem-autenticacao.md).
+
+Quem ataca um projeto Supabase lista as portas e chama todas, com corpo vazio. O Ronda lista antes, pelo código,
+e dá a cada uma a nota (pública de propósito, máquina com segredo, ou vulnerável). As portas sem login são três:
+a Edge Function com `verify_jwt = false`, ou com ele ligado mas sem `auth.getUser()`/`getClaims()` no código (a
+chave pública já passa pela porta); a função do banco com EXECUTE para `anon` (toda função nasce assim, até o
+`revoke`); e a tabela ou view com grant e policy para `anon`. Os robôs do `pg_cron` entram na lista pelo que
+chamam.
+
+```sh
+# as Edge Functions: a porta desligada, e as que não conferem quem chama
+grep -nE "^\[functions\.|verify_jwt" supabase/config.toml
+for f in supabase/functions/*/index.ts; do grep -qE "auth\.getUser|getClaims" "$f" || echo "sem conferir quem chama: $f"; done
+```
+
+```sql
+-- as funções que quem não tem login executa pela API
+select p.oid::regprocedure as funcao, p.prosecdef as definer
+  from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+ where n.nspname = 'public' and p.prokind = 'f' and has_function_privilege('anon', p.oid, 'execute')
+ order by 1;
+-- os robôs do agendador e o que cada um chama
+select jobname, schedule, command from cron.job order by jobname;
+```
+
+O código compartilhado (`supabase/functions/_shared/`) pode conferir quem chama por um módulo: siga o `import`
+antes de marcar uma função como aberta. Cada linha das três listas vira uma parte em `partes.json`.
+
+### Banir a conta não derruba o token já emitido
+
+**Classe:** [acesso-revogado-continua](../acesso-revogado-continua.md).
+
+O banimento (`ban_duration` no `auth.admin.updateUserById`, ou o botão do painel) recusa o login e a renovação,
+mas o token de acesso já emitido continua aceito pelo PostgREST, pelo Storage e pelas Edge Functions até o `exp`,
+porque eles conferem só a assinatura e a validade. A validade vem do `jwt_expiry` do Auth (uma hora por padrão;
+no local, `[auth] jwt_expiry` do `config.toml`, e no hospedado, o painel). Nenhuma policy olha `banned_until`.
+
+```sh
+grep -nE "jwt_expiry" supabase/config.toml
+grep -rnE "ban_duration|banned_until|signOut\(" supabase/functions src app 2>/dev/null
+```
+
+O conserto junta as três: a validade curta, o banimento com o encerramento das sessões, e, onde o dado não pode
+esperar, a policy restritiva que confere a conta ativa (o exemplo está na classe).
+
 ### Confirmação de e-mail desligada, e o gatilho de cadastro que age antes dela
 
 **Classe:** [email-sem-confirmacao](../email-sem-confirmacao.md); a resposta "já registrado" cai em [enumeracao-de-contas](../enumeracao-de-contas.md).
@@ -491,7 +548,8 @@ A lista da produção fica no painel; o local só diz o que a equipe costuma pô
 **Classe:** [sem-limite-de-repeticao](../sem-limite-de-repeticao.md).
 
 O Auth tem limites próprios (`[auth.rate_limit]`: `sign_in_sign_ups`, `token_verifications`, `email_sent`,
-`sms_sent`); as funções do banco e as Edge Functions não têm nenhum. O código curto conferido numa função
+`sms_sent`) e o captcha (`[auth.captcha]`, desligado por padrão: sem ele, o cadastro por programa cria contas às
+dezenas); as funções do banco e as Edge Functions não têm nenhum. O código curto conferido numa função
 `rpc` aberta, e a Edge que manda e-mail, mensagem ou chama IA a cada pedido, só têm o limite que o projeto
 escreveu. No local, confira se o limite chega mesmo ao contêiner do Auth (`docker inspect` do
 `supabase_auth_<project_id>`, variáveis `GOTRUE_RATE_LIMIT_*`): sem elas, o local não limita, e o achado diz

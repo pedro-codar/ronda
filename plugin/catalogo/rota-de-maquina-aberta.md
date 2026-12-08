@@ -21,7 +21,9 @@ aos poucos; e o robô que também ficou exposto como rota "para rodar na mão". 
 provedor reenvia até receber resposta) é outra classe, [acao-unica-repetida](acao-unica-repetida.md): a
 assinatura prova de onde o aviso veio, não que é a primeira vez. A rota que nem pede segredo é
 [sem-autenticacao](sem-autenticacao.md); a função interna que confia na empresa do corpo,
-[edge-confia-no-pedido](edge-confia-no-pedido.md).
+[edge-confia-no-pedido](edge-confia-no-pedido.md). O aviso forjado de "pagamento aprovado" é o caminho que
+quem ataca tenta primeiro para ganhar o plano sem pagar; o plano liberado antes do aviso (o checkout que grava o
+plano ao abrir) é [acesso-antes-do-pagamento](acesso-antes-do-pagamento.md).
 
 ### A regra de negócio que ela costuma quebrar
 
@@ -49,6 +51,15 @@ Como olhar: procure as conferências que retornam "passa" quando o segredo está
 credencial o agendador chama cada robô (a chave que está no agendamento, na configuração da hospedagem) e se ela
 vai ao navegador. Para cada aviso, veja se a assinatura é conferida pela biblioteca do provedor, sobre o corpo
 bruto.
+
+**Todas, não uma amostra.** Sistema com agendador costuma ter dezenas de robôs, e quem ataca chama todos, um por
+um, com corpo vazio. Liste pelo código TODA rota e toda função que atende sem usuário logado (os avisos, os robôs
+do agendador, as funções com a conferência do login desligada, as rotas "internas"), cada uma numa linha, e dê a
+cada uma a sua nota: **pública de propósito** (o mapa do negócio diz por quê, e ela só lê o que é público ou grava
+o que qualquer um pode), **máquina com segredo** (diga qual segredo e onde ele é conferido) ou **vulnerável**
+(vira achado). Nenhuma fica sem nota, e nenhuma sai da lista por parecer inofensiva pelo nome: o robô "de limpeza"
+também apaga. A lista inteira vai para as partes (`partes.json`), uma parte por rota, e o fechar da rodada cobra
+cada uma.
 
 Não é achado: o aviso conferido pela biblioteca oficial do provedor, que recusa sem segredo; o robô chamado só
 por dentro (o gatilho do banco, a função agendada sem rota pública); e a rota pública de propósito, que só lê o

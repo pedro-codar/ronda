@@ -76,7 +76,7 @@ function pedido(frase: string, rotulo = 'Peça ao Claude Code'): string {
 // As áreas
 
 function vulnerabilidade(a: AchadoNoPainel): string {
-  const estado = a.publicacao === 'aguardando' ? 'corrigida no código, aguardando publicação' : a.publicacao === 'publicada' ? 'corrigida no ar, falta refazer a comprovação' : '';
+  const estado = a.publicacao === 'aguardando' ? 'corrigida no código, aguardando publicação' : a.publicacao === 'aguardando-banco' ? 'corrigida no código e no site, aguardando a publicação do banco' : a.publicacao === 'publicada' ? 'corrigida no ar, falta refazer a comprovação' : '';
   const andamento = !estado && a.consertoEmAndamento;
   return `<details class="item" data-id="achado:${esc(a.id)}">
     <summary><span class="sev s-${a.perigo ?? 'sem'}">${esc(GRAVIDADE[a.perigo ?? ''] ?? 'Sem gravidade')}</span><span class="titulo">${texto(a.titulo)}</span><span class="pequeno">${esc(COMO_FOI[a.nivel] ?? a.nivel)}${estado ? ` · ${esc(estado)}` : ''}</span>${andamento ? `<span class="chip-velha">${esc(CONSERTO_EM_ANDAMENTO)}</span>` : ''}<span class="fid">${esc(a.id)}</span></summary>
@@ -138,7 +138,7 @@ function area(a: AreaNoPainel): string {
           ? `Nenhuma vulnerabilidade nas ${a.olhadas} partes conferidas; ${a.partes - a.olhadas} ainda falta${a.partes - a.olhadas === 1 ? '' : 'm'} conferir.`
           : 'Nenhuma vulnerabilidade aberta até onde o Ronda olhou.';
   const proximo = a.proxima ? '/ronda' : a.status === 'nunca' || a.status === 'incompleta' ? `Ronda, inspecione a área ${a.titulo}.` : a.vulnerabilidades.length ? `Ronda, corrija as vulnerabilidades da área ${a.titulo}.` : `Ronda, inspecione de novo a área ${a.titulo}.`;
-  const foraDoAr = a.vulnerabilidades.filter((f) => f.publicacao === 'aguardando').length;
+  const foraDoAr = a.vulnerabilidades.filter((f) => f.publicacao === 'aguardando' || f.publicacao === 'aguardando-banco').length;
   return `<details class="area" data-id="area:${esc(a.nome)}">
     <summary><span class="status ${CLASSE_DO_STATUS[a.status]}">${esc(a.selo ?? ROTULO_DO_STATUS[a.status])}</span><span class="nome">${texto(a.titulo)}</span>${a.proxima ? `<span class="chip-velha">${esc(PROXIMA_AREA)}</span>` : ''}${a.mudouNoAr ? `<span class="chip-velha">${esc(MUDOU_NO_AR)}</span>` : ''}${foraDoAr ? `<span class="chip-velha">${esc(fraseDasCorrecoes(foraDoAr))}</span>` : ''}<span class="rodape">${esc(rodape)}</span></summary>
     <div class="area-corpo">

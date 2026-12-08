@@ -98,9 +98,20 @@ ou que só o servidor as alcança (sem permissão de execução para a API); nun
 - **API própria (Node, Next, Express):** a rota `PUT /api/permissoes-padrao` atrás de `exigePapel('admin')`, em
   que `admin` é o administrador da empresa de quem chama.
 
+### A função que só o servidor executa ainda tem quem a chama
+
+Fechar a permissão de execução para a API não fecha o caso: a função restrita ao servidor ainda é chamada por
+alguém (a rota do servidor, a Edge Function, o serviço do meio), e esse chamador é a porta. Ela só é "sem
+vulnerabilidade" depois de olhar quem a chama e conferir que o chamador aplica a mesma regra de visibilidade que
+a tabela aplica para quem tem login: a empresa, o dono do registro, a área isolada, a atribuição ("o vendedor só vê
+os próprios clientes"). O chamador que confere só uma permissão genérica da equipe ("pode ver relatórios") e
+passa adiante o id que veio no pedido entrega, pela função privilegiada, o registro que aquela pessoa não veria
+pela tabela. A nota "ninguém de fora executa" não basta: diga quem a chama e que regra o chamador aplica.
+
 Não é achado: a função privilegiada que lê a empresa da sessão (ou de uma função de apoio que lê a sessão) e
-recusa o id de fora dela; a que só roda por dentro (gatilho, agendador) sem permissão de execução para a API;
-e o ajudante interno que ficou sem a permissão de execução para quem usa a API.
+recusa o id de fora dela; a que só roda por dentro (gatilho, agendador) sem permissão de execução para a API,
+quando quem a dispara não leva dado de quem pede; e o ajudante interno que ficou sem a permissão de execução para
+quem usa a API, cujos chamadores aplicam a mesma regra de visibilidade da tabela.
 
 ## Como provar
 

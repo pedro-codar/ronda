@@ -162,7 +162,7 @@ test('uma rodada inteira no exemplo-api, só pela linha de comando', async () =>
   assert.equal(r.codigo, 0, r.saida);
   // O primeiro /ronda só estrutura: o mapa pronto, nada inspecionado, e a sugestão da primeira área.
   assert.match(r.saida, /Se este é o primeiro \/ronda, pare aqui: não abra rodada\./);
-  assert.match(r.saida, /"Sugiro começar por Pedidos e ingressos, onde está o dinheiro\. Digite \/ronda para inspecionar, ou peça outra área\."/);
+  assert.match(r.saida, /"Sugiro começar por Pedidos e ingressos, <por que ela vem primeiro.*>\. Digite \/ronda para inspecionar, ou peça outra área\."/);
   r = ronda(proj, 'situacao');
   assert.match(r.saida, /^Nenhuma vulnerabilidade aberta, 0 suspeitas\. 0% do sistema conferido\./);
   assert.match(readFileSync(join(ronda_, 'dados', 'situacao.html'), 'utf8'), /<span class="status st-nunca">Não inspecionada<\/span><span class="nome">Pedidos e ingressos<\/span><span class="chip-velha">Próxima<\/span>/);

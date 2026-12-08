@@ -64,6 +64,39 @@ export interface Producao {
   /** As outras pistas de deploy achadas (para quem é técnico conferir). */
   outras?: string[];
   descoberta_em: string;
+  /**
+   * O banco e as funções do servidor publicam por outro caminho (um envio separado, à mão ou de outra branch): a
+   * correção que mexe nesses caminhos só está no ar quando chegou também nele.
+   */
+  banco?: BancoAParte;
+}
+
+/** O que publica à parte do resto (o banco, as funções do servidor), e até onde já foi publicado. */
+export interface BancoAParte {
+  /** Os caminhos (pastas ou arquivos, relativos ao projeto) que vão ao ar por esse outro caminho. */
+  caminhos: string[];
+  /** A branch do remoto de onde ele publica, quando há uma. */
+  branch?: string;
+  /** Sem branch: o commit até onde a pessoa disse que o banco foi publicado. */
+  publicado_ate?: string;
+  publicado_em?: string;
+}
+
+const ehCaminhoRelativo = (c: unknown): c is string => typeof c === 'string' && c.trim() !== '' && !c.includes('..') && !/^([A-Za-z]:|[\\/])/.test(c) && /^[\w./ -]+$/.test(c);
+const ehCommit = (c: unknown): c is string => typeof c === 'string' && /^[0-9a-f]{7,64}$/i.test(c);
+
+/** O banco à parte de producao.json, conferido; o que não tem forma válida é ignorado. */
+function bancoValido(b: unknown): BancoAParte | undefined {
+  if (!b || typeof b !== 'object') return undefined;
+  const x = b as Record<string, unknown>;
+  const caminhos = Array.isArray(x.caminhos) ? x.caminhos.filter(ehCaminhoRelativo).map((c) => c.replace(/^\.\//, '').replace(/\/+$/, '')) : [];
+  if (!caminhos.length) return undefined;
+  return {
+    caminhos,
+    ...(typeof x.branch === 'string' && ehNomeDeBranch(x.branch) ? { branch: x.branch } : {}),
+    ...(ehCommit(x.publicado_ate) ? { publicado_ate: x.publicado_ate } : {}),
+    ...(typeof x.publicado_em === 'string' ? { publicado_em: x.publicado_em } : {}),
+  };
 }
 
 /** Uma pista de deploy achada no repositório. */
@@ -330,7 +363,9 @@ export function lerProducao(rondaDir: string): Producao | undefined {
   try {
     const p = JSON.parse(t) as Producao;
     if (typeof p.branch !== 'string' || typeof p.remoto !== 'string' || !ehNomeDeBranch(p.branch) || !/^[A-Za-z0-9._-]+$/.test(p.remoto)) return undefined;
-    return p;
+    const banco = bancoValido(p.banco);
+    const { banco: _b, ...resto } = p;
+    return banco ? { ...resto, banco } : resto;
   } catch {
     return undefined;
   }
@@ -489,6 +524,12 @@ export function prepararCodigo(r: { raiz: string; rondaDir: string; dadosDir: st
   if (modo === 'sempre' || (modo === 'auto' && !recente)) {
     fetch = buscar(branch) ? 'ok' : 'falhou';
     if (fetch === 'ok') fetchOkEm = agora.toISOString();
+    // O banco que publica de outra branch: a correção só vale no ar quando chega também nela.
+    const doBanco = producao.banco?.branch;
+    if (fetch === 'ok' && doBanco && doBanco !== branch) {
+      const ok = buscar(doBanco);
+      if (!ok) erroDoFetch = undefined; // a branch do banco que não responde não derruba a leitura do código
+    }
   }
   const ref = (b: string) => `refs/remotes/${remoto}/${b}`;
   let commit = tenta(git, ['rev-parse', '--verify', '--quiet', `${ref(branch)}^{commit}`]);
@@ -611,13 +652,31 @@ export function mudouEntre(git: Git, de: string, para: string): string[] | undef
 const escapar = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
+ * O arquivo que não roda no ar: os testes (a pasta de testes, o `.test.`/`.spec.`, os testes SQL), os tipos gerados
+ * a partir do banco (que citam todas as tabelas de uma vez) e a documentação. Ele muda o tempo todo sem mudar nada do
+ * que está publicado, então não deixa uma área (nem uma parte) desatualizada.
+ */
+export function naoRodaNoAr(arquivo: string): boolean {
+  const f = arquivo.replace(/\\/g, '/').toLowerCase();
+  const nome = f.split('/').pop() ?? f;
+  if (/(^|\/)(tests?|__tests__|__mocks__|specs?|e2e|cypress|playwright|fixtures?)\//.test(f)) return true;
+  if (/[._-](test|spec)\.[a-z0-9]+$/.test(nome) || /^test_.*\.py$/.test(nome)) return true;
+  if (/\.d\.ts$/.test(nome) || /(^|[._-])(database|supabase|db)[._-]types?\.[a-z]+$/.test(nome) || /\.(generated|gen)\.[a-z]+$/.test(nome)) return true;
+  if (/(^|\/)(generated|__generated__)\//.test(f)) return true;
+  if (/\.(md|mdx|markdown|txt|rst|adoc)$/.test(nome) || /(^|\/)docs?\//.test(f)) return true;
+  return false;
+}
+
+/**
  * O que, entre os arquivos que mudaram, toca a área: o que está nos caminhos das partes dela, e o arquivo de esquema
- * (SQL, Prisma, regras do banco) que cita o nome de uma parte dela. `lerTexto` lê o arquivo na versão nova.
+ * (SQL, Prisma, regras do banco) que cita o nome de uma parte dela. `lerTexto` lê o arquivo na versão nova. O que não
+ * roda no ar (os testes, os tipos gerados, a documentação: `naoRodaNoAr`) nunca toca.
  */
 export function tocaAArea(a: AreaParaConferir, arquivos: readonly string[], lerTexto: (arq: string) => string | undefined): string[] {
   const nomes = a.nomes.map((n) => n.replace(/^[a-z_]+\./i, '').trim()).filter((n) => n.length >= 3 && /^[\w-]+$/.test(n));
   const re = nomes.length ? new RegExp(`(^|[^A-Za-z0-9_])(${nomes.map(escapar).join('|')})(?![A-Za-z0-9_])`, 'i') : undefined;
   return arquivos.filter((f) => {
+    if (naoRodaNoAr(f)) return false;
     const noCaminho = a.caminhos.some((p) => {
       const x = p.replace(/^\.\//, '').replace(/\/+$/, '');
       return x !== '' && (f === x || f.startsWith(`${x}/`));
@@ -729,4 +788,56 @@ export function correcaoPublicada(git: Git, commit: string, ref: string): boolea
     const na = tenta(git, ['rev-parse', '--verify', '--quiet', `${commit}:${f}`]);
     return na !== undefined && na === tenta(git, ['rev-parse', '--verify', '--quiet', `${ref}:${f}`]);
   });
+}
+
+/** Os arquivos que o commit criou, mudou ou apagou (relativos ao projeto, num monorepo só os dele). */
+function arquivosDoCommit(git: Git, commit: string): string[] {
+  const prefixo = (tenta(git, ['rev-parse', '--show-prefix']) ?? '').replace(/\\/g, '/');
+  return (tenta(git, ['diff-tree', '--no-commit-id', '--name-only', '-r', commit]) ?? '')
+    .split(/\r?\n/)
+    .map((x) => x.trim().replace(/\\/g, '/'))
+    .filter(Boolean)
+    .filter((x) => !prefixo || x.startsWith(prefixo))
+    .map((x) => (prefixo ? x.slice(prefixo.length) : x));
+}
+
+/** O arquivo está num dos caminhos (pasta ou arquivo)? */
+export const noCaminho = (arquivo: string, caminhos: readonly string[]): boolean => caminhos.some((c) => arquivo === c || arquivo.startsWith(`${c}/`));
+
+/**
+ * A correção está no ar? Como `correcaoPublicada`, e, quando o banco e as funções do servidor publicam por outro
+ * caminho (`producao.banco`), a correção que mexe neles só está no ar quando chegou também lá: à branch do banco,
+ * ou ao commit até onde a pessoa disse que o banco foi publicado. 'aguardando-banco': chegou ao resto, falta o banco.
+ * undefined quando não dá para saber.
+ */
+export function correcaoNoAr(git: Git, commit: string, ref: string, producao?: Pick<Producao, 'remoto' | 'banco'>): 'publicada' | 'aguardando' | 'aguardando-banco' | undefined {
+  const noResto = correcaoPublicada(git, commit, ref);
+  if (noResto === undefined) return undefined;
+  if (!noResto) return 'aguardando';
+  const banco = producao?.banco;
+  if (!banco || !arquivosDoCommit(git, commit).some((f) => noCaminho(f, banco.caminhos))) return 'publicada';
+  const refDoBanco = banco.branch ? `refs/remotes/${producao!.remoto}/${banco.branch}` : banco.publicado_ate;
+  if (!refDoBanco) return 'aguardando-banco';
+  return correcaoPublicada(git, commit, refDoBanco) ? 'publicada' : 'aguardando-banco';
+}
+
+/** Grava (ou tira, com undefined) o banco que publica à parte em producao.json. */
+export function gravarBanco(rondaDir: string, banco: BancoAParte | undefined): Producao | undefined {
+  const p = lerProducao(rondaDir);
+  if (!p) return undefined;
+  const { banco: _b, ...resto } = p;
+  const novo: Producao = banco ? { ...resto, banco } : resto;
+  gravarProducao(rondaDir, novo);
+  return novo;
+}
+
+/**
+ * A pista de que o banco publica à parte: o código no ar tem as migrations ou as funções do servidor, e o deploy que
+ * o Ronda achou não fala delas. Devolve os caminhos, para o Claude decidir (nunca uma pergunta à pessoa).
+ */
+export function bancoTalvezAParte(pasta: string, producao: Pick<Producao, 'evidencia' | 'quem_publica' | 'outras' | 'banco'>): string[] {
+  if (producao.banco) return [];
+  const texto = [producao.evidencia, producao.quem_publica ?? '', ...(producao.outras ?? [])].join(' ');
+  if (/supabase|migra|prisma|db push|banco/i.test(texto)) return [];
+  return ['supabase/migrations', 'supabase/functions', 'prisma/migrations', 'db/migrate'].filter((c) => existsSync(join(pasta, ...c.split('/'))));
 }

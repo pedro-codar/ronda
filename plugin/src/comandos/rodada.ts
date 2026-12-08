@@ -1,10 +1,13 @@
 // `ronda rodada abrir|olhei|falta|fechar|ver`: a rodada de inspeção, com a cobertura. Uma rodada é uma área (ou
 // poucas, se forem pequenas), inspecionada até o fim, com a comprovação ao vivo dentro dela.
 //
-//   abrir  [--area a,b]           abre a rodada. Sem --area: a próxima área da lista (a primeira nunca
+//   abrir  [--area a,b] [--tudo]  abre a rodada. Sem --area: a próxima área da lista (a primeira nunca
 //                                 inspecionada; a lista está na ordem do risco). Precisa das partes e do mapa do
-//                                 negócio conferidos.
-//   olhei  --arquivo <json>       registra o que foi olhado: [{ parte, resultado, nota, achados }]
+//                                 negócio conferidos (recusada, termina com o código 6 e nada abre). A área
+//                                 desatualizada (o código mudou no ar) reabre só com as partes que mudaram; as outras
+//                                 herdam a olhada anterior. --tudo olha a área inteira de novo.
+//   olhei  --arquivo <json>       registra o que foi olhado: [{ parte, resultado, nota, achados }]. Só com a rodada
+//                                 aberta: sem ela, recusa (a olhada solta não conta como inspeção da área)
 //   olhei  --parte X --resultado R --nota "..." [--achado F-NNN]
 //   falta                         as partes do escopo que ainda não foram olhadas nem puladas
 //   fechar [--sem-comprovar "…"]  recusa (código 6) enquanto faltar parte, e enquanto houver achado da rodada sem
@@ -17,17 +20,18 @@ import { estaAberto, ehSuspeita, loadInspections, nivelDe, whoIsRunning, type Ni
 import { lerAprendizado } from '../aprendizado.ts';
 import { lerAutorizacao, lerRecusa, PERGUNTA_DA_AUTORIZACAO } from '../autorizacao.ts';
 import { contaEmTexto, contasDaRodada, contasNoSistema, contasSemRegistro, lerContas } from '../contas.ts';
-import { faltamNaRodada, fraseDaRetomada, gravarInspecao, lerCobertura, lerRodada, partesDoEscopo, percentualConferido, proximaArea, registrarOlhadas, type ItemOlhado, type RodadaAberta } from '../cobertura.ts';
+import { faltamNaRodada, fraseDaRetomada, gravarInspecao, lerCobertura, lerRodada, normalizarItem, partesDoEscopo, partesHerdadas, percentualConferido, proximaArea, registrarOlhadas, type ItemOlhado, type RodadaAberta } from '../cobertura.ts';
 import { lerEvidencias } from '../evidencia.ts';
 import { mascarar } from '../guard.ts';
 import { writeFileAtomic } from '../lock.ts';
 import { estadoDaRegra } from '../negocio.ts';
-import { areasAtivas, type Candidato } from '../partes.ts';
+import { areasAtivas, partesAtivas, type Candidato, type Partes } from '../partes.ts';
 import { modoMantenedor } from '../mantenedor.ts';
-import { lerCodigoLido } from '../producao.ts';
+import { areasDesatualizadas, lerCodigoLido, partesDesatualizadas, type CodigoLido, type Git } from '../producao.ts';
 import { hoje } from '../projeto.ts';
 import { achadosDe, negocioDe, partesDe, plural, projetoDe, UsageError, type Projeto, type Saida } from './comum.ts';
 import { conferirMapa, SAIDA_COM_PROBLEMA } from './mapa.ts';
+import { areasParaConferir, versoesInspecionadas } from './producao.ts';
 
 export interface OpcoesDaRodada {
   area?: string;
@@ -39,9 +43,21 @@ export interface OpcoesDaRodada {
   achados?: string[];
   /** No fechar: por que a rodada termina sem comprovação ao vivo (o sistema não está no ar). */
   semComprovar?: string;
+  /** No abrir: olha a área inteira de novo, mesmo a desatualizada (sem herdar as partes que não mudaram). */
+  tudo?: boolean;
+  /** Nos testes: o git do projeto. */
+  git?: Git;
   agora?: Date;
   /** Nos testes: o inventário. */
   candidatos?: Candidato[];
+}
+
+/** O que mudou no ar depois da última olhada: as áreas e as partes (o mesmo cálculo do painel). */
+function oQueMudou(p: Projeto, partes: Partes, c: CodigoLido | undefined, git: Git | undefined): { areas: Set<string>; partes: Set<string> } {
+  if (c?.origem !== 'producao') return { areas: new Set(), partes: new Set() };
+  const velhas = areasDesatualizadas(p.raiz, areasParaConferir(partes), versoesInspecionadas(p.arquivos.inspecoes), c, git ? { git } : {});
+  const mudaram = partesDesatualizadas(p.raiz, partesAtivas(partes), lerCobertura(p.arquivos.cobertura).olhadas, c, velhas, git ? { git } : {});
+  return { areas: new Set(velhas.keys()), partes: mudaram };
 }
 
 function exigirPartes(p: Projeto) {
@@ -62,7 +78,7 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
       }
       const mapa = conferirMapa(p, o.candidatos ? { candidatos: o.candidatos } : {});
       if (mapa.problemas.length) {
-        out('O mapa das áreas não bate com o código que está no ar (o mesmo que "partes conferir" mostra). Uma rodada sobre um mapa assim olharia só uma amostra:');
+        out('RODADA NÃO ABERTA: o mapa das áreas não bate com o código que está no ar (o mesmo que "partes conferir" mostra). Uma rodada sobre um mapa assim olharia só uma amostra. Acerte o partes.json e abra de novo; até lá, nada de "rodada olhei" (sem rodada aberta, ele recusa):');
         mapa.problemas.forEach((l) => out(l));
         return SAIDA_COM_PROBLEMA;
       }
@@ -88,11 +104,18 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
       if (desconhecidas.length) throw new UsageError(`área desconhecida: ${desconhecidas.join(', ')}. As áreas: ${ativas.map((a) => a.nome).join(', ')}.`);
       const areas = antiga ? [...new Set([...antiga.areas, ...pedidas])] : pedidas;
       const c = lerCodigoLido(p.dadosDir);
-      const r: RodadaAberta = { versao: 1, aberta_em: antiga?.aberta_em ?? agora.toISOString(), areas, ...(o.por ? { por: o.por } : {}), ...(c?.commit ? { commit: c.commit } : {}) };
+      // A área desatualizada reabre só com o que mudou no ar: as partes que não mudaram herdam a olhada anterior.
+      const novas = pedidas.filter((a) => !antiga?.areas.includes(a));
+      const mudou = o.tudo || !novas.length ? undefined : oQueMudou(p, partes, c, o.git);
+      const herdadasAgora = mudou ? partesHerdadas(partes, novas, lerCobertura(p.arquivos.cobertura), mudou.partes, mudou.areas) : [];
+      const herdadas = [...new Set([...(antiga?.herdadas ?? []), ...herdadasAgora])];
+      const r: RodadaAberta = { versao: 1, aberta_em: antiga?.aberta_em ?? agora.toISOString(), areas, ...(o.por ? { por: o.por } : {}), ...(c?.commit ? { commit: c.commit } : {}), ...(herdadas.length ? { herdadas } : {}) };
       writeFileAtomic(p.arquivos.rodada, `${JSON.stringify(r, null, 2)}\n`);
-      const escopo = partesDoEscopo(partes, areas);
+      const escopo = partesDoEscopo(partes, areas).filter((x) => !herdadas.includes(x.id));
       const titulos = areas.map((a) => `${partes.areas.find((x) => x.nome === a)?.titulo ?? a} [${a}]`);
       out(`Rodada ${antiga ? 'ampliada' : 'aberta'}: ${plural(areas.length, 'área', 'áreas')} (${titulos.join(', ')}), ${plural(escopo.length, 'parte', 'partes')} para olhar até o fim. Cada uma sai olhada (com o resultado) ou pulada com motivo real (fora do escopo, não se aplica): o fechar cobra.`);
+      if (herdadasAgora.length)
+        out(`Reinspeção do que mudou no ar: ${plural(herdadasAgora.length, 'parte não mudou', 'partes não mudaram')} desde a última olhada e ${herdadasAgora.length === 1 ? 'fica' : 'ficam'} com o resultado de antes (${herdadasAgora.slice(0, 8).join(', ')}${herdadasAgora.length > 8 ? ', ...' : ''}). Para olhar a área inteira de novo: "rodada abrir --area <área> --tudo".`);
       out('A comprovação ao vivo faz parte desta rodada: com o sistema no ar, a pergunta única (se ainda não foi feita) e as evidências antes do fechar.');
       if (c?.origem === 'producao') out(`Leia o código do que está no ar, em ${c.pasta}.`);
       const jaTem = contasNoSistema(lerContas(p.arquivos.contas));
@@ -105,11 +128,16 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
     }
     case 'olhei': {
       const partes = exigirPartes(p);
+      const aberta = lerRodada(p.arquivos.rodada);
+      if (!aberta) {
+        out('Nada foi gravado: não há rodada aberta. A olhada só conta como inspeção dentro de uma rodada ("rodada abrir"); se o abrir recusou (o mapa não bate com o código), acerte o partes.json e abra de novo antes de registrar.');
+        return SAIDA_COM_PROBLEMA;
+      }
       let itens: ItemOlhado[];
       if (o.arquivo) {
         const raw = JSON.parse(readFileSync(o.arquivo, 'utf8').replace(/^﻿/, '')) as unknown;
         if (!Array.isArray(raw)) throw new UsageError('o arquivo é uma lista: [{ "parte", "resultado", "nota", "achados" }].');
-        itens = raw as ItemOlhado[];
+        itens = (raw as ItemOlhado[]).map(normalizarItem);
       } else {
         if (!o.parte || !o.resultado) throw new UsageError('use: rodada olhei --arquivo <json>, ou --parte <id> --resultado <...> --nota "..." [--achado F-NNN].');
         itens = [{ parte: o.parte, resultado: o.resultado, ...(o.nota ? { nota: o.nota } : {}), ...(o.achados?.length ? { achados: o.achados } : {}) }];
@@ -127,9 +155,10 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
         for (const x of problemas) out(`  - ${x}`);
         return SAIDA_COM_PROBLEMA;
       }
-      const r = lerRodada(p.arquivos.rodada);
-      const faltam = r ? faltamNaRodada(r, partes, lerCobertura(p.arquivos.cobertura)).length : undefined;
-      out(`${plural(itens.length, 'parte registrada', 'partes registradas')}.${faltam !== undefined ? ` ${faltam ? `Faltam ${faltam} na rodada.` : 'Nenhuma parte falta: a rodada pode fechar.'}` : ''}`);
+      const faltam = faltamNaRodada(aberta, partes, lerCobertura(p.arquivos.cobertura)).length;
+      const fora = itens.map((i) => partes.partes.find((x) => x.id === i.parte || x.nome.toLowerCase() === String(i.parte).toLowerCase())).filter((x) => x && !aberta.areas.includes(x.area)).map((x) => x!.id);
+      out(`${plural(itens.length, 'parte registrada', 'partes registradas')}. ${faltam ? `Faltam ${faltam} na rodada.` : 'Nenhuma parte falta: a rodada pode fechar.'}`);
+      if (fora.length) out(`Fora das áreas desta rodada (${aberta.areas.join(', ')}): ${fora.join(', ')}. A olhada ficou gravada, mas a inspeção daquela área só conta numa rodada dela.`);
       return 0;
     }
     case 'falta': {
@@ -249,6 +278,6 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
       return 0;
     }
     default:
-      throw new UsageError('use: rodada abrir [--area a,b] | rodada olhei (--arquivo <json> | --parte <id> --resultado <...> --nota "...") | rodada falta | rodada fechar [--sem-comprovar "<motivo>"] | rodada ver.');
+      throw new UsageError('use: rodada abrir [--area a,b] [--tudo] | rodada olhei (--arquivo <json> | --parte <id> --resultado <...> --nota "...") | rodada falta | rodada fechar [--sem-comprovar "<motivo>"] | rodada ver.');
   }
 }

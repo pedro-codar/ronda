@@ -67,10 +67,14 @@ mostra. Depois de escrever, rode `ronda negocio conferir` e `ronda partes confer
   o id dela; inspecionar a área testa essas regras.
 - `arquivada`: a área cuja tela saiu do sistema. Sai do painel e da cobertura; o histórico (achados, inspeções)
   fica. O que continua no código passa para outra área.
-- A ordem da lista é a ordem do risco, o dinheiro e o dado sensível primeiro: o `/ronda` segue nela, uma área por
-  rodada (`rodada abrir` sem `--area` abre a primeira ainda não inspecionada), e o painel mostra a próxima.
+- A ordem da lista é a do caminho de quem ataca: o cadastro e o login primeiro (por onde ele entra), a cobrança e a
+  assinatura (o dinheiro do dono do sistema) logo depois, então o dinheiro dos clientes e o dado sensível, e o resto.
+  O `/ronda` segue nela, uma área por rodada (`rodada abrir` sem `--area` abre a primeira ainda não inspecionada),
+  e o painel mostra a próxima.
 - `nome` da parte é como está no código: é o que o `partes conferir` procura. `onde` liga a mudança no ar à área.
-- Toda parte está numa área; o que vale para o sistema todo (login, cadastro, chaves) vai para `projeto-inteiro`.
+- Toda parte está numa área; o que vale para o sistema todo (as chaves, o que vai ao navegador, o login e o cadastro
+  quando não têm tela própria) vai para `projeto-inteiro`. Com tela própria, o cadastro e o login são uma área, no
+  topo da lista.
 - Parte que o inventário não enxerga (uma fila, uma integração) também entra, se guarda ou move dado.
 
 ## O lote do `rodada olhei --arquivo`
@@ -84,8 +88,12 @@ mostra. Depois de escrever, rode `ronda negocio conferir` e `ronda partes confer
 ]
 ```
 
-`resultado`: `sem-vulnerabilidade` (com a nota do que foi olhado), `vulneravel` e `suspeita` (com o achado),
-`pulada` (com o motivo). A parte pulada não conta como conferida no painel.
+`resultado`: `sem-vulnerabilidade` (com a nota do que foi olhado), `vulneravel` e `suspeita` (com a lista
+`achados`; `achado` no singular também vale), `pulada` (com o motivo). A parte pulada não conta como conferida no
+painel. A nota do `sem-vulnerabilidade` diz o que decidiu, não só "olhado": na porta sem login, a classificação (pública
+de propósito, máquina com segredo); na função que grava papel, plano ou status, os valores que ela aceita; na que só
+o servidor executa, quem a chama e que regra esse chamador aplica; na varredura da cópia local, quantas chamadas e
+quantas recusaram (as regras 13 a 17 do [juiz](JUIZ.md)). O lote só vale com a rodada aberta.
 
 
 ## A evidência (`ronda evidencia grava --arquivo <json>`)

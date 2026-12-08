@@ -23,6 +23,11 @@ Mais tarde, um robô de segundo plano lê a linha e age com o acesso da empresa 
 (o meio de pagamento, o provedor de mensagens, o sistema de gestão do cliente). Quem gravou não precisa do acesso
 da outra empresa: o sistema age por ele, e o estrago acontece lá fora, onde ninguém olha.
 
+Quando o valor em que o servidor confia não está no pedido nem numa tarefa, mas na configuração da própria
+empresa (o documento fiscal, o login de integração, o caminho de arquivo que ela mesma gravou na própria linha),
+é a classe vizinha, [valor-guardado-pelo-cliente](valor-guardado-pelo-cliente.md): a empresa que chama é a certa,
+e o valor guardado é que aponta para a outra.
+
 ### A regra de negócio que ela costuma quebrar
 
 As mesmas de [rls-ausente-ou-frouxo](rls-ausente-ou-frouxo.md), "cada empresa só vê e só mexe no que é

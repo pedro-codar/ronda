@@ -19,6 +19,12 @@ por dias; desativar o usuário não encerra as sessões abertas; o link de compa
 abrindo, porque o endereço assinado que já saiu vale por meses; o convite cancelado ainda é aceito, porque só a
 assinatura do link é conferida.
 
+Um caso pede atenção à parte: **banir ou bloquear a conta**. É o botão que a equipe aperta quando descobre quem
+está atacando, e é comum ele só marcar a conta como banida no provedor de login: o login novo e a renovação passam
+a ser recusados, mas o token de acesso que já saiu continua aceito pela API (pelo banco, pelas rotas, pelas
+funções) até vencer, porque o uso confere só a assinatura e a validade. Quem ataca, já com o token na mão, segue
+pelos minutos ou horas que faltam; com a validade aumentada, por dias.
+
 ### A regra de negócio que ela costuma quebrar
 
 As regras de saída: "quem sai da clínica perde o acesso na hora", "o aplicativo suspenso não age mais em nome de
@@ -35,7 +41,10 @@ São exemplos do jeito de errar, não roteiro: o equivalente no projeto pode ter
   e lidos pelas policies via `auth.jwt()`, em vez de ler o vínculo de agora: a pessoa removida continua com o
   papel até o token vencer, e a validade foi aumentada para dias; o "desativar" que grava `ativo = false` num
   perfil que nenhuma policy confere; e o link de arquivo gerado por `createSignedUrl` com validade de um ano,
-  guardado no compartilhamento que depois é apagado.
+  guardado no compartilhamento que depois é apagado. O banimento (`auth.admin.updateUserById` com
+  `ban_duration`) recusa o login e a renovação, mas o token de acesso já emitido segue aceito pelo PostgREST,
+  pelo Storage e pelas Edge Functions até o `exp` (o `jwt_expiry` do Auth, uma hora por padrão, às vezes
+  aumentado); nada no banco confere se a conta está banida.
 - **Firebase:** desativar o usuário no Admin SDK não invalida os tokens já emitidos, e a função que usa
   `verifyIdToken(token)` sem o segundo argumento (`checkRevoked`) aceita o token até ele vencer; os custom claims
   antigos ficam no token até a renovação.
@@ -81,7 +90,17 @@ pessoa removida da equipe; o usuário desativado; o link de compartilhamento ou 
 
 Armadilhas: o token que venceu no meio do teste dá uma recusa que não prova nada, então faça a tentativa logo
 depois de desligar e anote a validade; e a recusa no uso com a renovação ainda funcionando é `vazou`, porque a
-chave nova traz o acesso de volta.
+chave nova traz o acesso de volta. No banimento, o controle é a conta de teste lendo o próprio dado antes; a
+tentativa, o mesmo pedido com o token de antes, logo depois do banimento feito pelo caminho que a equipe usa
+(no ambiente local; a conta banida é sempre de teste).
+
+A comprovação pode travar por diferença do ambiente local, e não pelo código do achado: a troca de chave ou de
+token do acesso delegado depende de uma extensão de criptografia ou de uma função de hash que, no local, está
+em outro esquema ou em outra versão, e o app de teste não consegue nem receber o acesso para depois perdê-lo.
+Antes de montar o app de teste, confira que a função de hash ou de assinatura que o fluxo usa responde no local
+(chamada como o fluxo a chama). Se travar mesmo assim, não force: o achado fica como está, e o motivo do
+`rodada fechar --sem-comprovar` nomeia a diferença do ambiente ("a extensão de criptografia está em outro
+esquema no ambiente local; a troca de chave não roda aqui"), para a próxima rodada saber o que ajustar.
 
 ## Como consertar
 
@@ -110,8 +129,24 @@ if (!rows.length) return res.status(401).json({ erro: 'acesso revogado' });
 
 No Supabase, a policy lê o vínculo de agora (`minhas_clinicas()`), não o papel gravado no token; o desligar usa
 `auth.admin.signOut` ou o banimento para encerrar as sessões; e o link de arquivo sai com validade curta, gerado
-na hora por uma função que confere se o compartilhamento ainda existe. No Firebase, desativar chama
-`revokeRefreshTokens(uid)`, e as funções usam `verifyIdToken(token, true)`.
+na hora por uma função que confere se o compartilhamento ainda existe. Banir corta a sessão: a validade do
+token de acesso é curta (minutos), o banimento vem junto do encerramento das sessões, e, onde o dado não pode
+esperar o token vencer, a policy (ou o middleware) confere a situação da conta a cada pedido:
+
+```sql
+-- a conta banida perde o acesso na hora, não quando o token vencer
+create or replace function public.conta_ativa()
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select coalesce((select u.banned_until is null or u.banned_until < now()
+                     from auth.users u where u.id = (select auth.uid())), false)
+$$;
+create policy pacientes_so_conta_ativa on public.pacientes as restrictive for all to authenticated
+  using (public.conta_ativa());
+```
+
+No Firebase, desativar chama `revokeRefreshTokens(uid)`, e as funções usam `verifyIdToken(token, true)`.
 
 **Sem quebrar quem está no ar.**
 
@@ -125,6 +160,7 @@ na hora por uma função que confere se o compartilhamento ainda existe. No Fire
 ## Como provar que fechou
 
 - **A tentativa recusada:** depois de desligar, o mesmo pedido com o token antigo recebe 401 (ou 403) sem a marca
-  da A, e a renovação com a chave antiga é recusada; o link apagado não abre.
+  da A, e a renovação com a chave antiga é recusada; o link apagado não abre; a conta banida, com o token de
+  antes, é recusada no pedido seguinte ao banimento.
 - **O controle ainda passa:** antes de desligar, a mesma conta lê o dado da A; outra conta ou outro aplicativo que
   não foi desligado continua lendo e renovando; e religar e instalar (ou convidar) de novo devolve o acesso.
