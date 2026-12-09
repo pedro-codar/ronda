@@ -10,7 +10,8 @@
 // O que ele recusa: o Host que não é 127.0.0.1:<porta> nem localhost:<porta> (DNS rebinding), o pedido sem a chave,
 // a atualização que não é POST e o POST de outra origem. Não há CORS. Só lê o projeto e só escreve em .ronda/dados/
 // (o painel.json, que diz onde ele está, e o que o `ronda atualizar` grava). Uma trava por projeto: abrir de novo
-// reaproveita o servidor que já está de pé.
+// reaproveita o servidor que já está de pé, se for da mesma versão do Ronda; o de outra versão (o plugin foi
+// atualizado e a aba aberta o mantinha vivo) é desligado e trocado, para não servir o código de antes.
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readdirSync, rmSync, statSync } from 'node:fs';
@@ -59,18 +60,66 @@ export function lerRegistro(dadosDir: string): RegistroDoPainel | undefined {
   }
 }
 
-/** O servidor do registro está de pé e é deste projeto? */
-export async function painelDePe(p: Projeto): Promise<RegistroDoPainel | undefined> {
+/** O que o /vivo responde: é o painel, de qual projeto, de qual versão do Ronda, o processo e as montagens. */
+export interface Vivo {
+  ronda?: string;
+  projeto?: string;
+  /** A versão do Ronda que serve (o servidor de antes da 1.15.2 não diz). */
+  versao?: string;
+  pid?: number;
+  /** Quantas vezes a situação foi montada desde que o servidor subiu (a página guardada). */
+  montagens?: number;
+}
+
+/** O servidor do registro, se está de pé e é deste projeto, com o que ele diz de si. */
+export async function acharPainel(p: Projeto): Promise<{ registro: RegistroDoPainel; vivo: Vivo } | undefined> {
   const r = lerRegistro(p.dadosDir);
   if (!r) return undefined;
   try {
     const resp = await fetch(`http://127.0.0.1:${r.porta}/${r.chave}/vivo`, { signal: AbortSignal.timeout(2_000) });
     if (!resp.ok) return undefined;
-    const d = (await resp.json()) as { ronda?: string; projeto?: string };
-    return d.ronda === 'painel' && d.projeto === p.raiz ? r : undefined;
+    const d = (await resp.json()) as Vivo;
+    return d.ronda === 'painel' && d.projeto === p.raiz ? { registro: r, vivo: d } : undefined;
   } catch {
     return undefined;
   }
+}
+
+/**
+ * O servidor do registro está de pé e é deste projeto? Com `versao`, só vale o da mesma versão do Ronda: o de outra
+ * versão (o plugin foi atualizado e a aba aberta o mantinha vivo) serve o código velho e não reaproveita nada.
+ */
+export async function painelDePe(p: Projeto, o: { versao?: string } = {}): Promise<RegistroDoPainel | undefined> {
+  const a = await acharPainel(p);
+  if (!a) return undefined;
+  return o.versao === undefined || a.vivo.versao === o.versao ? a.registro : undefined;
+}
+
+/**
+ * Desliga o servidor achado: pede para sair (a rota `sair`) e, no de antes da 1.15.2, que não a tem, encerra o
+ * processo dele. O pid é o que o próprio servidor gravou no registro e respondeu pela chave: é ele, e nunca este
+ * processo. Espera ele parar de responder e tira o registro, se ainda for o dele.
+ */
+export async function desligarPainel(p: Projeto, a: { registro: RegistroDoPainel; vivo: Vivo }, o: { matar?: (pid: number) => void; esperaMs?: number } = {}): Promise<void> {
+  const { registro: r } = a;
+  let pediu = false;
+  try {
+    const resp = await fetch(`http://127.0.0.1:${r.porta}/${r.chave}/sair`, { method: 'POST', signal: AbortSignal.timeout(2_000) });
+    pediu = resp.status === 204;
+  } catch {
+    // não respondeu: encerra o processo
+  }
+  const pid = a.vivo.pid ?? r.pid;
+  if (!pediu && Number.isInteger(pid) && pid > 0 && pid !== process.pid) {
+    try {
+      (o.matar ?? ((x: number) => process.kill(x)))(pid);
+    } catch {
+      // já tinha saído
+    }
+  }
+  const ate = Date.now() + (o.esperaMs ?? 5_000);
+  while (Date.now() < ate && (await acharPainel(p))?.registro.chave === r.chave) await esperar(100);
+  if (lerRegistro(p.dadosDir)?.chave === r.chave) rmSync(arquivoDoPainel(p.dadosDir), { force: true });
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -305,8 +354,9 @@ export async function iniciarServidor(p: Projeto, o: OpcoesDoServidor = {}): Pro
         if (so('GET')) responder(res, 200, 'text/javascript; charset=utf-8', SCRIPT_AO_VIVO);
         return;
       case 'vivo':
-        if (so('GET')) responder(res, 200, 'application/json; charset=utf-8', JSON.stringify({ ronda: 'painel', projeto: p.raiz }));
+        if (so('GET')) responder(res, 200, 'application/json; charset=utf-8', JSON.stringify({ ronda: 'painel', projeto: p.raiz, versao: o.versao ?? '', pid: process.pid, montagens: guardada.montagens() } satisfies Vivo));
         return;
+      case 'sair':
       case 'sinal':
       case 'atualizar': {
         if (!so('POST')) return;
@@ -315,6 +365,12 @@ export async function iniciarServidor(p: Projeto, o: OpcoesDoServidor = {}): Pro
         if (origem !== undefined && !hosts().has(origem.toLowerCase().replace(/^http:\/\//, ''))) return responder(res, 403, 'text/plain; charset=utf-8', 'Origem recusada.');
         if (rota === 'sinal') {
           res.writeHead(204, CABECALHOS).end();
+          return;
+        }
+        // Outra versão do Ronda vai abrir o painel: este sai (a página aberta mostra "desligado").
+        if (rota === 'sair') {
+          res.writeHead(204, CABECALHOS).end();
+          setImmediate(() => void fechar());
           return;
         }
         try {
@@ -389,7 +445,7 @@ export function abrirNoNavegador(alvo: string): void {
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Sobe `ronda painel servir` num processo desacoplado, sem janela, e espera ele dizer onde está. */
-export async function subirDesacoplado(p: Projeto, esperaMs = 15_000): Promise<RegistroDoPainel> {
+export async function subirDesacoplado(p: Projeto, esperaMs = 15_000, versao?: string): Promise<RegistroDoPainel> {
   const filho = spawn(process.execPath, [CLI, 'painel', 'servir', '--projeto', p.raiz], { cwd: p.raiz, detached: true, stdio: 'ignore', windowsHide: true });
   let saiu = false;
   filho.on('exit', () => (saiu = true));
@@ -398,7 +454,7 @@ export async function subirDesacoplado(p: Projeto, esperaMs = 15_000): Promise<R
   const ate = Date.now() + esperaMs;
   while (Date.now() < ate) {
     await esperar(150);
-    const r = await painelDePe(p);
+    const r = await painelDePe(p, versao === undefined ? {} : { versao });
     if (r) return r;
     // Saiu sem ficar de pé (um outro servidor ganhou a corrida e já foi visto acima, ou deu erro).
     if (saiu) break;
@@ -409,20 +465,30 @@ export async function subirDesacoplado(p: Projeto, esperaMs = 15_000): Promise<R
 export interface OpcoesDeAbrir {
   subir?: (p: Projeto) => Promise<Pick<RegistroDoPainel, 'url' | 'porta'>>;
   abrir?: (url: string) => void;
+  /** A versão do Ronda que abre: o servidor de outra versão não é reaproveitado, é trocado. */
+  versao?: string;
+  /** Nos testes: como encerrar o processo do servidor de antes da 1.15.2. */
+  matar?: (pid: number) => void;
 }
 
-export async function abrirPainel(p: Projeto, o: OpcoesDeAbrir = {}): Promise<{ url: string; porta: number; reaproveitado: boolean }> {
-  const dePe = await painelDePe(p);
-  const r = dePe ?? (await (o.subir ?? subirDesacoplado)(p));
+export async function abrirPainel(p: Projeto, o: OpcoesDeAbrir = {}): Promise<{ url: string; porta: number; reaproveitado: boolean; trocado?: string }> {
+  const achado = await acharPainel(p);
+  const dePe = achado && (o.versao === undefined || achado.vivo.versao === o.versao) ? achado.registro : undefined;
+  // O servidor de outra versão (o plugin foi atualizado, e a aba aberta o mantinha vivo) serve o código de antes:
+  // desliga e sobe o desta versão.
+  const trocado = achado && !dePe ? achado.vivo.versao || 'anterior à 1.15.2' : undefined;
+  if (achado && !dePe) await desligarPainel(p, achado, o.matar ? { matar: o.matar } : {});
+  const r = dePe ?? (await (o.subir ?? ((x: Projeto) => subirDesacoplado(x, 15_000, o.versao)))(p));
   (o.abrir ?? abrirNoNavegador)(r.url);
-  return { url: r.url, porta: r.porta, reaproveitado: Boolean(dePe) };
+  return { url: r.url, porta: r.porta, reaproveitado: Boolean(dePe), ...(trocado ? { trocado } : {}) };
 }
 
 /** `ronda painel`: abre o painel ao vivo e diz o endereço. */
 export async function runPainel(p: Projeto, o: OpcoesDeAbrir & { foto: string; semAbrir?: boolean }, out: Saida, err: Saida = out): Promise<number> {
   try {
-    const { url, porta, reaproveitado } = await abrirPainel(p, o.semAbrir ? { ...o, abrir: () => undefined } : o);
+    const { url, porta, reaproveitado, trocado } = await abrirPainel(p, o.semAbrir ? { ...o, abrir: () => undefined } : o);
     out(`Painel ao vivo: ${url}${reaproveitado ? ' (já estava aberto: é o mesmo endereço)' : ''}`);
+    if (trocado) out(`O painel que estava aberto era de outra versão do Ronda (${trocado}): desliguei e abri o desta. A aba antiga mostra "desligado"; use o endereço novo.`);
     if (o.semAbrir) out(`Não abri o navegador nesta máquina (--sem-abrir). O endereço espera até ${PRIMEIRA_ABERTURA_MS / 60_000} min pela primeira abertura; a foto do painel está em ${o.foto}.`);
     out('Ele mostra o que está no ar e se atualiza enquanto a página estiver aberta; fechada a página, ele se desliga sozinho.');
     out(`Se o Claude Code roda em outra máquina: ssh -L ${porta}:127.0.0.1:${porta} <a máquina>, e abra o mesmo endereço aqui.`);
@@ -435,7 +501,9 @@ export async function runPainel(p: Projeto, o: OpcoesDeAbrir & { foto: string; s
 
 /** `ronda painel servir`: o próprio servidor (é o que `subirDesacoplado` roda). Sai quando a página fecha. */
 export async function runServir(p: Projeto, o: OpcoesDoServidor = {}): Promise<number> {
-  if (await painelDePe(p)) return 0;
+  const achado = await acharPainel(p);
+  if (achado && (o.versao === undefined || achado.vivo.versao === o.versao)) return 0;
+  if (achado) await desligarPainel(p, achado);
   const s = await iniciarServidor(p, o);
   const parar = () => void s.fechar();
   process.once('SIGINT', parar);
