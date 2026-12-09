@@ -3,13 +3,14 @@
 // servidor roda no próprio processo do teste, e a atualização é de mentira.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { request } from 'node:http';
+import { createServer, request } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { projetoDe, type Projeto } from '../plugin/src/comandos/comum.ts';
 import { semAbrir } from '../plugin/src/cli.ts';
-import { abrirPainel, arquivoDoPainel, iniciarServidor, lerRegistro, marcaDosDados, paginaGuardada, painelDePe, runPainel, SCRIPT_AO_VIVO, type ServidorDoPainel } from '../plugin/src/painel/servidor.ts';
+import { abrirPainel, acharPainel, arquivoDoPainel, desligarPainel, iniciarServidor, lerRegistro, marcaDosDados, paginaGuardada, painelDePe, runPainel, SCRIPT_AO_VIVO, subirDesacoplado, type ServidorDoPainel, type Vivo } from '../plugin/src/painel/servidor.ts';
 
 function projetoDeTeste(): Projeto {
   const raiz = mkdtempSync(join(tmpdir(), 'ronda-painel-'));
@@ -260,4 +261,70 @@ test('--sem-abrir: o painel sobe e diz o endereço, sem abrir o navegador de que
   assert.equal(semAbrir(undefined, { RONDA_SEM_ABRIR: '1' }), true);
   assert.equal(semAbrir(true, {}), true);
   assert.equal(semAbrir(undefined, {}), false);
+});
+
+test('o servidor de verdade (painel servir, num processo à parte): o segundo GET sem mudança não monta nada', async () => {
+  const p = projetoDeTeste();
+  const r = await subirDesacoplado(p);
+  try {
+    const vivo = async () => JSON.parse((await pedir(r.porta, 'GET', `/${r.chave}/vivo`)).corpo) as Vivo;
+    assert.equal((await vivo()).montagens, 0);
+    assert.equal((await pedir(r.porta, 'GET', `/${r.chave}/`)).status, 200);
+    assert.equal((await vivo()).montagens, 1);
+    for (let i = 0; i < 3; i++) assert.equal((await pedir(r.porta, 'GET', `/${r.chave}/`)).status, 200);
+    const v = await vivo();
+    assert.equal(v.montagens, 1, 'o GET sem mudança montou o painel de novo');
+    assert.match(v.versao ?? '', /^ronda \d+\.\d+\.\d+/);
+    assert.notEqual(v.pid, process.pid);
+  } finally {
+    const a = await acharPainel(p);
+    if (a) await desligarPainel(p, a);
+  }
+  assert.equal(await painelDePe(p), undefined);
+});
+
+test('o painel de outra versão do Ronda não é reaproveitado: sai pela rota sair, e sobe o desta versão', async () => {
+  const p = projetoDeTeste();
+  const velho = await iniciarServidor(p, { semGit: true, versao: 'ronda 0.9.0', atualizar: async () => undefined });
+  let saiu = false;
+  void velho.fechado.then(() => (saiu = true));
+  // A mesma versão: reaproveita.
+  const igual = await abrirPainel(p, { versao: 'ronda 0.9.0', abrir: () => undefined, subir: async () => assert.fail('subiu outro') });
+  assert.equal(igual.reaproveitado, true);
+  assert.equal(saiu, false);
+  // Outra versão: desliga o velho e sobe o novo.
+  let subiu = 0;
+  const r = await abrirPainel(p, { versao: 'ronda 1.0.0', abrir: () => undefined, matar: () => assert.fail('matou em vez de pedir'), subir: async () => (subiu++, { url: 'http://127.0.0.1:4/novo/', porta: 4 }) });
+  assert.deepEqual(r, { url: 'http://127.0.0.1:4/novo/', porta: 4, reaproveitado: false, trocado: 'ronda 0.9.0' });
+  assert.equal(subiu, 1);
+  await velho.fechado;
+  assert.equal(existsSync(arquivoDoPainel(p.dadosDir)), false);
+});
+
+test('o painel de antes da 1.15.2 (sem versão nem rota sair) é encerrado pelo pid que ele mesmo registrou', async () => {
+  const p = projetoDeTeste();
+  const chave = 'v'.repeat(32);
+  // Um servidor como o das versões antigas: o /vivo só diz que é o painel e de qual projeto.
+  const antigo = createServer((req, res) => {
+    if (req.url === `/${chave}/vivo`) res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ronda: 'painel', projeto: p.raiz }));
+    else res.writeHead(404).end();
+  });
+  await new Promise<void>((ok) => antigo.listen(0, '127.0.0.1', () => ok()));
+  const porta = (antigo.address() as AddressInfo).port;
+  writeFileSync(arquivoDoPainel(p.dadosDir), JSON.stringify({ versao: 1, pid: 424242, porta, chave, url: `http://127.0.0.1:${porta}/${chave}/`, projeto: p.raiz, iniciado_em: '2026-12-01T10:00:00Z' }));
+  const mortos: number[] = [];
+  const r = await abrirPainel(p, {
+    versao: 'ronda 1.15.2',
+    abrir: () => undefined,
+    matar: (pid) => {
+      mortos.push(pid);
+      antigo.closeAllConnections();
+      antigo.close();
+    },
+    subir: async () => ({ url: 'http://127.0.0.1:5/novo/', porta: 5 }),
+  });
+  assert.deepEqual(mortos, [424242]);
+  assert.equal(r.trocado, 'anterior à 1.15.2');
+  assert.equal(r.reaproveitado, false);
+  assert.equal(existsSync(arquivoDoPainel(p.dadosDir)), false);
 });

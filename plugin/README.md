@@ -123,7 +123,8 @@ Peça ao Claude "abre o painel do Ronda". Abrir o painel já é ao vivo: ningué
   uma chave aleatória no endereço, e abre o navegador (o endereço também é impresso, para quem roda o Claude Code
   em outra máquina abrir com redirecionamento de porta). Ele recusa o pedido sem a chave e o que vier com outro
   `Host`, não tem CORS, só lê o projeto e só escreve em `.ronda/dados/`. Abrir de novo reaproveita o que já está de
-  pé. A página pronta fica guardada: o servidor só a monta de novo quando os dados do `.ronda/` mudam (o commit do
+  pé, se for da mesma versão do Ronda; o de outra versão (o plugin foi atualizado com a aba ainda aberta) é desligado
+  e trocado, para não servir o código de antes. A página pronta fica guardada: o servidor só a monta de novo quando os dados do `.ronda/` mudam (o commit do
   ar incluído), e as consultas ao git de cada montagem vão em lote, então ela abre rápido mesmo num projeto com
   milhares de partes. `ronda painel --sem-abrir` (ou `RONDA_SEM_ABRIR=1`) sobe o painel sem abrir o navegador
   desta máquina: é o que os testes usam.

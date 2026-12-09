@@ -233,13 +233,13 @@ export function rodar(argv: string[], out: Saida = console.log, err: Saida = con
         const r = runSituacao(projeto, { abrir: v.abrir === true, versao: versao() }, out);
         if (!v.abrir) return r;
         const p = projetoDe(projeto, { criarDados: true });
-        return runPainel(p, { foto: p.arquivos.situacao, semAbrir: semAbrir(v['sem-abrir']) }, out, err);
+        return runPainel(p, { foto: p.arquivos.situacao, semAbrir: semAbrir(v['sem-abrir']), versao: versao() }, out, err);
       }
       case 'painel': {
         const p = projetoDe(projeto, { criarDados: true });
         if (sub === 'servir') return runServir(p, { versao: versao() });
         if (sub !== undefined) throw new UsageError('use: painel [--sem-abrir] (abre o painel ao vivo).');
-        return runPainel(p, { foto: p.arquivos.situacao, semAbrir: semAbrir(v['sem-abrir']) }, out, err);
+        return runPainel(p, { foto: p.arquivos.situacao, semAbrir: semAbrir(v['sem-abrir']), versao: versao() }, out, err);
       }
       case 'atualizar':
         return runAtualizar(projeto, { versao: versao() }, out, err);
