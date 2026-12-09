@@ -88,11 +88,12 @@ git dele) e em <projeto>/.ronda/dados/ (o que é desta máquina, fora do git).
         o que está no registro
   aprendi --tipo <negocio|sistema|inspecao|falso-alarme> --texto "..."
         o que a rodada ensinou sobre este projeto (.ronda/aprendizado.json)
-  painel
+  painel [--sem-abrir]
         o painel ao vivo: um servidor local (só 127.0.0.1, com uma chave no endereço) que mostra o que está no ar e
-        se atualiza enquanto a página estiver aberta (ao abrir e de 15 em 15 min). Fechada a página, ele sai sozinho.
-        Abrir de novo reaproveita o que já está de pé. Imprime o endereço
-  situacao [--abrir]
+        se atualiza enquanto a página estiver aberta (ao abrir e de 15 em 15 min). Fechada a página, ele sai sozinho
+        (espera até 10 min pela primeira abertura). Abrir de novo reaproveita o que já está de pé. Imprime o
+        endereço; --sem-abrir não abre o navegador nesta máquina (um teste, uma sessão sem tela)
+  situacao [--abrir [--sem-abrir]]
         grava a foto do painel (.ronda/dados/situacao.html, sem script) e diz o placar; --abrir abre o painel ao vivo
   atualizar
         o painel acompanhando o ar, sem IA: o git fetch da branch de produção e a foto de novo (áreas e partes que
@@ -134,6 +135,7 @@ const OPCOES = {
   arquivo: { type: 'string' },
   resultado: { type: 'string' },
   abrir: { type: 'boolean' },
+  'sem-abrir': { type: 'boolean' },
   nao: { type: 'boolean' },
   'sem-comprovar': { type: 'string' },
   email: { type: 'string' },
@@ -143,6 +145,12 @@ const OPCOES = {
   caminho: { type: 'string', multiple: true },
   branch: { type: 'string' },
 } as const;
+
+/**
+ * Não abrir o navegador nesta máquina: a opção --sem-abrir ou RONDA_SEM_ABRIR=1 (o teste que roda o Ronda sem
+ * ninguém na frente da tela, a sessão sem tela). O servidor sobe do mesmo jeito e o endereço é impresso.
+ */
+export const semAbrir = (opcao: boolean | undefined, env: NodeJS.ProcessEnv = process.env): boolean => opcao === true || env.RONDA_SEM_ABRIR === '1';
 
 /** Roda um comando e devolve o código de saída (o painel ao vivo, depois de esperar o servidor). */
 export function rodar(argv: string[], out: Saida = console.log, err: Saida = console.error): number | Promise<number> {
@@ -175,7 +183,7 @@ export function rodar(argv: string[], out: Saida = console.log, err: Saida = con
       case 'rodada':
         return runRodada(projeto, sub, { ...(v.area ? { area: v.area } : {}), ...(v.por ? { por: v.por } : {}), ...(v.arquivo ? { arquivo: v.arquivo } : {}), ...(v.parte ? { parte: v.parte } : {}), ...(v.resultado ? { resultado: v.resultado } : {}), ...(v.nota ? { nota: v.nota } : {}), ...(v.achado ? { achados: v.achado } : {}), ...(v['sem-comprovar'] ? { semComprovar: v['sem-comprovar'] } : {}), ...(v.tudo ? { tudo: true } : {}) }, out);
       case 'achado': {
-        const { projeto: _p, abrir: _a, nao: _n, 'sem-comprovar': _sc, achado: _x, por: _por, texto: _t, tipo: _tp, arquivo: _ar, resultado: _r, opcao: _o, resposta: _rs, detalhe: _d, padrao: _pd, todas: _td, email: _em, onde: _on, como: _co, tudo: _tu, caminho: _ca, branch: _br, ...o } = v;
+        const { projeto: _p, abrir: _a, 'sem-abrir': _sa, nao: _n, 'sem-comprovar': _sc, achado: _x, por: _por, texto: _t, tipo: _tp, arquivo: _ar, resultado: _r, opcao: _o, resposta: _rs, detalhe: _d, padrao: _pd, todas: _td, email: _em, onde: _on, como: _co, tudo: _tu, caminho: _ca, branch: _br, ...o } = v;
         return runAchado(projeto, sub, args, { ...o, catalogo: join(RONDA_DIR, 'catalogo') }, out);
       }
       case 'evidencia':
@@ -225,13 +233,13 @@ export function rodar(argv: string[], out: Saida = console.log, err: Saida = con
         const r = runSituacao(projeto, { abrir: v.abrir === true, versao: versao() }, out);
         if (!v.abrir) return r;
         const p = projetoDe(projeto, { criarDados: true });
-        return runPainel(p, { foto: p.arquivos.situacao }, out, err);
+        return runPainel(p, { foto: p.arquivos.situacao, semAbrir: semAbrir(v['sem-abrir']) }, out, err);
       }
       case 'painel': {
         const p = projetoDe(projeto, { criarDados: true });
         if (sub === 'servir') return runServir(p, { versao: versao() });
-        if (sub !== undefined) throw new UsageError('use: painel (abre o painel ao vivo).');
-        return runPainel(p, { foto: p.arquivos.situacao }, out, err);
+        if (sub !== undefined) throw new UsageError('use: painel [--sem-abrir] (abre o painel ao vivo).');
+        return runPainel(p, { foto: p.arquivos.situacao, semAbrir: semAbrir(v['sem-abrir']) }, out, err);
       }
       case 'atualizar':
         return runAtualizar(projeto, { versao: versao() }, out, err);

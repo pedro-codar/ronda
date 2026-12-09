@@ -1,21 +1,25 @@
 // O painel ao vivo (`ronda painel`): um servidor HTTP do próprio Node, só em 127.0.0.1, numa porta livre, com uma
 // chave aleatória no caminho. Abrir o painel já é ao vivo: a página busca o que está no ar ao abrir e, enquanto
 // estiver visível, de 15 em 15 minutos (o `ronda atualizar`, num processo à parte). Fechada a página, nada roda: ela
-// manda sinal de vida a cada 30 s, e o servidor sai depois de 2 min sem sinal (também se ninguém abrir).
+// manda sinal de vida a cada 30 s, e o servidor sai depois de 2 min sem sinal. Antes da primeira abertura ele espera
+// mais (10 min): quem acompanha a sessão pelo celular demora a abrir o endereço.
+//
+// A página pronta fica guardada: o servidor só a monta de novo quando os dados do .ronda/ mudam (o que a atualização,
+// a inspeção e os comandos gravam, o commit do ar incluído) ou depois de alguns minutos, para as horas da página.
 //
 // O que ele recusa: o Host que não é 127.0.0.1:<porta> nem localhost:<porta> (DNS rebinding), o pedido sem a chave,
 // a atualização que não é POST e o POST de outra origem. Não há CORS. Só lê o projeto e só escreve em .ronda/dados/
 // (o painel.json, que diz onde ele está, e o que o `ronda atualizar` grava). Uma trava por projeto: abrir de novo
 // reaproveita o servidor que já está de pé.
 import { spawn } from 'node:child_process';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { rmSync } from 'node:fs';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { readdirSync, rmSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { readFileSettled, writeFileAtomic } from '../lock.ts';
 import type { Projeto, Saida } from '../comandos/comum.ts';
-import { lerSituacao } from './dados.ts';
+import { lerSituacao, type Situacao } from './dados.ts';
 import { BUSCANDO, CSP_AO_VIVO, conteudoDoPainel, linhaAoVivo, PEDIDO_AO_VIVO, paginaDaSituacao } from './pagina.ts';
 
 /** O CLI do Ronda (o servidor e a atualização rodam por ele, em processos à parte). */
@@ -23,6 +27,10 @@ const CLI = join(import.meta.dirname, '..', 'cli.ts');
 
 export const SINAL_MS = 30_000;
 export const SILENCIO_MS = 2 * 60_000;
+/** Quanto o servidor espera pela primeira abertura da página (quem acompanha pelo celular demora a abrir). */
+export const PRIMEIRA_ABERTURA_MS = 10 * 60_000;
+/** Por quanto tempo a página guardada vale, mesmo sem nada mudar nos dados (as horas que ela mostra). */
+export const PAGINA_VALE_MS = 5 * 60_000;
 export const A_CADA_MS = 15 * 60_000;
 
 // ---------------------------------------------------------------------------------------------------------
@@ -132,6 +140,68 @@ export const SCRIPT_AO_VIVO = `'use strict';
 `;
 
 // ---------------------------------------------------------------------------------------------------------
+// A página guardada
+
+/** O que não muda o painel: o código extraído da produção, as travas e o que o próprio painel escreve. */
+const FORA_DA_MARCA = ['dados/producao/codigo', 'dados/producao/indice-git', 'dados/travas', 'dados/painel.json', 'dados/situacao.html'];
+
+/**
+ * A marca dos dados do painel: o nome, o tamanho e a hora de cada arquivo do .ronda/ que o painel lê (a descoberta da
+ * produção, o estado do que foi lido do ar com o commit, os achados, a cobertura, as inspeções...). Muda quando
+ * qualquer um deles muda. Custa alguns `stat`, nenhum processo.
+ */
+export function marcaDosDados(rondaDir: string): string {
+  const h = createHash('sha256');
+  const andar = (dir: string): void => {
+    let nomes: string[];
+    try {
+      nomes = readdirSync(dir).sort();
+    } catch {
+      return;
+    }
+    for (const n of nomes) {
+      const f = join(dir, n);
+      const rel = relative(rondaDir, f).replaceAll('\\', '/');
+      if (FORA_DA_MARCA.some((x) => rel === x || rel.startsWith(`${x}/`))) continue;
+      try {
+        const st = statSync(f);
+        if (st.isDirectory()) andar(f);
+        else h.update(`${rel}\0${st.size}\0${st.mtimeMs}\n`);
+      } catch {
+        // sumiu no meio: a próxima marca diz
+      }
+    }
+  };
+  andar(rondaDir);
+  return h.digest('hex');
+}
+
+/** A situação e o que sai dela, montados uma vez por marca dos dados. */
+export interface PaginaGuardada {
+  situacao: () => Situacao;
+  /** Quantas vezes a situação foi montada (nos testes). */
+  montagens: () => number;
+}
+
+export function paginaGuardada(montar: () => Situacao, marca: () => string, o: { valeMs?: number; agora?: () => number } = {}): PaginaGuardada {
+  const vale = o.valeMs ?? PAGINA_VALE_MS;
+  const agora = o.agora ?? Date.now;
+  let guardada: { marca: string; em: number; s: Situacao } | undefined;
+  let montagens = 0;
+  return {
+    situacao: () => {
+      const m = marca();
+      if (!guardada || guardada.marca !== m || agora() - guardada.em >= vale) {
+        montagens++;
+        guardada = { marca: m, em: agora(), s: montar() };
+      }
+      return guardada.s;
+    },
+    montagens: () => montagens,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------
 // O servidor
 
 /** Roda a atualização. Devolve a última linha do erro quando ela falhou de um jeito que o painel não registra. */
@@ -157,6 +227,8 @@ export interface OpcoesDoServidor {
   /** Quanto tempo sem sinal até sair, e de quanto em quanto conferir (nos testes, curtos). */
   silencioMs?: number;
   conferirMs?: number;
+  /** Quanto esperar pela primeira abertura da página (nos testes, curto). */
+  primeiraAberturaMs?: number;
   /** Nos testes: sem git. */
   semGit?: boolean;
 }
@@ -168,6 +240,8 @@ export interface ServidorDoPainel {
   fechar: () => Promise<void>;
   /** Resolve quando o servidor sai (pela falta de sinal ou pelo fechar). */
   fechado: Promise<void>;
+  /** Quantas vezes a situação foi montada (nos testes: a página guardada). */
+  montagens: () => number;
 }
 
 const CABECALHOS = {
@@ -197,10 +271,13 @@ export async function iniciarServidor(p: Projeto, o: OpcoesDoServidor = {}): Pro
     return b.length === chaveBuf.length && timingSafeEqual(b, chaveBuf);
   };
   const atualizador = o.atualizar ?? atualizarEmProcesso(p);
-  const situacao = () => lerSituacao(p, o.semGit ? { semGit: true } : {});
+  const guardada = paginaGuardada(() => lerSituacao(p, o.semGit ? { semGit: true } : {}), () => marcaDosDados(p.rondaDir));
+  const situacao = guardada.situacao;
   let emCurso: Promise<string | undefined> | undefined;
   const atualizar = () => (emCurso ??= atualizador().finally(() => (emCurso = undefined)));
   let ultimoSinal = Date.now();
+  // Só a página conta como aberta (o /vivo é de quem sobe o servidor e confere se ele está de pé).
+  let abriu = false;
   let porta = 0;
   const hosts = () => new Set([`127.0.0.1:${porta}`, `localhost:${porta}`]);
 
@@ -218,6 +295,7 @@ export async function iniciarServidor(p: Projeto, o: OpcoesDoServidor = {}): Pro
       responder(res, 405, 'text/plain; charset=utf-8', 'Método não permitido.', { Allow: m });
       return false;
     };
+    if (rota !== 'vivo' && rota !== undefined) abriu = true;
     if (rota === undefined) return responder(res, 302, 'text/plain; charset=utf-8', '', { Location: `/${chave}/` });
     switch (rota) {
       case '':
@@ -285,11 +363,12 @@ export async function iniciarServidor(p: Projeto, o: OpcoesDoServidor = {}): Pro
     return fechado;
   };
   const silencio = o.silencioMs ?? SILENCIO_MS;
+  const primeira = o.primeiraAberturaMs ?? PRIMEIRA_ABERTURA_MS;
   const relogio = setInterval(() => {
-    if (!emCurso && Date.now() - ultimoSinal > silencio) void fechar();
+    if (!emCurso && Date.now() - ultimoSinal > (abriu ? silencio : Math.max(primeira, silencio))) void fechar();
   }, o.conferirMs ?? 5_000);
   relogio.unref();
-  return { url, porta, chave, fechar, fechado };
+  return { url, porta, chave, fechar, fechado, montagens: guardada.montagens };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -340,10 +419,11 @@ export async function abrirPainel(p: Projeto, o: OpcoesDeAbrir = {}): Promise<{ 
 }
 
 /** `ronda painel`: abre o painel ao vivo e diz o endereço. */
-export async function runPainel(p: Projeto, o: OpcoesDeAbrir & { foto: string }, out: Saida, err: Saida = out): Promise<number> {
+export async function runPainel(p: Projeto, o: OpcoesDeAbrir & { foto: string; semAbrir?: boolean }, out: Saida, err: Saida = out): Promise<number> {
   try {
-    const { url, porta, reaproveitado } = await abrirPainel(p, o);
+    const { url, porta, reaproveitado } = await abrirPainel(p, o.semAbrir ? { ...o, abrir: () => undefined } : o);
     out(`Painel ao vivo: ${url}${reaproveitado ? ' (já estava aberto: é o mesmo endereço)' : ''}`);
+    if (o.semAbrir) out(`Não abri o navegador nesta máquina (--sem-abrir). O endereço espera até ${PRIMEIRA_ABERTURA_MS / 60_000} min pela primeira abertura; a foto do painel está em ${o.foto}.`);
     out('Ele mostra o que está no ar e se atualiza enquanto a página estiver aberta; fechada a página, ele se desliga sozinho.');
     out(`Se o Claude Code roda em outra máquina: ssh -L ${porta}:127.0.0.1:${porta} <a máquina>, e abra o mesmo endereço aqui.`);
     return 0;

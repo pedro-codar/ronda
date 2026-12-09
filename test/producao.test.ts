@@ -23,8 +23,12 @@ import {
   partesDesatualizadas,
   pastasDaProducao,
   prepararCodigo,
+  pushesParaBranch,
+  REGRAS_DA_DESCOBERTA,
+  sinaisDoPushDeDeploy,
   sinaisDoRepositorio,
   sinaisDoWorkflow,
+  valorDoShell,
   tocaAArea,
   type CodigoLido,
 } from '../plugin/src/producao.ts';
@@ -370,3 +374,125 @@ test('o fetch que falha não derruba: lê a versão do último fetch e o painel 
   assert.match(fraseDoAr(c), /Não consegui atualizar com o repositório agora; é a versão da última atualização, de 04\/12\/2026\./);
 });
 
+
+// ---------------------------------------------------------------------------------------------------------
+// O deploy manual que empurra um commit de release para a branch de produção
+
+const WORKFLOW_MANUAL = [
+  'name: Publicar',
+  'on:',
+  '  workflow_dispatch:',
+  '    inputs:',
+  '      motivo:',
+  '        description: por que publicar',
+  '        required: false',
+  'jobs:',
+  '  publicar:',
+  '    runs-on: ubuntu-latest',
+  '    steps:',
+  '      - uses: actions/checkout@v4',
+  '      - run: supabase db push',
+  '      - run: supabase functions deploy',
+  '      - name: Empurra a release',
+  '        run: bash scripts/publicar-release.sh',
+  '',
+].join('\n');
+
+const SCRIPT_DA_RELEASE = [
+  '#!/usr/bin/env bash',
+  'set -euo pipefail',
+  'REMOTE="${REMOTE:-origin}"',
+  'ALVO="${BRANCH_DO_DEPLOY:-production}"',
+  'ARVORE=$(git rev-parse "HEAD^{tree}")',
+  'VERSAO=$(git commit-tree "$ARVORE" -m "release")',
+  'git push --force "$REMOTE" \\',
+  '  "${VERSAO}:refs/heads/${ALVO}"',
+  'git tag -f no-ar-agora HEAD',
+  'git push --force "$REMOTE" refs/tags/no-ar-agora',
+  '',
+].join('\n');
+
+/** O que o script faz: um commit de release com a árvore da main, fora da história dela, empurrado para production. */
+function soltarRelease(outra: string): string {
+  git(outra, 'pull', '--quiet', 'origin', 'main');
+  const arvore = git(outra, 'rev-parse', 'HEAD^{tree}');
+  const release = git(outra, 'commit-tree', arvore, '-m', 'release');
+  git(outra, 'push', '--quiet', '--force', 'origin', `${release}:refs/heads/production`);
+  return release;
+}
+
+test('o workflow manual que chama um script com "git push --force ... :refs/heads/production" acha a branch de produção, acima da Vercel', () => {
+  const { trabalho } = repositorio({ 'vercel.json': '{}\n', '.github/workflows/publicar.yml': WORKFLOW_MANUAL, 'scripts/publicar-release.sh': SCRIPT_DA_RELEASE });
+  const d = descobrirProducao(trabalho, { rede: false });
+  assert.ok('producao' in d);
+  assert.equal(d.producao.branch, 'production');
+  assert.equal(d.producao.forca, 'forte');
+  assert.match(d.producao.evidencia, /\.github\/workflows\/publicar\.yml, rodado à mão, chama scripts\/publicar-release\.sh, que empurra o commit de produção para a branch production/);
+  assert.match(d.producao.quem_publica ?? '', /empurrando o código para a branch production/);
+  // A Vercel e a tag movida ficam como outras pistas.
+  assert.ok(d.producao.outras?.some((x) => /vercel\.json/.test(x)));
+  assert.ok(d.producao.outras?.some((x) => /move a tag no-ar-agora/.test(x)));
+});
+
+test('o push para uma branch: a variável com padrão, a do env do workflow, o HEAD:x, e o que não é deploy', () => {
+  assert.deepEqual(pushesParaBranch('B="${BRANCH_DO_DEPLOY:-production}"\ngit push --force origin "${SHA}:refs/heads/${B}"\n').map((p) => [p.branch, p.forcado]), [['production', true]]);
+  assert.deepEqual(pushesParaBranch('git push origin HEAD:estavel\n').map((p) => p.branch), ['estavel']);
+  assert.deepEqual(pushesParaBranch('git push origin +abc123:deploy-site\n').map((p) => [p.branch, p.forcado]), [['deploy-site', true]]);
+  // O env do workflow vence o padrão do script.
+  assert.deepEqual(pushesParaBranch('git push -f origin "$SHA:refs/heads/${ALVO:-production}"\n', new Map([['ALVO', 'live']])).map((p) => p.branch), ['live']);
+  // A tag, o endereço com usuário e o push sem destino não são branch.
+  assert.deepEqual(pushesParaBranch('git push origin refs/tags/v1:refs/tags/v1\ngit push git@exemplo.test:org/repo.git main\ngit push origin main\n'), []);
+  assert.equal(valorDoShell('${{ inputs.alvo }}', new Map([['inputs.alvo', 'production']])), 'production');
+  // O workflow que só sincroniza a main com a develop não é deploy.
+  const dir = mkdtempSync(join(tmpdir(), 'ronda-push-'));
+  assert.deepEqual(sinaisDoPushDeDeploy(dir, '.github/workflows/sync.yml', 'on:\n  push:\n    branches: [main]\njobs:\n  s:\n    steps:\n      - run: git push origin HEAD:develop\n'), []);
+  // O site já montado (gh-pages) não é o código.
+  assert.deepEqual(sinaisDoPushDeDeploy(dir, '.github/workflows/pages.yml', 'on: workflow_dispatch\njobs:\n  s:\n    steps:\n      - run: git push --force origin HEAD:gh-pages # deploy\n'), []);
+});
+
+test('a produção num commit de release fora da história da main: a main que anda não muda o ar, e a correção vale quando a release sai', () => {
+  const { trabalho, outra } = repositorio({ 'vercel.json': '{}\n', '.github/workflows/publicar.yml': WORKFLOW_MANUAL, 'scripts/publicar-release.sh': SCRIPT_DA_RELEASE });
+  const primeira = soltarRelease(outra);
+  const p = pasta(trabalho);
+  runProducao(trabalho, undefined, {}, () => undefined);
+  const antes = lerCodigoLido(p.dadosDir)!;
+  assert.equal(antes.branch, 'production');
+  assert.equal(antes.commit, primeira);
+  writeFileSync(join(p.rondaDir, 'partes.json'), JSON.stringify({ versao: 1, areas: [{ nome: 'contas', titulo: 'Contas' }], partes: [{ id: 'tabela contas', tipo: 'tabela', nome: 'contas', area: 'contas', onde: ['app/contas'] }] }));
+  gravarInspecao(join(p.dadosDir, 'inspecoes'), { date: '2026-12-09T10:00:00.000Z', area: 'contas', scope: 'x', who: 'a', commit: antes.commit! });
+  // O conserto entra na main, mas a release ainda não saiu: nada mudou no ar.
+  const conserto = publicar(outra, 'app/contas/lista.ts', "supabase.from('contas').select('id').eq('dona', uid);\n", 'conserto');
+  const linhas: string[] = [];
+  runProducao(trabalho, undefined, {}, (t) => linhas.push(t));
+  assert.ok(!linhas.some((x) => /ÁREAS DESATUALIZADAS/.test(x)), linhas.join('\n'));
+  const g = gitDe(trabalho);
+  git(trabalho, 'fetch', '--quiet', 'origin', 'main');
+  assert.equal(correcaoPublicada(g, conserto, lerCodigoLido(p.dadosDir)!.commit!), false);
+  // A release sai: outro commit fora da história da main, com a mesma árvore. A correção vale, e a área mudou no ar.
+  const segunda = soltarRelease(outra);
+  const depois: string[] = [];
+  runProducao(trabalho, undefined, {}, (t) => depois.push(t));
+  assert.equal(lerCodigoLido(p.dadosDir)!.commit, segunda);
+  assert.equal(correcaoPublicada(g, conserto, segunda), true);
+  assert.ok(depois.some((x) => /ÁREAS DESATUALIZADAS \(1\)/.test(x)), depois.join('\n'));
+});
+
+test('a descoberta antiga que gravou a main pela Vercel é refeita uma vez: a branch de produção passa a valer', () => {
+  const { trabalho, outra } = repositorio({ 'vercel.json': '{}\n', '.github/workflows/publicar.yml': WORKFLOW_MANUAL, 'scripts/publicar-release.sh': SCRIPT_DA_RELEASE });
+  const release = soltarRelease(outra);
+  const p = pasta(trabalho);
+  mkdirSync(p.rondaDir, { recursive: true });
+  // O que a versão anterior do Ronda gravou: a main, força média, sem as regras.
+  writeFileSync(join(p.rondaDir, 'producao.json'), JSON.stringify({ versao: 1, remoto: 'origin', branch: 'main', forca: 'media', quem_publica: 'a Vercel publica', evidencia: 'o vercel.json mostra que a Vercel publica o sistema', descoberta_em: '2026-12-01T10:00:00.000Z', banco: { caminhos: ['supabase/migrations'], branch: 'main' } }));
+  const c = prepararCodigo(p, { fetch: 'sempre' });
+  assert.equal(c.branch, 'production');
+  assert.equal(c.commit, release);
+  const gravada = lerProducao(p.rondaDir)!;
+  assert.equal(gravada.branch, 'production');
+  assert.equal(gravada.forca, 'forte');
+  assert.equal(gravada.regras, REGRAS_DA_DESCOBERTA);
+  assert.deepEqual(gravada.banco, { caminhos: ['supabase/migrations'], branch: 'main' });
+  // A correção à mão de quem já tem as regras novas não é desfeita.
+  writeFileSync(join(p.rondaDir, 'producao.json'), JSON.stringify({ ...gravada, branch: 'main', forca: 'media' }));
+  assert.equal(prepararCodigo(p, { fetch: 'nunca' }).branch, 'main');
+});

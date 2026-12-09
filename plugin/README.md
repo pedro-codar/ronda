@@ -123,9 +123,16 @@ Peça ao Claude "abre o painel do Ronda". Abrir o painel já é ao vivo: ningué
   uma chave aleatória no endereço, e abre o navegador (o endereço também é impresso, para quem roda o Claude Code
   em outra máquina abrir com redirecionamento de porta). Ele recusa o pedido sem a chave e o que vier com outro
   `Host`, não tem CORS, só lê o projeto e só escreve em `.ronda/dados/`. Abrir de novo reaproveita o que já está de
-  pé.
-- **Quando para:** fechada a página, o servidor sai sozinho em cerca de 2 minutos. Não fica nada rodando nem
+  pé. A página pronta fica guardada: o servidor só a monta de novo quando os dados do `.ronda/` mudam (o commit do
+  ar incluído), e as consultas ao git de cada montagem vão em lote, então ela abre rápido mesmo num projeto com
+  milhares de partes. `ronda painel --sem-abrir` (ou `RONDA_SEM_ABRIR=1`) sobe o painel sem abrir o navegador
+  desta máquina: é o que os testes usam.
+- **Quando para:** fechada a página, o servidor sai sozinho em cerca de 2 minutos. Antes da primeira abertura ele
+  espera até 10 minutos (quem acompanha pelo celular demora a abrir o endereço). Não fica nada rodando nem
   agendado no sistema.
+- **Sem janela:** quando a sessão não tem como abrir o navegador na tela da pessoa (ela acompanha pelo celular, pelo
+  Remote Control, ou a sessão roda sem tela), o Claude entrega a foto do painel como arquivo em vez do endereço ao
+  vivo, que só abre nesta máquina.
 - **O que nunca faz:** inspecionar, chamar a IA, gastar o plano ou falar com outro lugar além do remoto do próprio
   repositório, só para leitura.
 
@@ -184,8 +191,8 @@ Quem chama é o Claude; a lista completa está em `node "${CLAUDE_PLUGIN_ROOT}/s
 | `autorizar [--nao\|ver\|retirar]` | a resposta única à pergunta das comprovações (o não também fica gravado) |
 | `conta nova\|lista\|apagada\|manter` | as contas de teste que o Claude criou no sistema: registradas logo que nascem, listadas no fim da área e apagadas só com o sim da pessoa |
 | `aprendi` | o aprendizado do projeto |
-| `painel` | o painel ao vivo: mostra o que está no ar e se atualiza enquanto estiver aberto |
-| `situacao [--abrir]` | a foto do painel e o placar; `--abrir` abre o painel ao vivo |
+| `painel [--sem-abrir]` | o painel ao vivo: mostra o que está no ar e se atualiza enquanto estiver aberto; `--sem-abrir` não abre o navegador |
+| `situacao [--abrir [--sem-abrir]]` | a foto do painel e o placar; `--abrir` abre o painel ao vivo |
 | `atualizar` | a leitura do ar sem IA, que o painel ao vivo usa: o `git fetch`, a correção dos commits com a linha `Ronda: F-NNN` e a foto de novo |
 
 ## Desenvolver
