@@ -17,7 +17,7 @@ import { areasAntigas, olhadasAntigas } from '../legado.ts';
 import { estadoDaRegra, lerNegocio, type EstadoDaRegra } from '../negocio.ts';
 import { lerPartesSe, partesAtivas, PROJETO_INTEIRO, type AreaDoSistema } from '../partes.ts';
 import { lerPendencias, naCaixa } from '../pendencias.ts';
-import { areasDesatualizadas, correcaoNoAr, fraseDoAr, gitDe, lerCodigoLido, lerProducao, partesDesatualizadas, type CodigoLido } from '../producao.ts';
+import { areasDesatualizadas, ConsultasAoGit, correcoesNoAr, fraseDoAr, gitDe, lerCodigoLido, lerProducao, partesDesatualizadas, type CodigoLido, type Git } from '../producao.ts';
 import { caminhos, nomeDoProjeto, type Pasta } from '../projeto.ts';
 import { areasParaConferir, versoesInspecionadas } from '../comandos/producao.ts';
 import { fichasDoCatalogo } from './catalogo.ts';
@@ -186,6 +186,8 @@ export interface OpcoesDoPainel {
   agora?: Date;
   /** Nos testes: sem git. */
   semGit?: boolean;
+  /** Nos testes: o git do projeto (para contar os processos). */
+  git?: Git;
   /** A pasta do catálogo do Ronda (por padrão, a do plugin). */
   catalogo?: string;
 }
@@ -236,13 +238,16 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
   const areaDaParte = new Map((partes ? partesAtivas(partes) : []).flatMap((x) => [[x.id, x.area] as const, [x.nome, x.area] as const]));
   const areaDe = (f: FindingState): string => (arquivadasNomes.has(f.area) ? (areaDaParte.get(f.target) ?? f.area) : f.area);
 
-  // A publicação do conserto: o commit dele chegou à branch de produção?
-  const git = !opcoes.semGit && codigo?.origem === 'producao' && codigo.commit ? gitDe(p.raiz) : undefined;
+  // As consultas ao git desta montagem: todas em lote, uma vez só (num projeto grande, um processo por achado ou por
+  // versão olhada levava segundos).
+  const git = !opcoes.semGit && codigo?.origem === 'producao' && codigo.commit ? new ConsultasAoGit(opcoes.git ?? gitDe(p.raiz)) : undefined;
   const producao = lerProducao(p.rondaDir);
+  // A publicação do conserto: o commit dele chegou à branch de produção? Todos os consertos de uma vez.
+  const consertos = [...new Set(achados.flatMap((f) => (f.status === 'corrigido' && f.correcao ? [f.correcao.commit] : [])))];
+  const noAr = git && codigo?.commit && consertos.length ? correcoesNoAr(git, consertos, codigo.commit, producao) : new Map<string, string | undefined>();
   const publicacao = (f: FindingState): AchadoNoPainel['publicacao'] => {
     if (f.status !== 'corrigido' || !f.correcao) return undefined;
-    if (!git || !codigo?.commit) return 'aguardando';
-    return correcaoNoAr(git, f.correcao.commit, codigo.commit, producao) ?? 'aguardando';
+    return (noAr.get(f.correcao.commit) as AchadoNoPainel['publicacao']) ?? 'aguardando';
   };
   // O brief saiu há dias e nenhum commit do conserto foi ligado: alguém confere.
   const agoraMs = (opcoes.agora ?? new Date()).getTime();
@@ -261,6 +266,8 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
     const titulo = f.texto?.titulo ?? f.history[0]?.note ?? f.target;
     const ult = f.history.at(-1)!;
     const base = { id: f.id, titulo };
+    const pub = publicacao(f);
+    const andamento = emAndamento(f);
     return {
       ...base,
       ...(f.texto?.descricao ? { descricao: f.texto.descricao } : {}),
@@ -282,8 +289,8 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       ...(f.classe && fichas.get(f.classe) ? { classeTitulo: fichas.get(f.classe)!.titulo, ...(fichas.get(f.classe)!.conserto ? { classeConserto: fichas.get(f.classe)!.conserto } : {}) } : {}),
       evidencias: (f.evidencias ?? []).flatMap((id) => (evidencias.get(id) ? [evidenciaNoPainel(evidencias.get(id)!)] : [])),
       ...(f.fechamento ? { fechamento: f.fechamento } : {}),
-      ...(publicacao(f) ? { publicacao: publicacao(f)! } : {}),
-      ...(emAndamento(f) ? { consertoEmAndamento: emAndamento(f)! } : {}),
+      ...(pub ? { publicacao: pub } : {}),
+      ...(andamento ? { consertoEmAndamento: andamento } : {}),
       ultimo: { data: ult.date, nota: ult.note },
       pedido: ehSuspeita(f) ? PEDIDO_SUSP(base) : PEDIDO_VULN(base),
     };
@@ -298,7 +305,7 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
   const nomes = new Set([...base.map((a) => a.nome), ...arquivadasNomes]);
   const extras = [...new Set(achados.map(areaDe))].filter((a) => !nomes.has(a));
   const comProducao = partes && codigo?.origem === 'producao' && !opcoes.semGit;
-  const desatualizadas = comProducao ? areasDesatualizadas(p.raiz, areasParaConferir(partes), versoesInspecionadas(arq.inspecoes), codigo) : new Map<string, string[]>();
+  const desatualizadas = comProducao ? areasDesatualizadas(p.raiz, areasParaConferir(partes), versoesInspecionadas(arq.inspecoes), codigo, git ? { git } : {}) : new Map<string, string[]>();
   // A parte olhada numa versão anterior cujo código mudou no ar volta a contar como não conferida.
   const partesVelhas = comProducao ? partesDesatualizadas(p.raiz, partesAtivas(partes), cob.olhadas, codigo, desatualizadas, git ? { git } : {}) : new Set<string>();
   const todas: Array<AreaDoSistema & { fora: boolean }> = [...base.map((a) => ({ ...a, fora: false })), ...extras.map((nome) => ({ nome, titulo: nome === PROJETO_INTEIRO ? 'Projeto inteiro' : nome, fora: true }))];

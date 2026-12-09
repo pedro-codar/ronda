@@ -2,7 +2,9 @@
 // não a pasta de trabalho da pessoa (com as mudanças ainda não enviadas e a branch em que ela está): o painel é o
 // reflexo do que está no ar.
 //
-//   1. A branch de produção é descoberta sozinha, olhando o repositório: os workflows do GitHub Actions (e de
+//   1. A branch de produção é descoberta sozinha, olhando o repositório: o workflow (de qualquer gatilho, até o
+//      manual) que empurra o commit de produção para uma branch de deploy, ele mesmo ou por um script que chama
+//      (`git push --force origin "$SHA:refs/heads/production"`); os workflows do GitHub Actions (e de
 //      outros CIs) que publicam no push de uma branch ou rodam `supabase db push`/`supabase functions deploy`, a
 //      config de deploy (Render, Vercel, Netlify, Cloudflare...), as marcas de ferramentas como o Lovable. Sem
 //      pista, é a branch padrão do remoto (`origin/HEAD`). Fica em `.ronda/producao.json`, com a evidência. Nunca
@@ -20,7 +22,8 @@ import { join, relative, resolve, sep } from 'node:path';
 import { mascarar } from './guard.ts';
 import { writeFileAtomic } from './lock.ts';
 
-export type Git = (args: string[], opcoes?: { env?: Record<string, string>; timeout?: number }) => string;
+/** O git do projeto. `entrada` vai para o stdin (as consultas em lote: `cat-file --batch-check`, `diff-tree --stdin`). */
+export type Git = (args: string[], opcoes?: { env?: Record<string, string>; timeout?: number; entrada?: string }) => string;
 
 /** O git do projeto, sem nunca pedir nada no terminal (sem senha, sem usuário: falha em vez de perguntar). */
 export function gitDe(raiz: string): Git {
@@ -28,7 +31,8 @@ export function gitDe(raiz: string): Git {
     execFileSync('git', ['-C', raiz, ...args], {
       encoding: 'utf8',
       windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: [o?.entrada === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+      ...(o?.entrada === undefined ? {} : { input: o.entrada }),
       timeout: o?.timeout ?? 30_000,
       maxBuffer: 64 * 1024 * 1024,
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_ASKPASS: '', SSH_ASKPASS: '', ...(o?.env ?? {}) },
@@ -42,6 +46,144 @@ function tenta(git: Git, args: string[], o?: Parameters<Git>[1]): string | undef
     return undefined;
   }
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// As consultas ao git de uma rodada: em lote e guardadas
+//
+// Num projeto grande (milhares de partes, dezenas de achados), perguntar ao git uma coisa por vez custa um processo
+// por pergunta, e o painel levava segundos para montar. Aqui as perguntas vão juntas: a existência e o conteúdo de
+// muitos objetos num `cat-file --batch-check` só, a história da produção num `rev-list` só, os arquivos de vários
+// commits num `diff-tree --stdin` só e as mudanças entre várias versões em outro. O que foi perguntado fica guardado
+// até o fim da rodada (um comando, uma montagem do painel): o git não muda no meio dela.
+
+/** Uma linha que não pode ir ao stdin de um comando em lote (quebra de linha, NUL). */
+const linhaSegura = (s: string) => !/[\r\n\0]/.test(s);
+
+export class ConsultasAoGit {
+  readonly git: Git;
+  #prefixo: string | undefined;
+  readonly #objetos = new Map<string, string | undefined>();
+  readonly #ancestrais = new Map<string, Set<string> | undefined>();
+  readonly #arquivos = new Map<string, Array<{ status: string; arquivo: string }>>();
+  readonly #mudancas = new Map<string, string[] | undefined>();
+  /** Quantos processos do git esta rodada abriu (para os testes e o perfil). */
+  processos = 0;
+
+  constructor(git: Git) {
+    this.git = git;
+  }
+
+  #roda(args: string[], o?: Parameters<Git>[1]): string | undefined {
+    this.processos++;
+    return tenta(this.git, args, o);
+  }
+
+  /** A pasta do projeto dentro do repositório (num monorepo), com a barra no fim; '' na raiz. */
+  prefixo(): string {
+    this.#prefixo ??= (this.#roda(['rev-parse', '--show-prefix']) ?? '').replace(/\\/g, '/');
+    return this.#prefixo;
+  }
+
+  /** O id de cada nome (`abc123^{commit}`, `abc123:pasta/arq.sql`), ou undefined: o que não existe ou é ambíguo. */
+  objetos(nomes: readonly string[]): Map<string, string | undefined> {
+    const faltam = [...new Set(nomes)].filter((n) => !this.#objetos.has(n));
+    const seguros = faltam.filter(linhaSegura);
+    for (const n of faltam) if (!linhaSegura(n)) this.#objetos.set(n, undefined);
+    if (seguros.length) {
+      const out = this.#roda(['cat-file', '--batch-check=%(objectname)'], { entrada: `${seguros.join('\n')}\n`, timeout: 120_000 });
+      const linhas = out === undefined ? [] : out.split('\n');
+      seguros.forEach((n, i) => {
+        const l = (linhas[i] ?? '').trim();
+        this.#objetos.set(n, /^[0-9a-f]{40,64}$/.test(l) ? l : undefined);
+      });
+    }
+    return new Map(nomes.map((n) => [n, this.#objetos.get(n)]));
+  }
+
+  /** Todos os commits da história de `commit` (ele incluído), ou undefined se o git não respondeu. */
+  ancestrais(commit: string): Set<string> | undefined {
+    if (!this.#ancestrais.has(commit)) {
+      const out = this.#roda(['rev-list', commit], { timeout: 120_000 });
+      this.#ancestrais.set(commit, out === undefined ? undefined : new Set(out.split(/\r?\n/).map((x) => x.trim()).filter(Boolean)));
+    }
+    return this.#ancestrais.get(commit);
+  }
+
+  /** O que cada commit criou (A), mudou (M) ou apagou (D), caminhos a partir do topo do repositório. */
+  arquivosDosCommits(commits: readonly string[]): Map<string, Array<{ status: string; arquivo: string }>> {
+    const faltam = [...new Set(commits)].filter((c) => !this.#arquivos.has(c) && /^[0-9a-f]{40,64}$/.test(c));
+    if (faltam.length) {
+      const out = this.#roda(['diff-tree', '--stdin', '-r', '-z', '--name-status', '--no-renames'], { entrada: `${faltam.join('\n')}\n`, timeout: 120_000 });
+      for (const c of faltam) this.#arquivos.set(c, []);
+      if (out !== undefined) {
+        // A saída: "<commit>\0" e, depois dele, pares "<status>\0<arquivo>\0". O commit de merge não tem linha.
+        const pedidos = new Set(faltam);
+        const t = out.split('\0');
+        let atual: string | undefined;
+        for (let i = 0; i < t.length; i++) {
+          const x = t[i]!.trim();
+          if (!x) continue;
+          if (pedidos.has(x)) {
+            atual = x;
+            continue;
+          }
+          const arquivo = t[i + 1];
+          i++;
+          if (atual && arquivo !== undefined) this.#arquivos.get(atual)!.push({ status: x.charAt(0), arquivo: arquivo.replace(/\\/g, '/') });
+        }
+      }
+    }
+    return new Map(commits.map((c) => [c, this.#arquivos.get(c) ?? []]));
+  }
+
+  /**
+   * Os arquivos que mudaram entre cada par de versões, relativos à pasta do projeto (num monorepo, só os dela);
+   * undefined no par cuja versão o git daqui não conhece. Chave: `${de} ${para}`.
+   */
+  mudancas(pares: ReadonlyArray<readonly [string, string]>): Map<string, string[] | undefined> {
+    const chave = (de: string, para: string) => `${de} ${para}`;
+    const faltam = [...new Map(pares.map(([de, para]) => [chave(de, para), [de, para] as const])).values()].filter(([de, para]) => !this.#mudancas.has(chave(de, para)));
+    if (faltam.length) {
+      const prefixo = this.prefixo();
+      const arvores = this.objetos(faltam.flatMap(([de, para]) => [`${de}^{tree}`, `${para}^{tree}`]));
+      const validos: Array<{ k: string; a: string; b: string }> = [];
+      for (const [de, para] of faltam) {
+        const a = arvores.get(`${de}^{tree}`);
+        const b = arvores.get(`${para}^{tree}`);
+        if (!a || !b) this.#mudancas.set(chave(de, para), undefined);
+        else if (a === b) this.#mudancas.set(chave(de, para), []);
+        else validos.push({ k: chave(de, para), a, b });
+      }
+      if (validos.length) {
+        const pares2 = [...new Map(validos.map((v) => [`${v.a} ${v.b}`, v])).values()];
+        const out = this.#roda(['diff-tree', '--stdin', '-r', '-z', '--name-only', '--no-renames', '--', ...(prefixo ? [`:(top)${prefixo}`] : ['.'])], {
+          entrada: `${pares2.map((v) => `${v.a} ${v.b}`).join('\n')}\n`,
+          timeout: 120_000,
+        });
+        // A saída: a linha "<árvore> <árvore>\n" de cada par e, depois dela, os arquivos, cada um terminado em \0.
+        const porArvores = new Map<string, string[]>();
+        if (out !== undefined) {
+          let atual: string[] | undefined;
+          const re = /([0-9a-f]{40,64} [0-9a-f]{40,64})\n|([^\0]*)\0/gy;
+          for (let m = re.exec(out); m && m[0] !== ''; m = re.exec(out)) {
+            if (m[1]) porArvores.set(m[1], (atual = []));
+            else if (atual && m[2]) atual.push(m[2]);
+          }
+        }
+        const tira = (l: string) => {
+          const f = l.trim().replace(/\\/g, '/');
+          return prefixo && f.startsWith(prefixo) ? f.slice(prefixo.length) : f;
+        };
+        for (const v of validos) this.#mudancas.set(v.k, out === undefined ? undefined : (porArvores.get(`${v.a} ${v.b}`) ?? []).map(tira).filter(Boolean));
+      }
+    }
+    return new Map(pares.map(([de, para]) => [chave(de, para), this.#mudancas.get(chave(de, para))]));
+  }
+}
+
+/** As consultas de uma rodada: as que já vieram, ou novas para este git. */
+export type GitOuConsultas = Git | ConsultasAoGit;
+export const consultasDe = (g: GitOuConsultas): ConsultasAoGit => (g instanceof ConsultasAoGit ? g : new ConsultasAoGit(g));
 
 // ---------------------------------------------------------------------------------------------------------
 // 1. A descoberta da branch de produção
@@ -64,6 +206,11 @@ export interface Producao {
   /** As outras pistas de deploy achadas (para quem é técnico conferir). */
   outras?: string[];
   descoberta_em: string;
+  /**
+   * A versão das regras da descoberta que achou esta branch. A descoberta antiga que não foi forte (a plataforma
+   * publica a principal, ou nenhuma pista) é refeita uma vez quando as regras melhoram.
+   */
+  regras?: number;
   /**
    * O banco e as funções do servidor publicam por outro caminho (um envio separado, à mão ou de outra branch): a
    * correção que mexe nesses caminhos só está no ar quando chegou também nele.
@@ -239,6 +386,174 @@ export function sinaisDoWorkflow(arquivo: string, texto: string): Sinal[] {
   ];
 }
 
+// ---------------------------------------------------------------------------------------------------------
+// O deploy que empurra para uma branch: o workflow (de qualquer gatilho, até o manual) que, ele mesmo ou por um script
+// que chama, faz `git push ... <commit>:refs/heads/production`. A branch para onde ele empurra é a que vai ao ar (a
+// plataforma publica dela), mesmo que o commit de lá seja um commit de release fora da história da principal.
+
+/** O nome que parece de branch de deploy. */
+const BRANCH_DE_DEPLOY = /prod|release|deploy|live|stable|publica|estavel/i;
+/** As branches que guardam o site já montado (não o código): o Ronda não lê dali. */
+const BRANCH_DE_ARTEFATO = /^(gh-pages|pages|dist|build|out|artifacts?)$/i;
+/** O texto que fala de publicar. */
+const FALA_DE_DEPLOY = /\bdeploy|\brelease|\bpublica|\bpublish|\bproduction\b|\bproducao\b/i;
+
+/** As linhas de um script, com a continuação (`\` no fim) juntada. */
+const linhasJuntas = (t: string) => t.replace(/\\\r?\n\s*/g, ' ').split(/\r?\n/);
+
+/** As variáveis com valor literal de um texto: `VAR=valor`, `export VAR="valor"`, `VAR: valor` (o env do YAML). */
+export function variaveisDoTexto(t: string): Map<string, string> {
+  const out = new Map<string, string>();
+  // As entradas do workflow manual com padrão: `release_branch:` e, abaixo dela, `default: production`.
+  let chave: { nome: string; recuo: number } | undefined;
+  for (const l of t.split(/\r?\n/)) {
+    const k = /^(\s*)([\w-]+)\s*:\s*$/.exec(l);
+    if (k) chave = { nome: k[2]!, recuo: k[1]!.length };
+    const d = /^(\s*)default\s*:\s*(\S.*)$/.exec(l);
+    if (d && chave && d[1]!.length > chave.recuo && !out.has(`inputs.${chave.nome}`)) out.set(`inputs.${chave.nome}`, semAspas(semComentario(d[2]!)));
+  }
+  for (const l of linhasJuntas(t)) {
+    const m = /^\s*(?:export\s+|local\s+|readonly\s+|declare\s+(?:-\w+\s+)?)?([A-Za-z_][A-Za-z0-9_]*)=(\S.*)$/.exec(l) ?? /^\s*([A-Z_][A-Z0-9_]*)\s*:\s*(\S.*)$/.exec(l);
+    if (m && !out.has(m[1]!)) out.set(m[1]!, semAspas(semComentario(m[2]!)));
+  }
+  return out;
+}
+
+/** O valor de uma expressão do shell (`production`, `${BRANCH}`, `${BRANCH_DO_DEPLOY:-production}`), se der para saber. */
+export function valorDoShell(expr: string, vars: ReadonlyMap<string, string>, profundidade = 0): string | undefined {
+  const e = semAspas(expr);
+  if (profundidade > 4) return undefined;
+  if (ehNomeDeBranch(e) && !e.includes('$')) return e;
+  // A entrada do workflow manual: o padrão dela.
+  const entrada = /^\$\{\{\s*(?:github\.event\.)?inputs\.([\w-]+)\s*\}\}$/.exec(e);
+  if (entrada) return vars.has(`inputs.${entrada[1]}`) ? valorDoShell(vars.get(`inputs.${entrada[1]}`)!, vars, profundidade + 1) : undefined;
+  const m = /^\$\{([A-Za-z_][A-Za-z0-9_]*)(?::?[-=]([^}]*))?\}$/.exec(e) ?? /^\$([A-Za-z_][A-Za-z0-9_]*)$/.exec(e);
+  if (!m) return undefined;
+  const v = vars.get(m[1]!);
+  const doValor = v ? valorDoShell(v, vars, profundidade + 1) : undefined;
+  if (doValor) return doValor;
+  return m[2] !== undefined && m[2] !== '' ? valorDoShell(m[2], vars, profundidade + 1) : undefined;
+}
+
+export interface PushDeDeploy {
+  branch: string;
+  /** O comando, como está no texto (curto). */
+  trecho: string;
+  forcado: boolean;
+}
+
+/** Os `git push` de um texto que empurram um commit para uma branch (`<origem>:refs/heads/X`, `HEAD:X`). */
+export function pushesParaBranch(t: string, vars: ReadonlyMap<string, string> = new Map()): PushDeDeploy[] {
+  const todas = new Map([...variaveisDoTexto(t), ...vars]);
+  const out: PushDeDeploy[] = [];
+  for (const l of linhasJuntas(t)) {
+    const m = /\bgit\s+(?:-[Cc]\s+\S+\s+)*push\b(.*)$/.exec(l);
+    if (!m) continue;
+    const args = (m[1]!.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((a) => a.trim()).filter((a) => !/^[;&|]/.test(a));
+    const forcado = args.some((a) => /^(--force(-with-lease)?(=.*)?|-f|-\w*f\w*)$/.test(a));
+    for (const a0 of args) {
+      const a = semAspas(a0);
+      if (a.startsWith('-') || a.includes('://') || /^[^:]*@/.test(a) || /\.git$/.test(a)) continue;
+      // O refspec: [+]<origem>:<destino>. A origem pode ser uma variável (o commit de release).
+      const r = /^(\+?)([^:\s]+):(\S+)$/.exec(a.replace(/\$\{[^}]*\}/g, (x) => x.replaceAll(':', '\u0001')));
+      if (!r) continue;
+      const destino = r[3]!.replaceAll('\u0001', ':');
+      if (/^refs\/(tags|notes|remotes)\//.test(destino)) continue;
+      const nome = valorDoShell(destino.replace(/^refs\/heads\//, ''), todas) ?? (destino.startsWith('refs/heads/') ? valorDoShell(destino.slice('refs/heads/'.length), todas) : undefined);
+      if (!nome || !ehNomeDeBranch(nome) || nome.startsWith('refs/')) continue;
+      out.push({ branch: nome, trecho: l.trim().replace(/\s+/g, ' ').slice(0, 160), forcado: forcado || r[1] === '+' });
+    }
+  }
+  return out;
+}
+
+/** As tags que um texto move à força e empurra (`git tag -f prod-deployed` e o push dela): a marca do que foi ao ar. */
+export function tagsMovidas(t: string, vars: ReadonlyMap<string, string> = new Map()): string[] {
+  const todas = new Map([...variaveisDoTexto(t), ...vars]);
+  const out = new Set<string>();
+  for (const l of linhasJuntas(t)) {
+    const m = /\bgit\s+tag\s+((?:-\w+\s+)*)(\S+)/.exec(l);
+    if (!m || !/(^|\s)-\w*f/.test(m[1]!) || !/\bgit\s+push\b/.test(t)) continue;
+    const nome = valorDoShell(m[2]!, todas);
+    if (nome && /^[A-Za-z0-9._-]+$/.test(nome)) out.add(nome);
+  }
+  return [...out];
+}
+
+/** Os arquivos (scripts, a ação local, o comando do package.json) que um texto de CI chama, relativos ao topo. */
+function chamados(topo: string, t: string): Array<{ arquivo: string; texto: string }> {
+  const out: Array<{ arquivo: string; texto: string }> = [];
+  const visto = new Set<string>();
+  const add = (rel: string) => {
+    const r = rel.replace(/^\.\//, '').replace(/\\/g, '/');
+    if (!r || r.includes('..') || /^([A-Za-z]:|\/)/.test(r) || visto.has(r)) return;
+    visto.add(r);
+    const x = texto(join(topo, ...r.split('/')));
+    if (x !== undefined) out.push({ arquivo: r, texto: x });
+  };
+  for (const m of t.matchAll(/(?:^|[\s"'=(])((?:\.\/)?[\w.\/-]+\.(?:sh|bash|zsh|mjs|cjs|js|ts|py|ps1|rb))(?=$|[\s"';)])/gm)) add(m[1]!);
+  for (const m of t.matchAll(/\b(?:bash|sh|zsh|source|\.)\s+((?:\.\/)?[\w.\/-]+)/g)) add(m[1]!);
+  for (const m of t.matchAll(/^\s*-?\s*uses\s*:\s*["']?\.\/([\w.\/-]+?)\/?["']?\s*$/gm)) {
+    add(`${m[1]}/action.yml`);
+    add(`${m[1]}/action.yaml`);
+  }
+  const pacote = /\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?([\w:.-]+)/g;
+  let scripts: Record<string, string> | undefined;
+  for (const m of t.matchAll(pacote)) {
+    if (/^(install|ci|i|add|test|exec|dlx|x)$/.test(m[1]!)) continue;
+    try {
+      scripts ??= (JSON.parse(texto(join(topo, 'package.json')) ?? '{}') as { scripts?: Record<string, string> }).scripts ?? {};
+    } catch {
+      scripts = {};
+    }
+    const cmd = scripts[m[1]!];
+    if (cmd && !visto.has(`package.json#${m[1]}`)) {
+      visto.add(`package.json#${m[1]}`);
+      out.push({ arquivo: `package.json (script "${m[1]}")`, texto: cmd });
+      for (const x of chamados(topo, cmd)) if (!visto.has(x.arquivo)) (visto.add(x.arquivo), out.push(x));
+    }
+  }
+  return out;
+}
+
+/**
+ * As pistas de um workflow que publica empurrando para uma branch: ele mesmo, ou um script que ele chama (dois níveis),
+ * faz `git push <commit>:refs/heads/X`. Vale para qualquer gatilho, o manual (`workflow_dispatch`) incluído. A branch
+ * X pesa mais que tudo: é de lá que a plataforma publica. A tag movida à força entra só como pista a mais.
+ */
+export function sinaisDoPushDeDeploy(topo: string, arquivo: string, t: string): Sinal[] {
+  const nome = arquivo.split('/').pop()!;
+  const manual = /\bworkflow_dispatch\b/.test(t) && branchesDoPush(t) !== 'todas' && !branchesDoPush(t).length;
+  const env = variaveisDoTexto(t);
+  // O que o workflow roda: ele mesmo, os scripts que chama e os que esses chamam.
+  const fontes: Array<{ arquivo?: string; texto: string }> = [{ texto: t }];
+  for (const x of chamados(topo, t)) {
+    fontes.push(x);
+    for (const y of chamados(topo, x.texto)) if (!fontes.some((f) => f.arquivo === y.arquivo)) fontes.push(y);
+  }
+  const falaDeDeploy = fontes.some((f) => FALA_DE_DEPLOY.test(f.texto) || DEPLOYS.some(([re]) => re.test(f.texto)));
+  const out: Sinal[] = [];
+  const vistas = new Set<string>();
+  for (const f of fontes) {
+    for (const p of pushesParaBranch(f.texto, env)) {
+      if (BRANCH_DE_ARTEFATO.test(p.branch) || vistas.has(p.branch)) continue;
+      if (!BRANCH_DE_DEPLOY.test(p.branch) && !(p.forcado && falaDeDeploy)) continue;
+      vistas.add(p.branch);
+      const via = f.arquivo ? `chama ${f.arquivo}, que empurra` : 'empurra';
+      out.push({
+        branch: p.branch,
+        peso: 45,
+        quem: `o GitHub Actions publica empurrando o código para a branch ${p.branch} (workflow ${nome}${f.arquivo ? `, ${f.arquivo}` : ''})`,
+        evidencia: `o workflow ${arquivo}${manual ? ', rodado à mão,' : ''} ${via} o commit de produção para a branch ${p.branch} ("${p.trecho}"); a plataforma publica dessa branch`,
+      });
+    }
+    for (const tag of tagsMovidas(f.texto, env)) {
+      out.push({ peso: 0, quem: `o GitHub Actions marca o que foi ao ar (workflow ${nome})`, evidencia: `o workflow ${arquivo}${f.arquivo ? ` (por ${f.arquivo})` : ''} move a tag ${tag} para o commit publicado: outra forma de saber o que está no ar` });
+    }
+  }
+  return out;
+}
+
 /** As pistas de um CI que não é o GitHub Actions (GitLab, Bitbucket). */
 export function sinaisDeOutroCi(arquivo: string, texto: string): Sinal[] {
   const achados = DEPLOYS.filter(([re]) => re.test(texto));
@@ -285,7 +600,7 @@ export function sinaisDoRepositorio(topo: string, projeto: string = topo): Sinal
   if (existsSync(wf)) {
     for (const nome of readdirSync(wf).filter((n) => /\.ya?ml$/i.test(n)).sort()) {
       const t = texto(join(wf, nome));
-      if (t) out.push(...sinaisDoWorkflow(`.github/workflows/${nome}`, t));
+      if (t) out.push(...sinaisDoWorkflow(`.github/workflows/${nome}`, t), ...sinaisDoPushDeDeploy(topo, `.github/workflows/${nome}`, t));
     }
   }
   for (const ci of ['.gitlab-ci.yml', 'bitbucket-pipelines.yml']) {
@@ -334,6 +649,9 @@ export function branchPadrao(git: Git, remoto: string, opcoes: { rede?: boolean 
 
 export type Descoberta = { producao: Producao } | { semProducao: string };
 
+/** As regras da descoberta: 2 achou o deploy que empurra para uma branch (o workflow manual e o script que ele chama). */
+export const REGRAS_DA_DESCOBERTA = 2;
+
 /** Descobre a branch de produção olhando o repositório. Nunca pergunta: o que não achar, decide e diz. */
 export function descobrirProducao(raiz: string, opcoes: { git?: Git; rede?: boolean; agora?: Date } = {}): Descoberta {
   const git = opcoes.git ?? gitDe(raiz);
@@ -343,18 +661,31 @@ export function descobrirProducao(raiz: string, opcoes: { git?: Git; rede?: bool
   const topo = tenta(git, ['rev-parse', '--show-toplevel']) ?? raiz;
   const sinais = sinaisDoRepositorio(topo, raiz).sort((a, b) => b.peso - a.peso);
   const agora = (opcoes.agora ?? new Date()).toISOString();
-  const melhor = sinais[0];
-  const outras = sinais.slice(1).map((s) => s.evidencia);
+  // A pista de peso 0 (a tag movida) só entra nas outras: ela não diz a branch.
+  const melhor = sinais.find((s) => s.peso > 0);
+  const outras = sinais.filter((s) => s !== melhor).map((s) => s.evidencia);
   const padrao = () => branchPadrao(git, remoto, { rede: opcoes.rede ?? true });
+  const comum = { versao: 1 as const, remoto, ...(outras.length ? { outras } : {}), descoberta_em: agora, regras: REGRAS_DA_DESCOBERTA };
   if (melhor?.branch) {
-    return { producao: { versao: 1, remoto, branch: melhor.branch, forca: 'forte', quem_publica: melhor.quem, evidencia: melhor.evidencia, ...(outras.length ? { outras } : {}), descoberta_em: agora } };
+    return { producao: { ...comum, branch: melhor.branch, forca: 'forte', quem_publica: melhor.quem, evidencia: melhor.evidencia } };
   }
   const branch = padrao();
   if (!branch) return { semProducao: `não achei a branch principal do remoto ${remoto}` };
   if (melhor) {
-    return { producao: { versao: 1, remoto, branch, forca: 'media', quem_publica: melhor.quem, evidencia: `${melhor.evidencia} (a branch principal do remoto é ${branch})`, ...(outras.length ? { outras } : {}), descoberta_em: agora } };
+    return { producao: { ...comum, branch, forca: 'media', quem_publica: melhor.quem, evidencia: `${melhor.evidencia} (a branch principal do remoto é ${branch})` } };
   }
-  return { producao: { versao: 1, remoto, branch, forca: 'fraca', evidencia: `não achei como o sistema é publicado (nenhum workflow nem config de deploy); considerei a branch principal do remoto ${remoto}, ${branch}`, descoberta_em: agora } };
+  return { producao: { ...comum, branch, forca: 'fraca', evidencia: `não achei como o sistema é publicado (nenhum workflow nem config de deploy); considerei a branch principal do remoto ${remoto}, ${branch}` } };
+}
+
+/**
+ * Refaz a descoberta gravada com regras antigas: se as regras de agora acham uma pista forte de outra branch, ela vale
+ * (com o banco anotado de antes); senão, fica a de antes, marcada com as regras de agora para não refazer de novo.
+ */
+export function refazerDescoberta(r: { raiz: string; rondaDir: string }, antes: Producao, o: { git?: Git; agora?: Date; gravar?: boolean } = {}): Producao {
+  const d = descobrirProducao(r.raiz, { ...(o.git ? { git: o.git } : {}), rede: false, ...(o.agora ? { agora: o.agora } : {}) });
+  const nova = 'producao' in d && d.producao.forca === 'forte' && d.producao.branch !== antes.branch ? { ...d.producao, ...(antes.banco ? { banco: antes.banco } : {}) } : { ...antes, regras: REGRAS_DA_DESCOBERTA };
+  if (o.gravar !== false) gravarProducao(r.rondaDir, nova);
+  return nova;
 }
 
 export function lerProducao(rondaDir: string): Producao | undefined {
@@ -503,6 +834,9 @@ export function prepararCodigo(r: { raiz: string; rondaDir: string; dadosDir: st
     if ('semProducao' in d) return naPasta(d.semProducao);
     producao = d.producao;
     if (opcoes.gravarDescoberta !== false) gravarProducao(r.rondaDir, producao);
+  } else if ((producao.regras ?? 1) < REGRAS_DA_DESCOBERTA && producao.forca !== 'forte') {
+    // A descoberta de regras antigas que não foi forte: as regras novas podem achar o deploy de verdade.
+    producao = refazerDescoberta(r, producao, { git, agora, gravar: opcoes.gravarDescoberta !== false });
   }
   const { remoto } = producao;
   let branch = producao.branch;
@@ -638,15 +972,17 @@ export interface AreaParaConferir {
 }
 
 /** Os arquivos que mudaram entre dois commits, relativos à pasta do projeto (num monorepo, só os dela). */
-export function mudouEntre(git: Git, de: string, para: string): string[] | undefined {
-  const prefixo = (tenta(git, ['rev-parse', '--show-prefix']) ?? '').replace(/\\/g, '/');
-  const out = tenta(git, ['diff', '--name-only', '--no-renames', de, para, '--', ...(prefixo ? [`:(top)${prefixo}`] : ['.'])]);
-  if (out === undefined) return undefined;
-  return out
-    .split(/\r?\n/)
-    .map((l) => l.trim().replace(/\\/g, '/'))
-    .filter(Boolean)
-    .map((l) => (prefixo && l.startsWith(prefixo) ? l.slice(prefixo.length) : l));
+export function mudouEntre(git: GitOuConsultas, de: string, para: string): string[] | undefined {
+  return consultasDe(git).mudancas([[de, para]]).get(`${de} ${para}`);
+}
+
+/** O texto de cada arquivo da versão do ar, lido uma vez só por rodada (muitas partes perguntam pelo mesmo esquema). */
+function leitorDoAr(pasta: string): (arq: string) => string | undefined {
+  const lidos = new Map<string, string | undefined>();
+  return (f) => {
+    if (!lidos.has(f)) lidos.set(f, texto(join(pasta, ...f.split('/'))));
+    return lidos.get(f);
+  };
 }
 
 const escapar = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -699,19 +1035,22 @@ export function areasDesatualizadas(
   areas: readonly AreaParaConferir[],
   olhadas: ReadonlyMap<string, { commit?: string }>,
   atual: CodigoLido | undefined,
-  opcoes: { git?: Git } = {},
+  opcoes: { git?: GitOuConsultas } = {},
 ): Map<string, string[]> {
   const out = new Map<string, string[]>();
   if (atual?.origem !== 'producao' || !atual.commit) return out;
-  const git = opcoes.git ?? gitDe(raiz);
-  const porCommit = new Map<string, string[] | undefined>();
+  const para = atual.commit;
+  const pares = [...new Set(areas.map((a) => olhadas.get(a.nome)?.commit).filter((de): de is string => Boolean(de) && de !== para))].map((de) => [de, para] as const);
+  if (!pares.length) return out;
+  // Uma consulta só para todas as versões em que as áreas foram olhadas.
+  const porCommit = consultasDe(opcoes.git ?? gitDe(raiz)).mudancas(pares);
+  const ler = leitorDoAr(atual.pasta);
   for (const a of areas) {
     const de = olhadas.get(a.nome)?.commit;
-    if (!de || de === atual.commit) continue;
-    if (!porCommit.has(de)) porCommit.set(de, mudouEntre(git, de, atual.commit));
-    const mudou = porCommit.get(de);
+    if (!de || de === para) continue;
+    const mudou = porCommit.get(`${de} ${para}`);
     if (!mudou?.length) continue;
-    const tocados = tocaAArea(a, mudou, (f) => texto(join(atual.pasta, ...f.split('/'))));
+    const tocados = tocaAArea(a, mudou, ler);
     if (tocados.length) out.set(a.nome, tocados);
   }
   return out;
@@ -738,16 +1077,21 @@ export function partesDesatualizadas(
   olhadas: Readonly<Record<string, { versao?: string; resultado: string }>>,
   atual: CodigoLido | undefined,
   areasVelhas: ReadonlyMap<string, unknown>,
-  opcoes: { git?: Git } = {},
+  opcoes: { git?: GitOuConsultas } = {},
 ): Set<string> {
   const out = new Set<string>();
   if (atual?.origem !== 'producao' || !atual.commit) return out;
-  let git = opcoes.git;
-  const porVersao = new Map<string, string[] | undefined>();
-  const mudouDesde = (v: string) => {
-    if (!porVersao.has(v)) porVersao.set(v, mudouEntre((git ??= gitDe(raiz)), v, atual.commit!));
-    return porVersao.get(v);
-  };
+  const para = atual.commit;
+  const vale = (v: string | undefined): v is string => Boolean(v) && !para.startsWith(v!) && v !== atual.curto;
+  // As versões das olhadas que não são a do ar, todas numa consulta só.
+  const versoes = new Set<string>();
+  for (const p of partes) {
+    const o = olhadas[p.id];
+    if (o && o.resultado !== 'pulada' && vale(o.versao)) versoes.add(o.versao);
+  }
+  const porVersao = versoes.size ? consultasDe(opcoes.git ?? gitDe(raiz)).mudancas([...versoes].map((v) => [v, para] as const)) : new Map<string, string[] | undefined>();
+  const mudouDesde = (v: string) => porVersao.get(`${v} ${para}`);
+  const ler = leitorDoAr(atual.pasta);
   for (const p of partes) {
     const o = olhadas[p.id];
     if (!o || o.resultado === 'pulada') continue;
@@ -759,7 +1103,7 @@ export function partesDesatualizadas(
       continue;
     }
     if (!mudou.length) continue;
-    const tocados = tocaAArea({ nome: p.id, caminhos: p.onde ?? [], nomes: [p.nome] }, mudou, (f) => texto(join(atual.pasta, ...f.split('/'))));
+    const tocados = tocaAArea({ nome: p.id, caminhos: p.onde ?? [], nomes: [p.nome] }, mudou, ler);
     if (tocados.length || (!p.onde?.length && areasVelhas.has(p.area))) out.add(p.id);
   }
   return out;
@@ -769,34 +1113,51 @@ export function partesDesatualizadas(
 // 4. A correção só vale no ar
 
 /**
- * O commit da correção já está no que foi publicado (`ref`, o commit da produção lido)? Sim se o commit entrou na
- * branch (merge-base --is-ancestor) ou, depois de um squash ou rebase, se cada arquivo que ele criou ou mudou está
- * na produção com o mesmo conteúdo. undefined quando não dá para saber (sem git, commit que não existe aqui).
+ * Os commits de correção que já estão no que foi publicado (`ref`, o commit da produção lido): sim se o commit entrou
+ * na branch (está na história dela) ou, depois de um squash, de um rebase ou de um commit de release com a mesma
+ * árvore e outra história, se cada arquivo que ele criou ou mudou está na produção com o mesmo conteúdo. undefined
+ * quando não dá para saber (sem git, commit que não existe aqui). Todos de uma vez: no máximo quatro processos do git,
+ * qualquer que seja o número de achados.
  */
-export function correcaoPublicada(git: Git, commit: string, ref: string): boolean | undefined {
-  const existe = (x: string) => tenta(git, ['rev-parse', '--verify', '--quiet', `${x}^{commit}`]);
-  if (!existe(commit) || !existe(ref)) return undefined;
-  try {
-    git(['merge-base', '--is-ancestor', commit, ref]);
-    return true;
-  } catch {
-    // não é ancestral: pode ter entrado por squash ou rebase
+export function correcoesPublicadas(git: GitOuConsultas, commits: readonly string[], ref: string): Map<string, boolean | undefined> {
+  const c = consultasDe(git);
+  const out = new Map<string, boolean | undefined>();
+  const ids = c.objetos([...commits.map((x) => `${x}^{commit}`), `${ref}^{commit}`]);
+  const doRef = ids.get(`${ref}^{commit}`);
+  const existentes = new Map<string, string>();
+  for (const x of commits) {
+    const id = ids.get(`${x}^{commit}`);
+    if (!doRef || !id) out.set(x, undefined);
+    else existentes.set(x, id);
   }
-  const arquivos = (tenta(git, ['diff-tree', '--no-commit-id', '--name-only', '-r', '--diff-filter=AM', commit]) ?? '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
-  if (!arquivos.length) return false;
-  return arquivos.every((f) => {
-    const na = tenta(git, ['rev-parse', '--verify', '--quiet', `${commit}:${f}`]);
-    return na !== undefined && na === tenta(git, ['rev-parse', '--verify', '--quiet', `${ref}:${f}`]);
-  });
+  if (!existentes.size) return out;
+  const historia = c.ancestrais(doRef!);
+  // Fora da história da produção: pode ter entrado por squash, rebase ou num commit de release.
+  const fora = [...existentes].filter(([, id]) => !historia?.has(id));
+  for (const [x, id] of existentes) if (historia?.has(id)) out.set(x, true);
+  if (!fora.length) return out;
+  const arquivos = c.arquivosDosCommits(fora.map(([, id]) => id));
+  const criados = new Map(fora.map(([, id]) => [id, (arquivos.get(id) ?? []).filter((a) => a.status === 'A' || a.status === 'M').map((a) => a.arquivo)]));
+  const blobs = c.objetos([...criados].flatMap(([id, fs]) => fs.flatMap((f) => [`${id}:${f}`, `${doRef}:${f}`])));
+  for (const [x, id] of fora) {
+    const fs = criados.get(id)!;
+    out.set(x, fs.length > 0 && fs.every((f) => blobs.get(`${id}:${f}`) !== undefined && blobs.get(`${id}:${f}`) === blobs.get(`${doRef}:${f}`)));
+  }
+  return out;
+}
+
+/** Como `correcoesPublicadas`, para um commit só. */
+export function correcaoPublicada(git: GitOuConsultas, commit: string, ref: string): boolean | undefined {
+  return correcoesPublicadas(git, [commit], ref).get(commit);
 }
 
 /** Os arquivos que o commit criou, mudou ou apagou (relativos ao projeto, num monorepo só os dele). */
-function arquivosDoCommit(git: Git, commit: string): string[] {
-  const prefixo = (tenta(git, ['rev-parse', '--show-prefix']) ?? '').replace(/\\/g, '/');
-  return (tenta(git, ['diff-tree', '--no-commit-id', '--name-only', '-r', commit]) ?? '')
-    .split(/\r?\n/)
-    .map((x) => x.trim().replace(/\\/g, '/'))
-    .filter(Boolean)
+function arquivosDoCommit(c: ConsultasAoGit, commit: string): string[] {
+  const prefixo = c.prefixo();
+  const id = c.objetos([`${commit}^{commit}`]).get(`${commit}^{commit}`);
+  if (!id) return [];
+  return (c.arquivosDosCommits([id]).get(id) ?? [])
+    .map((a) => a.arquivo)
     .filter((x) => !prefixo || x.startsWith(prefixo))
     .map((x) => (prefixo ? x.slice(prefixo.length) : x));
 }
@@ -804,21 +1165,37 @@ function arquivosDoCommit(git: Git, commit: string): string[] {
 /** O arquivo está num dos caminhos (pasta ou arquivo)? */
 export const noCaminho = (arquivo: string, caminhos: readonly string[]): boolean => caminhos.some((c) => arquivo === c || arquivo.startsWith(`${c}/`));
 
+export type NoAr = 'publicada' | 'aguardando' | 'aguardando-banco';
+
 /**
- * A correção está no ar? Como `correcaoPublicada`, e, quando o banco e as funções do servidor publicam por outro
+ * As correções estão no ar? Como `correcoesPublicadas`, e, quando o banco e as funções do servidor publicam por outro
  * caminho (`producao.banco`), a correção que mexe neles só está no ar quando chegou também lá: à branch do banco,
  * ou ao commit até onde a pessoa disse que o banco foi publicado. 'aguardando-banco': chegou ao resto, falta o banco.
- * undefined quando não dá para saber.
+ * undefined quando não dá para saber. Todas juntas, com as consultas ao git em lote.
  */
-export function correcaoNoAr(git: Git, commit: string, ref: string, producao?: Pick<Producao, 'remoto' | 'banco'>): 'publicada' | 'aguardando' | 'aguardando-banco' | undefined {
-  const noResto = correcaoPublicada(git, commit, ref);
-  if (noResto === undefined) return undefined;
-  if (!noResto) return 'aguardando';
+export function correcoesNoAr(git: GitOuConsultas, commits: readonly string[], ref: string, producao?: Pick<Producao, 'remoto' | 'banco'>): Map<string, NoAr | undefined> {
+  const c = consultasDe(git);
+  const noResto = correcoesPublicadas(c, commits, ref);
+  const out = new Map<string, NoAr | undefined>();
   const banco = producao?.banco;
-  if (!banco || !arquivosDoCommit(git, commit).some((f) => noCaminho(f, banco.caminhos))) return 'publicada';
-  const refDoBanco = banco.branch ? `refs/remotes/${producao!.remoto}/${banco.branch}` : banco.publicado_ate;
-  if (!refDoBanco) return 'aguardando-banco';
-  return correcaoPublicada(git, commit, refDoBanco) ? 'publicada' : 'aguardando-banco';
+  const doBanco: string[] = [];
+  for (const x of commits) {
+    const r = noResto.get(x);
+    if (r === undefined) out.set(x, undefined);
+    else if (!r) out.set(x, 'aguardando');
+    else if (!banco || !arquivosDoCommit(c, x).some((f) => noCaminho(f, banco.caminhos))) out.set(x, 'publicada');
+    else doBanco.push(x);
+  }
+  if (!doBanco.length) return out;
+  const refDoBanco = banco!.branch ? `refs/remotes/${producao!.remoto}/${banco!.branch}` : banco!.publicado_ate;
+  const noBanco = refDoBanco ? correcoesPublicadas(c, doBanco, refDoBanco) : new Map<string, boolean | undefined>();
+  for (const x of doBanco) out.set(x, noBanco.get(x) ? 'publicada' : 'aguardando-banco');
+  return out;
+}
+
+/** Como `correcoesNoAr`, para um commit só. */
+export function correcaoNoAr(git: GitOuConsultas, commit: string, ref: string, producao?: Pick<Producao, 'remoto' | 'banco'>): NoAr | undefined {
+  return correcoesNoAr(git, [commit], ref, producao).get(commit);
 }
 
 /** Grava (ou tira, com undefined) o banco que publica à parte em producao.json. */

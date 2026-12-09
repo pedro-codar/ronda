@@ -359,7 +359,7 @@ O `rodada fechar` lista o que falta. Em toda rodada:
    o projeto usa para conferir o papel, o alarme falso que não deve voltar.
 3. **As contas de teste:** as que o `rodada fechar` listou, na mensagem, com a oferta de apagar (acima, em "As
    regras da comprovação"). A rodada já fechou: a resposta dela pode vir depois, e você age quando vier.
-4. **O painel:** `ronda painel`, e diga à pessoa em poucas linhas, em linguagem de negócio, o que achou, o que
+4. **O painel:** `ronda painel` (sem a pessoa na frente desta máquina, a foto como arquivo: "O painel", abaixo), e diga à pessoa em poucas linhas, em linguagem de negócio, o que achou, o que
    ficou como suspeita e por quê, e o que vem depois. Nunca diga "tudo certo": diga até onde olhou.
    - **As palavras de cada nível**, as mesmas do painel: "comprovada" é só a que tem a requisição gravada;
      "confirmada pelo código" é a que o trecho de código prova sozinho, sem comprovação ao vivo; "suspeita forte" é
@@ -381,6 +381,14 @@ Para mostrar o painel ("abre o painel do Ronda"), use `ronda painel` e diga numa
 produção e se atualiza enquanto estiver aberto. Ele imprime o endereço: passe-o à pessoa (quem usa o Claude Code em
 outra máquina abre com o redirecionamento de porta que o comando mostra). Se o painel disser que o acesso pede
 login, rode um `git fetch` na pasta do projeto com a pessoa, para o git guardar o acesso.
+
+**Quando a pessoa não está na frente desta máquina**, o endereço ao vivo não serve: ele só abre aqui. É o caso de
+quem acompanha a sessão pelo celular ou pelo Remote Control, de uma sessão sem tela (`claude -p`, um servidor, um
+terminal remoto sem navegador) e de toda vez que você não tem como abrir o navegador na tela dela. Aí, em vez do
+painel ao vivo, rode `ronda situacao` e entregue a foto do painel (`.ronda/dados/situacao.html`, o caminho que o
+comando imprime) como arquivo, pela ferramenta de enviar arquivo à pessoa, se houver; senão, diga o caminho. Na
+dúvida, entregue os dois: a foto como arquivo e o endereço. Sem ninguém na tela (um teste, uma rodada automática),
+use `ronda painel --sem-abrir`: o servidor sobe e o endereço é impresso, sem abrir janela.
 
 ## Modo mantenedor (só quando o CLI disser "MODO MANTENEDOR")
 
