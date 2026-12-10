@@ -9,7 +9,7 @@ import { DANGERS, ehSuspeita, estaAberto, loadFindingStates, loadInspections, ni
 import { erroAtual, lerAtualizacao, type ErroDaAtualizacao } from '../atualizacao.ts';
 import { lerAutorizacao } from '../autorizacao.ts';
 import { PASTA_DOS_BRIEFS } from '../brief.ts';
-import { lerCobertura, lerRodada, NAO_DEU_PARA_VER, percentualConferido, proximaArea } from '../cobertura.ts';
+import { lerCobertura, lerRodada, NAO_DEU_PARA_VER, olhadaQueVale, percentualConferido, proximaArea } from '../cobertura.ts';
 import { definicaoDe, lerConexoes, resumoDaLeitura, situacaoDasConexoes, soContados, type SituacaoDaConexao } from '../conexoes.ts';
 import { lerContas, type EstadoDaConta } from '../contas.ts';
 import { estimativaDaArea, minutosDe, tempoEmTexto } from '../estimativa.ts';
@@ -395,11 +395,13 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
     const suspeitas = minhas.filter((f) => f.nivel === 'suspeita forte').sort((x, y) => ordemDoPerigo(x.perigo) - ordemDoPerigo(y.perigo));
     const partesDaArea = partes?.partes.filter((x) => x.area === a.nome) ?? [];
     const daArea = (negocio?.regras ?? []).filter((r) => r.areas?.includes(a.nome));
-    const olhadas = partesDaArea.filter((x) => cob.olhadas[x.id] && cob.olhadas[x.id]!.resultado !== 'pulada' && cob.olhadas[x.id]!.resultado !== NAO_DEU_PARA_VER && !partesVelhas.has(x.id)).length;
+    const vale = (x: (typeof partesDaArea)[number]) => olhadaQueVale(x, cob.olhadas[x.id]);
+    const olhadas = partesDaArea.filter((x) => vale(x) && vale(x)!.resultado !== 'pulada' && vale(x)!.resultado !== NAO_DEU_PARA_VER && !partesVelhas.has(x.id)).length;
+    // A que mudou no ar depois da olhada volta a faltar conferir, mesmo a que não tinha dado para ver.
     const semVer = partesDaArea
-      .filter((x) => cob.olhadas[x.id]?.resultado === NAO_DEU_PARA_VER)
+      .filter((x) => vale(x)?.resultado === NAO_DEU_PARA_VER && !partesVelhas.has(x.id))
       .map((x) => {
-        const o = cob.olhadas[x.id]!;
+        const o = vale(x)!;
         const d = o.conexao ? definicaoDe(o.conexao) : undefined;
         return { parte: x.id, ...(o.nota ? { nota: o.nota } : {}), ...(d ? { conexao: d.nome, pedido: d.pedido } : {}) };
       });
@@ -419,7 +421,9 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
           : nuncaOlhada
             ? 'nunca'
             : semConferir && olhadas + semVer.length >= partesDaArea.length
-              ? 'ate-onde-deu'
+              ? ultima
+                ? 'ate-onde-deu'
+                : 'nunca'
               : semConferir
                 ? 'incompleta'
               : ultima

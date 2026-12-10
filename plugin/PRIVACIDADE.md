@@ -62,7 +62,10 @@ Nada é instalado, nenhuma conta é criada, nenhum termo é aceito e nenhuma con
 - **Conexão desligada não lê nem manda nada.** O Ronda só guarda que ela está desligada e por quê, e o painel diz o
   que ela destrava e o que a pessoa faz para ligar. Ligar é com a pessoa.
 - **O valor de um segredo nunca é guardado nem mostrado.** O Claude pede às fontes que não o mandem, o comando
-  `conexao` recusa o arquivo que o traz, e todo texto gravado passa pela máscara.
+  `conexao` recusa o arquivo que o traz, não repete nas mensagens o que tem a forma de um segredo, e todo texto
+  gravado passa pela máscara. A máscara reconhece as formas comuns (chave com prefixo conhecido, token longo,
+  `senha=...`, endereço com usuário e senha, chave privada); uma senha escrita no meio de uma frase ela não
+  reconhece, e por isso os formatos não têm campo para o valor e a skill manda o Claude nunca escrevê-lo.
 - **O Ronda não pede nem guarda chave, token ou senha** de nenhuma dessas fontes: usa o acesso que a pessoa já
   deu ao `gh`, ao gerenciador de pacotes e ao conector.
 - **De quanto em quanto tempo:** uma leitura vale por sete dias; nesse prazo, a inspeção não consulta a fonte de

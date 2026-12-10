@@ -140,7 +140,7 @@ function area(a: AreaNoPainel): string {
       : a.status === 'em-inspecao'
         ? 'A inspeção está em andamento: as vulnerabilidades aparecem aqui à medida que forem encontradas.'
         : a.status === 'incompleta'
-          ? `Nenhuma vulnerabilidade nas ${a.olhadas} partes conferidas; ${a.partes - a.olhadas} ainda falta${a.partes - a.olhadas === 1 ? '' : 'm'} conferir.`
+          ? `Nenhuma vulnerabilidade nas ${a.olhadas} partes conferidas; ${a.partes - a.olhadas - (a.semVer?.length ?? 0)} ainda falta${a.partes - a.olhadas - (a.semVer?.length ?? 0) === 1 ? '' : 'm'} conferir.`
           : a.status === 'ate-onde-deu'
             ? `Nenhuma vulnerabilidade nas ${a.olhadas} partes conferidas. O que não deu para ver só pelo código está abaixo.`
             : 'Nenhuma vulnerabilidade aberta até onde o Ronda olhou.';
@@ -189,7 +189,7 @@ function conexoes(c: Situacao['conexoes'] | undefined): string {
     ${pedido(FRASES.conexoes)}
   </section>`;
   const item = (x: Situacao['conexoes']['lista'][number]): string => {
-    const cabeca = (classe: string, rotulo: string, extra = '') => `<span class="status ${classe}">${esc(rotulo)}</span> <b>${texto(x.nome)}</b>${extra}`;
+    const cabeca = (classe: string, rotulo: string, extra = '') => `<div><span class="status ${classe}">${esc(rotulo)}</span> <b>${texto(x.nome)}</b>${extra}</div>`;
     if (x.situacao === 'ligada') {
       const contados = x.contados.length ? `<details class="tecnico"><summary>O que ficou só contado (${x.contados.length}), com o porquê</summary><ul class="lista">${x.contados.map((t) => `<li>${texto(t)}</li>`).join('')}</ul></details>` : '';
       return `<li data-id="conexao:${esc(x.id)}">${x.lidaEm ? cabeca('st-limpa', 'Ligada', ` <span class="pequeno">· lida em ${esc(dia(x.lidaEm))}</span>`) : cabeca('st-andamento', 'Ligada · ainda não lida')}

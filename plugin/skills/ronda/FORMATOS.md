@@ -148,8 +148,12 @@ Os segredos (`alertas-de-segredo`, `historico-do-git`):
 - **O valor do segredo nunca entra.** O item com um campo que costuma carregá-lo (`secret`, `valor`, `match`,
   `token`, `chave`, `trecho`...) é recusado, e também o texto que traz a forma de uma chave. Fica o que ele é
   (`tipo`), onde está (`arquivo`, `commit`, `linha`), se ainda vale segundo a fonte (`valido`: `sim`, `nao`,
-  `nao-sei`) e onde dá acesso (`acesso`).
-- Cada segredo vai com o `achado`, ou com o `porque` de não ser um (já foi trocado, é de exemplo, é de teste).
+  `nao-sei`) e onde dá acesso (`acesso`). O `arquivo` é só o caminho no repositório: nunca a linha, nunca a
+  variável com o valor. Nas notas, escreva o que o segredo é, não o que ele vale: a máscara reconhece as formas
+  comuns de chave, token e senha, e uma senha escrita no meio de uma frase ela não tem como reconhecer.
+- Cada segredo vai com o `achado`, ou com o `porque` de não ser um (já foi trocado, é de exemplo, é de teste). O que
+  ainda vale segundo a fonte (`"valido": "sim"`) é sempre achado.
+- Cada item da lista é um objeto: o texto solto e a lista dentro da lista recusam a leitura (vale para as quatro).
 
 O que está no ar (`provedor`):
 
@@ -186,8 +190,11 @@ A visão de fora (`visao-de-fora`; só com o sim das comprovações gravado):
 }
 ```
 
-- `requisicoes`: quantas foram feitas, ao todo. O teto é 30: acima dele, a leitura é recusada inteira.
-- `resultado`: `exposto` (com o `achado`) ou `ok`.
+- `requisicoes`: quantas foram feitas, ao todo. O teto é 30: acima dele, a leitura é recusada inteira. O número é o
+  que você declara: conte todas, inclusive as que não viraram item.
+- `resultado`: `exposto` (com o `achado`) ou `ok` (sem achado).
+- Do `endereco` fica só a origem (protocolo, servidor e porta): o caminho, os parâmetros e qualquer usuário e senha
+  saem.
 
 ## A evidência (`ronda evidencia grava --arquivo <json>`)
 

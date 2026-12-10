@@ -62,6 +62,19 @@ export interface RodadaAberta {
   herdadas?: string[];
 }
 
+/**
+ * A olhada como ela vale hoje. A parte que passou a depender do provedor (o campo `provedor` entrou no mapa depois) e
+ * foi dada como limpa só pelo código, sem o `visto_no_ar`, conta como "não deu para ver": a regra não vale só na hora
+ * de gravar, e a olhada antiga não deixa a área sair limpa.
+ */
+export function olhadaQueVale(parte: { provedor?: string }, o: Olhada | undefined): Olhada | undefined {
+  if (!o) return undefined;
+  if (o.resultado === 'sem-vulnerabilidade' && parte.provedor?.trim() && !o.visto_no_ar?.trim()) {
+    return { ...o, resultado: NAO_DEU_PARA_VER, conexao: 'provedor', nota: `Conferida só pelo código. A proteção depende do que está ligado no provedor: ${parte.provedor.trim()}` };
+  }
+  return o;
+}
+
 export class RodadaError extends Error {
   override name = 'RodadaError';
 }
@@ -123,6 +136,11 @@ export function registrarOlhadas(itens: readonly ItemOlhado[], partes: Pick<Part
       problemas.push(`${onde}: "resultado" é ${RESULTADOS.join(', ')}.`);
       return;
     }
+    const naoEhTexto = (['nota', 'conexao', 'visto_no_ar'] as const).find((k) => it[k] !== undefined && it[k] !== null && typeof it[k] !== 'string');
+    if (naoEhTexto) {
+      problemas.push(`${onde}: "${naoEhTexto}" é um texto.`);
+      return;
+    }
     if ((it.resultado === 'pulada' || it.resultado === 'sem-vulnerabilidade') && !it.nota?.trim()) {
       problemas.push(`${onde}: ${it.resultado === 'pulada' ? 'pulada precisa do motivo' : '"sem vulnerabilidade" precisa dizer o que foi olhado'} (nota).`);
       return;
@@ -138,7 +156,7 @@ export function registrarOlhadas(itens: readonly ItemOlhado[], partes: Pick<Part
       }
     }
     // A parte cuja proteção depende do provedor não sai limpa só pela leitura do código (regra 13 do juiz).
-    if (it.resultado === 'sem-vulnerabilidade' && p.provedor?.trim() && !it.visto_no_ar?.trim()) {
+    if (it.resultado === 'sem-vulnerabilidade' && p.provedor?.trim() && !/\p{L}{3,}/u.test(it.visto_no_ar ?? '')) {
       problemas.push(
         `${onde}: a proteção desta parte depende do que está ligado no provedor ("${p.provedor.trim()}"), e o repositório não prova o que está no ar. Para "sem-vulnerabilidade", diga como a configuração foi vista no ar ("visto_no_ar": o conector só de leitura, a resposta pública do sistema publicado, ou o que a pessoa disse ver no painel). Sem como ver: "resultado": "nao-deu-para-ver", com "conexao": "provedor".`,
       );
@@ -146,6 +164,11 @@ export function registrarOlhadas(itens: readonly ItemOlhado[], partes: Pick<Part
     }
     if (it.resultado === 'pulada' && PULADA_SEM_MOTIVO_REAL.test(it.nota ?? '')) {
       problemas.push(`${onde}: "${it.nota!.trim()}" não é motivo para pular. Pulada é só o que está fora do escopo ou não se aplica; o resto se olha nesta área, até o fim.`);
+      return;
+    }
+    // "Não deu para ver" é o que o repositório não mostra, não o que faltou tempo para olhar.
+    if (it.resultado === NAO_DEU_PARA_VER && PULADA_SEM_MOTIVO_REAL.test(it.nota ?? '')) {
+      problemas.push(`${onde}: "nao-deu-para-ver" é só a proteção que depende do que está ligado fora do repositório. O que cabe ler no código se olha nesta área, até o fim.`);
       return;
     }
     if ((it.resultado === 'vulneravel' || it.resultado === 'suspeita') && !it.achados?.some((a) => /^F-\d{3,}$/.test(a))) {
@@ -226,11 +249,11 @@ export function percentualConferido(
   let velhas = 0;
   let semVer = 0;
   for (const p of valem) {
-    const o = cobertura.olhadas[p.id];
+    const o = olhadaQueVale(p, cobertura.olhadas[p.id]);
     if (!o) continue;
     if (o.resultado === 'pulada') puladas++;
-    else if (o.resultado === NAO_DEU_PARA_VER) semVer++;
     else if (mudaram.has(p.id)) velhas++;
+    else if (o.resultado === NAO_DEU_PARA_VER) semVer++;
     else conferidas++;
   }
   return { total, conferidas, puladas, mudaram: velhas, semVer, pct: total ? Math.round((conferidas / total) * 100) : 0 };

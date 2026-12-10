@@ -13,6 +13,7 @@
 //                  com a parte, a visão de fora com o número de requisições (só com o sim das comprovações)
 import { readFileSync } from 'node:fs';
 import { lerAutorizacao } from '../autorizacao.ts';
+import { lerCobertura, NAO_DEU_PARA_VER, olhadaQueVale } from '../cobertura.ts';
 import { conexoesAFazer, definicaoDe, DIAS_DA_LEITURA, gravarLeitura, IDS_DAS_CONEXOES, lerConexoes, marcarConexoes, resumoDaLeitura, situacaoDasConexoes, type ConexaoEmDia, type EstadoDaConexao } from '../conexoes.ts';
 import { lerCodigoLido } from '../producao.ts';
 import { caminhos } from '../projeto.ts';
@@ -116,7 +117,9 @@ export function runConexao(pasta: string | undefined, sub: string | undefined, i
       try {
         raw = JSON.parse(readFileSync(o.arquivo, 'utf8').replace(/^﻿/, ''));
       } catch (e) {
-        throw new UsageError(`não consegui ler ${o.arquivo}: ${(e as Error).message}`);
+        // A mensagem do erro de JSON cita o conteúdo do arquivo: fica só a posição, quando há.
+        const posicao = /position (\d+)/.exec((e as Error).message)?.[1];
+        throw new UsageError((e as NodeJS.ErrnoException).code ? `não consegui abrir ${o.arquivo} (${(e as NodeJS.ErrnoException).code}).` : `${o.arquivo} não é um JSON válido${posicao ? ` (perto do caractere ${posicao})` : ''}. O formato está em skills/ronda/FORMATOS.md, "A leitura de uma conexão".`);
       }
       const partes = partesDe(p);
       const { registro, avisos } = gravarLeitura(
@@ -125,7 +128,7 @@ export function runConexao(pasta: string | undefined, sub: string | undefined, i
         id,
         raw,
         {
-          achados: new Set(achadosDe(p).map((f) => f.id)),
+          achados: new Set(achadosDe(p).filter((f) => f.status !== 'descartado').map((f) => f.id)),
           ...(partes ? { partes: new Set(partes.partes.flatMap((x) => [x.id, x.nome, x.nome.toLowerCase()])) } : {}),
           autorizado: Boolean(lerAutorizacao(p.dadosDir)),
           ...(lerCodigoLido(p.dadosDir)?.curto ? { commit: lerCodigoLido(p.dadosDir)!.curto } : {}),
@@ -138,6 +141,19 @@ export function runConexao(pasta: string | undefined, sub: string | undefined, i
       if (l.tipo === 'bibliotecas' && l.alertas.some((a) => a.alcance === 'a-avaliar')) out('Os alertas ainda por avaliar ficam contados no painel até serem julgados: grave de novo quando avaliar.');
       if (l.tipo === 'segredos' && l.segredos.some((s) => s.achado)) out('O conserto de segredo vazado é sempre trocar a chave no provedor (a pessoa faz), e só depois tirar do código: diga isso no achado.');
       if (l.tipo === 'ar' && l.pode_escrever) out('O conector desta sessão também escreve no provedor: o Ronda usa só as leituras. Diga isso à pessoa numa linha, e que o modo só de leitura do conector é o mais seguro.');
+      // As partes que esperavam esta conexão não saem sozinhas de "não deu para ver": o Claude diz o desfecho de cada uma.
+      if (partes) {
+        const cob = lerCobertura(p.arquivos.cobertura);
+        const esperavam = partes.partes.filter((x) => {
+          const v = olhadaQueVale(x, cob.olhadas[x.id]);
+          return v?.resultado === NAO_DEU_PARA_VER && v.conexao === id;
+        });
+        if (esperavam.length) {
+          out(
+            `${plural(esperavam.length, 'parte esperava', 'partes esperavam')} esta conexão (${esperavam.map((x) => x.id).join(', ')}). Com o que a leitura mostrou, diga agora o desfecho de cada uma (vale sem rodada aberta): "rodada olhei --parte <id> --resultado sem-vulnerabilidade --nota \"...\" --visto-no-ar \"<como foi visto no ar>\"", ou "--resultado vulneravel --achado F-NNN". A que a leitura não alcançou fica como está.`,
+          );
+        }
+      }
       out('O painel mostra em "Conexões". Apague o arquivo da leitura.');
       return 0;
     }

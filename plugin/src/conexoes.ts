@@ -16,7 +16,7 @@
 //     alcance, com o porquê; ou ainda por avaliar), e o que não alcança fica só contado;
 //   - o valor de um segredo nunca é gravado: o item que traz o valor é recusado, só os campos conhecidos ficam, e todo
 //     texto passa por `mascarar`.
-import { BEARER, CHAVE, CHAVE_PRIVADA, JWT, mascarar, RefusedError, SEGREDO_SOLTO } from './guard.ts';
+import { BEARER, CHAVE, CHAVE_PRIVADA, JWT, mascarar, RefusedError, SEGREDO_SOLTO, SENHA_NO_ENDERECO } from './guard.ts';
 import { withLock, writeFileAtomic } from './lock.ts';
 import { lerJsonSe } from './projeto.ts';
 
@@ -233,12 +233,22 @@ const CAMPO_COM_O_VALOR = /^(secret|secrets|valor|value|segredo|match|raw|token|
 
 const texto = (x: unknown): x is string => typeof x === 'string' && x.trim().length > 0;
 /** O texto traz o que parece o valor de um segredo (chave com prefixo conhecido, token, chave privada)? */
-const FORMAS_DE_SEGREDO = [CHAVE_PRIVADA, JWT, CHAVE, BEARER, SEGREDO_SOLTO].map((r) => new RegExp(r.source, r.flags.replace('g', '')));
-export const temSegredo = (x: string): boolean => FORMAS_DE_SEGREDO.some((r) => r.test(x));
+const FORMAS_DE_SEGREDO = [CHAVE_PRIVADA, JWT, CHAVE, BEARER, SEGREDO_SOLTO, SENHA_NO_ENDERECO].map((r) => new RegExp(r.source, r.flags.replace('g', '')));
+/** Além das formas conhecidas, o texto que a máscara mudaria por causa de um rótulo de segredo (senha=, token:, DB_PASS=). */
+export const temSegredo = (x: string): boolean => FORMAS_DE_SEGREDO.some((r) => r.test(x)) || /<apagado>/.test(mascarar(x.replace(/<apagado>/g, '')));
 const curto = (x: string, limite = LIMITE_DO_TEXTO): string => {
   const t = mascarar(x.trim().replace(/\s+/g, ' '));
   return t.length > limite ? `${t.slice(0, limite)}…` : t;
 };
+/**
+ * O nome de um item numa mensagem (de recusa ou de aviso): mascarado e curto. O que tem a forma de um segredo não é
+ * ecoado nem pela metade: a mensagem diz só a posição do item.
+ */
+const rotulo = (x: unknown): string => (texto(x) && !temSegredo(x) ? ` (${curto(x, 60)})` : '');
+/** O caminho de um arquivo do repositório: sem dois-pontos, igual, ponto e vírgula nem aspas (o que uma linha de código teria). */
+const CAMINHO = /^[^\s=:;'"<>|?*][^=:;'"<>|?*]{0,298}$/;
+/** O nome de um campo que dá para ecoar num aviso. */
+const NOME_DE_CAMPO = /^[A-Za-z_][A-Za-z0-9_-]{0,39}$/;
 
 export function lerConexoes(arquivo: string): Record<string, RegistroDaConexao> {
   const a = lerJsonSe<Partial<ArquivoDasConexoes>>(arquivo);
@@ -313,7 +323,7 @@ function conferirAchado(onde: string, x: Record<string, unknown>, ctx: ContextoD
   if (x.achado === undefined || x.achado === null || x.achado === '') return undefined;
   const id = String(x.achado).trim();
   if (!ACHADO.test(id)) p.push(`${onde}: "achado" é o id de um achado (F-NNN).`);
-  else if (!ctx.achados.has(id)) p.push(`${onde}: ${id} não está no registro de achados. Registre com "achado novo" antes de gravar a leitura.`);
+  else if (!ctx.achados.has(id)) p.push(`${onde}: ${id} não está no registro de achados (ou foi descartado). Registre com "achado novo" antes de gravar a leitura.`);
   else return id;
   return undefined;
 }
@@ -321,14 +331,25 @@ function conferirAchado(onde: string, x: Record<string, unknown>, ctx: ContextoD
 function conferirParte(onde: string, x: Record<string, unknown>, ctx: ContextoDaLeitura, p: string[]): string | undefined {
   if (!texto(x.parte)) return undefined;
   const parte = x.parte.trim();
-  if (ctx.partes && !ctx.partes.has(parte) && !ctx.partes.has(parte.toLowerCase())) p.push(`${onde}: a parte "${parte}" não está em partes.json. Acrescente-a à lista antes (o que só existe no ar também é parte).`);
-  return parte;
+  const conhecida = ctx.partes ? ctx.partes.has(parte) || ctx.partes.has(parte.toLowerCase()) : false;
+  if (conhecida) return parte;
+  if (temSegredo(parte)) {
+    p.push(`${onde}: o campo "parte" traz o que parece o valor de um segredo. Ele é o id de uma parte de partes.json.`);
+    return undefined;
+  }
+  if (ctx.partes) p.push(`${onde}: a parte "${curto(parte, 120)}" não está em partes.json. Acrescente-a à lista antes (o que só existe no ar também é parte).`);
+  return curto(parte, 200);
 }
 
 /** Os campos que o item trouxe e o Ronda não guarda. O que carrega o valor de um segredo recusa a leitura. */
 function camposDeFora(onde: string, x: Record<string, unknown>, conhecidos: readonly string[], p: string[], avisos: string[]): void {
-  for (const k of Object.keys(x)) {
-    if (conhecidos.includes(k)) continue;
+  for (const bruto of Object.keys(x)) {
+    if (conhecidos.includes(bruto)) continue;
+    if (!NOME_DE_CAMPO.test(bruto) || temSegredo(bruto)) {
+      p.push(`${onde}: tem um campo de nome inesperado (o nome de um campo é uma palavra simples). Nada do que vier nele é guardado: tire-o do arquivo.`);
+      continue;
+    }
+    const k = bruto;
     if (CAMPO_COM_O_VALOR.test(k)) p.push(`${onde}: o campo "${k}" não é aceito. O valor de um segredo nunca é gravado: tire o campo do arquivo (e apague o arquivo depois de gravar).`);
     else avisos.push(`${onde}: o campo "${k}" não é guardado.`);
   }
@@ -341,7 +362,10 @@ function lista(raw: Record<string, unknown>, nome: string, p: string[]): Array<R
     return [];
   }
   if (l.length > LIMITE_DE_ITENS) p.push(`"${nome}" tem ${l.length} itens, e o Ronda guarda até ${LIMITE_DE_ITENS}: grave os que alcançam o sistema e junte os outros por motivo.`);
-  return l.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x)).slice(0, LIMITE_DE_ITENS);
+  const objetos = l.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x));
+  // O item que não é um objeto (um texto solto, uma lista dentro da lista) não some calado: a leitura sairia limpa sem ter sido julgada.
+  if (objetos.length < l.length) p.push(`"${nome}" tem ${l.length - objetos.length} ${l.length - objetos.length === 1 ? 'item que não é' : 'itens que não são'} um objeto ({ ... }): cada item é um objeto com os campos do formato.`);
+  return objetos.slice(0, LIMITE_DE_ITENS);
 }
 
 /**
@@ -359,7 +383,7 @@ export function conferirLeitura(def: DefinicaoDaConexao, raw: unknown, ctx: Cont
 
   if (def.tipo === 'bibliotecas') {
     const alertas = lista(r, 'alertas', p).map((x, i): AlertaDeBiblioteca => {
-      const onde = `alertas[${i}]${texto(x.pacote) ? ` (${x.pacote})` : ''}`;
+      const onde = `alertas[${i}]${rotulo(x.pacote)}`;
       camposDeFora(onde, x, ['pacote', 'ecossistema', 'versao', 'id', 'gravidade', 'escopo', 'alcance', 'porque', 'parte', 'achado'], p, avisos);
       if (!texto(x.pacote)) p.push(`${onde}: falta "pacote" (o nome da biblioteca).`);
       if (!ALCANCES.includes(x.alcance as Alcance)) p.push(`${onde}: "alcance" é ${ALCANCES.join(', ')}. Cada alerta sai julgado: alcança o sistema, não alcança, ou ainda falta avaliar.`);
@@ -394,16 +418,19 @@ export function conferirLeitura(def: DefinicaoDaConexao, raw: unknown, ctx: Cont
       if (x.commit !== undefined && !(typeof x.commit === 'string' && COMMIT.test(x.commit.trim()))) p.push(`${onde}: "commit" é o hash do commit em que o segredo entrou.`);
       if (x.linha !== undefined && !(typeof x.linha === 'number' && Number.isInteger(x.linha) && x.linha > 0)) p.push(`${onde}: "linha" é o número da linha.`);
       const achado = conferirAchado(onde, x, ctx, p);
-      if (!achado && !texto(x.porque)) p.push(`${onde}: o segredo vira achado ("achado": "F-NNN", classe segredo-no-codigo) ou diz por que não virou ("porque": já foi trocado no provedor, é valor de exemplo, é de teste).`);
+      if (x.valido === 'sim' && !achado) p.push(`${onde}: o segredo que ainda vale, segundo a fonte, é vulnerabilidade: registre o achado (classe segredo-no-codigo) e cite aqui ("achado": "F-NNN").`);
+      else if (!achado && !texto(x.porque)) p.push(`${onde}: o segredo vira achado ("achado": "F-NNN", classe segredo-no-codigo) ou diz por que não virou ("porque": já foi trocado no provedor, é valor de exemplo, é de teste).`);
       // O texto que traz a forma de um segredo recusa a gravação, para o valor não ficar nem pela metade.
       for (const campo of ['tipo', 'arquivo', 'acesso', 'porque'] as const) {
         const v = x[campo];
         if (texto(v) && temSegredo(v)) p.push(`${onde}: o campo "${campo}" traz o que parece o valor de um segredo. Escreva só o que ele é e onde está, nunca o valor.`);
       }
+      const arquivo = texto(x.arquivo) && CAMINHO.test(x.arquivo.trim()) && !temSegredo(x.arquivo) ? x.arquivo.trim() : undefined;
+      if (texto(x.arquivo) && !arquivo) p.push(`${onde}: "arquivo" é só o caminho do arquivo no repositório (sem a linha, sem o valor).`);
       return {
         tipo: texto(x.tipo) ? curto(x.tipo, 160) : '',
-        // O caminho fica como é (a máscara de número longo estragaria o nome de uma migration); o segredo já foi recusado acima.
-        ...(texto(x.arquivo) ? { arquivo: x.arquivo.trim().slice(0, 300) } : {}),
+        // O caminho fica como é (a máscara de número longo estragaria o nome de uma migration): só entra o que tem a forma de um caminho.
+        ...(arquivo ? { arquivo } : {}),
         ...(typeof x.commit === 'string' && COMMIT.test(x.commit.trim()) ? { commit: x.commit.trim().toLowerCase().slice(0, 12) } : {}),
         ...(typeof x.linha === 'number' && Number.isInteger(x.linha) && x.linha > 0 ? { linha: x.linha } : {}),
         valido: x.valido as Validade,
@@ -419,7 +446,7 @@ export function conferirLeitura(def: DefinicaoDaConexao, raw: unknown, ctx: Cont
     if (typeof r.pode_escrever !== 'boolean') p.push('falta "pode_escrever" (true ou false): o conector desta sessão também consegue escrever no provedor? O Ronda usa só as leituras de qualquer jeito, e o painel diz isso.');
     if (!texto(r.comparado)) p.push('falta "comparado": o que foi comparado com o repositório, numa frase ("12 funções, 3 gatilhos, 2 tarefas agendadas, a proteção de 9 tabelas e a configuração de login").');
     const itens = lista(r, 'itens', p).map((x, i): ItemDoAr => {
-      const onde = `itens[${i}]${texto(x.nome) ? ` (${x.nome})` : ''}`;
+      const onde = `itens[${i}]${rotulo(x.nome)}`;
       camposDeFora(onde, x, ['nome', 'tipo', 'diferenca', 'nota', 'parte', 'achado'], p, avisos);
       if (!texto(x.nome)) p.push(`${onde}: falta "nome" (a função, o gatilho, a tabela, a configuração).`);
       if (!DIFERENCAS.includes(x.diferenca as Diferenca)) p.push(`${onde}: "diferenca" é so-no-ar (existe no ar e não no repositório), difere (existe nos dois e o ar está diferente), so-no-provedor (configuração que só vive no painel do provedor) ou aviso (aviso de segurança do próprio provedor).`);
@@ -441,20 +468,23 @@ export function conferirLeitura(def: DefinicaoDaConexao, raw: unknown, ctx: Cont
 
   // A visão de fora é uma comprovação: só com o sim gravado, e dentro do teto de requisições.
   if (!ctx.autorizado) throw new ConexaoError('a visão de fora faz requisições ao sistema: só com o sim das comprovações gravado ("autorizar --por"). Sem o sim, registre a conexão como desligada, com esse motivo.');
+  // Do endereço fica só a origem (protocolo, servidor e porta): sem usuário e senha, sem caminho, sem parâmetros.
   let endereco = '';
-  if (!texto(r.endereco) || !/^https?:\/\/[^\s/?#]+/i.test(r.endereco.trim())) p.push('falta "endereco": o endereço do sistema que foi olhado (http ou https), o da própria pessoa.');
-  else endereco = curto(r.endereco.trim().replace(/[?#].*$/, ''), 200);
+  const url = texto(r.endereco) && /^https?:\/\//i.test(r.endereco.trim()) && URL.canParse(r.endereco.trim()) ? new URL(r.endereco.trim()) : undefined;
+  if (!url) p.push('falta "endereco": o endereço do sistema que foi olhado (http ou https), o da própria pessoa.');
+  else endereco = curto(url.origin, 200);
   const n = r.requisicoes;
   if (typeof n !== 'number' || !Number.isInteger(n) || n < 1) p.push('falta "requisicoes": quantas requisições a visão de fora fez (um número inteiro).');
   else if (n > TETO_DA_VISAO_DE_FORA) throw new ConexaoError(`a visão de fora fez ${n} requisições, e o teto é ${TETO_DA_VISAO_DE_FORA}. Ela é só a leitura de poucas páginas e arquivos públicos: nada de adivinhar caminho em massa, de força bruta ou de carga. O que pede mais do que isso não é desta peça, e esta leitura não é gravada.`);
   const itens = lista(r, 'itens', p).map((x, i): ItemDeFora => {
-    const onde = `itens[${i}]${texto(x.nome) ? ` (${x.nome})` : ''}`;
+    const onde = `itens[${i}]${rotulo(x.nome)}`;
     camposDeFora(onde, x, ['nome', 'tipo', 'resultado', 'nota', 'achado'], p, avisos);
     if (!texto(x.nome)) p.push(`${onde}: falta "nome" (o cabeçalho, o arquivo, a página).`);
     if (x.resultado !== 'exposto' && x.resultado !== 'ok') p.push(`${onde}: "resultado" é exposto ou ok.`);
     if (!texto(x.nota)) p.push(`${onde}: falta "nota": o que a resposta mostrou.`);
     const achado = conferirAchado(onde, x, ctx, p);
     if (x.resultado === 'exposto' && !achado) p.push(`${onde}: o que está exposto vira achado, com a evidência ("evidencia grava", "achado novo") e citado aqui ("achado": "F-NNN").`);
+    if (x.resultado === 'ok' && achado) p.push(`${onde}: tem achado e não está como "exposto".`);
     return {
       nome: texto(x.nome) ? curto(x.nome, 200) : '',
       ...(texto(x.tipo) ? { tipo: curto(x.tipo, 60) } : {}),
@@ -501,12 +531,13 @@ export function resumoDaLeitura(l: Leitura): string {
   }
   if (l.tipo === 'segredos') {
     if (!l.segredos.length) return 'nenhum segredo encontrado';
+    const comAchado = l.segredos.filter((s) => s.achado).length;
     const viraram = [...new Set(l.segredos.flatMap((s) => (s.achado ? [s.achado] : [])))];
     const validos = l.segredos.filter((s) => s.valido === 'sim').length;
     const fora = l.segredos.filter((s) => !s.achado).length;
     return [
       plural(l.segredos.length, 'segredo encontrado', 'segredos encontrados'),
-      [viraram.length ? `${plural(viraram.length, 'virou vulnerabilidade', 'viraram vulnerabilidade')} (${viraram.join(', ')})` : '', validos ? `${plural(validos, 'ainda vale', 'ainda valem')}, segundo a fonte` : '', fora ? `${fora} sem risco, com o porquê` : ''].filter(Boolean).join('; '),
+      [comAchado ? `${plural(comAchado, 'virou vulnerabilidade', 'viraram vulnerabilidade')} (${viraram.join(', ')})` : '', validos ? `${plural(validos, 'ainda vale', 'ainda valem')}, segundo a fonte` : '', fora ? `${fora} sem risco, com o porquê` : ''].filter(Boolean).join('; '),
     ].join(': ');
   }
   if (l.tipo === 'ar') {
@@ -545,12 +576,18 @@ export interface ConexaoEmDia {
   dias?: number;
 }
 
-const diasDesde = (iso: string, agora: Date): number => Math.max(0, Math.floor((agora.getTime() - new Date(iso).getTime()) / 86_400_000));
+/** A data que não se lê (arquivo mexido à mão) conta como muito antiga: a leitura vence, em vez de valer para sempre. */
+const diasDesde = (iso: string, agora: Date): number => {
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? 9999 : Math.max(0, Math.floor((agora.getTime() - t) / 86_400_000));
+};
+/** O mesmo commit, com o hash abreviado em tamanhos diferentes. */
+const mesmoCommit = (a: string, b: string): boolean => a.startsWith(b) || b.startsWith(a);
 
 /**
  * O que cada conexão pede agora, para a inspeção não repetir trabalho a cada rodada: a que nunca foi verificada, a
- * ligada que nunca foi lida, a leitura vencida (mais de DIAS_DA_LEITURA dias; no histórico do git, quando o que está no
- * ar mudou de commit) e a desligada vista há mais que isso. A que não se aplica fica quieta.
+ * ligada que nunca foi lida, a leitura vencida (DIAS_DA_LEITURA dias ou mais; no histórico do git, quando o que está no
+ * ar mudou de commit, e pelos dias quando não dá para comparar o commit) e a desligada vista há mais que isso. A que não se aplica fica quieta.
  */
 export function situacaoDasConexoes(conexoes: Record<string, RegistroDaConexao>, agora = new Date(), commitDoAr?: string): ConexaoEmDia[] {
   return CONEXOES.map((def): ConexaoEmDia => {
@@ -563,8 +600,8 @@ export function situacaoDasConexoes(conexoes: Record<string, RegistroDaConexao>,
     }
     if (!registro.leitura) return { def, registro, situacao: 'ligada', aFazer: 'ler' };
     const dias = diasDesde(registro.leitura.em, agora);
-    const mudouOCommit = Boolean(commitDoAr && registro.leitura.commit && commitDoAr !== registro.leitura.commit);
-    const vencida = def.id === 'historico-do-git' ? mudouOCommit || (!registro.leitura.commit && dias >= DIAS_DA_LEITURA) : dias >= DIAS_DA_LEITURA;
+    const daParaComparar = Boolean(commitDoAr && registro.leitura.commit);
+    const vencida = def.id === 'historico-do-git' && daParaComparar ? !mesmoCommit(commitDoAr!, registro.leitura.commit!) : dias >= DIAS_DA_LEITURA;
     return { def, registro, situacao: 'ligada', dias, ...(vencida ? { aFazer: 'ler-de-novo' as const } : {}) };
   });
 }

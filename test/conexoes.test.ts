@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { addFinding } from '../plugin/src/achados.ts';
 import { autorizar } from '../plugin/src/autorizacao.ts';
 import { rodar } from '../plugin/src/cli.ts';
-import { lerCobertura, percentualConferido, registrarOlhadas } from '../plugin/src/cobertura.ts';
+import { gravarInspecao, lerCobertura, percentualConferido, registrarOlhadas } from '../plugin/src/cobertura.ts';
 import { linhaDasConexoes } from '../plugin/src/comandos/conexao.ts';
 import { CONEXOES, conexoesAFazer, DIAS_DA_LEITURA, gravarLeitura, IDS_DAS_CONEXOES, lerConexoes, marcarConexoes, situacaoDasConexoes, temSegredo, TETO_DA_VISAO_DE_FORA } from '../plugin/src/conexoes.ts';
 import { gravarEvidencia } from '../plugin/src/evidencia.ts';
@@ -129,7 +129,14 @@ test('o vencimento: a leitura vale sete dias, o histórico do git vale até o ar
   assert.deepEqual(pedem(emDias(DIAS_DA_LEITURA), 'abc1234'), ['alertas-de-biblioteca:conferir-de-novo', 'auditoria-de-pacotes:ler-de-novo']);
   // O histórico só pede de novo quando entrou commit novo no ar, por mais tempo que passe.
   assert.deepEqual(pedem(emDias(1), 'def5678'), ['historico-do-git:ler-de-novo']);
-  assert.match(linhaDasConexoes(abrirPasta(p.raiz), emDias(DIAS_DA_LEITURA)) ?? '', /^CONEXÕES: 2 conexões pedem algo agora \(alertas-de-biblioteca, auditoria-de-pacotes\)/);
+  assert.match(linhaDasConexoes(abrirPasta(p.raiz), emDias(DIAS_DA_LEITURA)) ?? '', /^CONEXÕES: 3 conexões pedem algo agora \(alertas-de-biblioteca, auditoria-de-pacotes, historico-do-git\)/);
+  // O mesmo commit com o hash abreviado em outro tamanho não é commit novo; sem commit para comparar, o histórico vence pelos dias.
+  assert.deepEqual(pedem(emDias(1), 'abc12345'), []);
+  assert.deepEqual(pedem(emDias(DIAS_DA_LEITURA)), ['alertas-de-biblioteca:conferir-de-novo', 'auditoria-de-pacotes:ler-de-novo', 'historico-do-git:ler-de-novo']);
+  // A data que não se lê (arquivo mexido à mão) vence, em vez de valer para sempre.
+  const mexido = lerConexoes(p.conexoes);
+  mexido['auditoria-de-pacotes']!.leitura!.em = 'ontem';
+  assert.equal(situacaoDasConexoes(mexido, emDias(1), 'abc1234').find((c) => c.def.id === 'auditoria-de-pacotes')!.aFazer, 'ler-de-novo');
 });
 
 test('bibliotecas: o que alcança o sistema vira achado, o que não alcança fica contado com o porquê, e nada vira lista de vulnerabilidade', () => {
@@ -224,7 +231,9 @@ test('o segredo plantado: o valor não fica no .ronda/, na saída, no painel nem
   assert.match(p.saida.join('\n'), /2 segredos encontrados: 1 virou vulnerabilidade \(F-001\); 1 ainda vale, segundo a fonte; 1 sem risco, com o porquê/);
   assert.match(p.saida.join('\n'), /trocar a chave no provedor/);
   // Um segredo sem achado e sem o porquê não passa: ou é vulnerabilidade, ou diz por que não é.
-  assert.throws(() => gravarLeitura(p.conexoes, p.travas, 'historico-do-git', { fonte: 'git log', segredos: [{ tipo: 'senha do banco', valido: 'sim' }] }, ctx()), /vira achado .* ou diz por que não virou/);
+  assert.throws(() => gravarLeitura(p.conexoes, p.travas, 'historico-do-git', { fonte: 'git log', segredos: [{ tipo: 'senha do banco', valido: 'nao' }] }, ctx()), /vira achado .* ou diz por que não virou/);
+  // O que ainda vale, segundo a fonte, não sai como "sem risco": é vulnerabilidade.
+  assert.throws(() => gravarLeitura(p.conexoes, p.travas, 'historico-do-git', { fonte: 'git log', segredos: [{ tipo: 'senha do banco', valido: 'sim', porque: 'é só de teste' }] }, ctx()), /ainda vale, segundo a fonte, é vulnerabilidade/);
   assert.throws(() => gravarLeitura(p.conexoes, p.travas, 'historico-do-git', { fonte: 'git log', segredos: [{ tipo: 'senha do banco', valido: 'talvez', porque: 'x' }] }, ctx()), /"valido" é sim, nao, nao-sei/);
 
   // 4. O painel, a consulta e a evidência de uma comprovação que esbarrou no segredo.
@@ -268,6 +277,9 @@ test('o que está no ar: o que só existe no ar vira parte, e a parte que depend
   // Não conta como conferida, e a área não sai como "nenhuma vulnerabilidade encontrada".
   assert.deepEqual(percentualConferido(partes, lerCobertura(cob)), { total: 3, conferidas: 1, puladas: 0, mudaram: 0, semVer: 1, pct: 33 });
   marcarConexoes(p.conexoes, p.travas, ['provedor'], 'desligada', 'esta sessão não tem conector do provedor', agora);
+  // Sem rodada fechada, a área ainda não foi inspecionada: "até onde deu" é de quem já teve a inspeção.
+  assert.equal(lerSituacao(abrirPasta(p.raiz), { agora, semGit: true }).areas.find((a) => a.nome === 'pedidos')!.status, 'nunca');
+  gravarInspecao(join(p.dados, 'inspecoes'), { date: agora.toISOString(), area: 'pedidos', scope: 'x', who: 'teste' });
   let s = lerSituacao(abrirPasta(p.raiz), { agora, semGit: true });
   let area = s.areas.find((a) => a.nome === 'pedidos')!;
   assert.equal(area.status, 'ate-onde-deu');
@@ -327,7 +339,7 @@ test('a visão de fora: só com o sim gravado, dentro do teto de requisições, 
   const l = lerConexoes(p.conexoes)['visao-de-fora']!.leitura!;
   assert.ok(l.tipo === 'fora');
   // O endereço fica sem a parte que carrega parâmetro.
-  assert.deepEqual([l.endereco, l.requisicoes, l.itens.length], ['http://127.0.0.1:56380/', 30, 2]);
+  assert.deepEqual([l.endereco, l.requisicoes, l.itens.length], ['http://127.0.0.1:56380', 30, 2]);
   assert.match(p.saida.join('\n'), /30 requisições \(o teto é 30\): 1 coisa exposta \(F-001\)/);
 });
 
@@ -369,4 +381,117 @@ test('o bloco do painel: a conexão desligada diz o que destrava e o que a pesso
   assert.match(dito, /A FAZER AGORA \(3\), sem perguntar nada à pessoa:/);
   assert.match(dito, /A frase da pessoa: "Ronda, ligue os alertas do GitHub\."/);
   assert.match(dito, /Conexão desligada não é defeito nem baixa nota/);
+});
+
+test('nada do que chega no arquivo da leitura é ecoado nem guardado com cara de segredo: nome de item, parte, nome de campo, erro de JSON, caminho e endereço', () => {
+  const p = projeto();
+  const ghp = `ghp_${'Ab1'.repeat(12)}`;
+  const sk = ['sk', 'live', `${'9f8e7d6c'.repeat(3)}`].join('_');
+  const senha = `Tr0ub4dor${'Xy'}`;
+  const nada = (o: string) => {
+    for (const v of [ghp, sk, senha]) assert.equal(o.includes(v), false, `o valor apareceu em: ${o.slice(0, 300)}`);
+  };
+  const erro = (id: string, corpo: unknown, c: Parameters<typeof gravarLeitura>[4] = ctx(['F-001'], true)): string => {
+    try {
+      gravarLeitura(p.conexoes, p.travas, id, corpo, c, agora);
+    } catch (e) {
+      return (e as Error).message;
+    }
+    return '';
+  };
+  // O nome do item (o pacote, o nome) entra na mensagem mascarado e curto; com cara de segredo, não entra.
+  let m = erro('auditoria-de-pacotes', { fonte: 'a auditoria', alertas: [{ pacote: `lib-x ${ghp}` }] });
+  assert.match(m, /alertas\[0\]: "alcance" é/);
+  nada(m);
+  m = erro('auditoria-de-pacotes', { fonte: 'a auditoria', alertas: [{ pacote: 'x'.repeat(3000), alcance: 'nada' }] });
+  assert.ok(m.length < 600, String(m.length));
+  m = erro('provedor', { fonte: 'o conector', pode_escrever: false, comparado: '3 tabelas', itens: [{ nome: `funcao ${sk}`, diferenca: 'aviso' }] });
+  assert.match(m, /itens\[0\]: falta "nota"/);
+  nada(m);
+  // A parte que não é do mapa não é ecoada crua, e a que tem cara de segredo não é guardada nem sem o mapa.
+  m = erro('auditoria-de-pacotes', { fonte: 'a auditoria', alertas: [{ pacote: 'lib-x', alcance: 'a-avaliar', parte: `rota ${sk}` }] });
+  assert.match(m, /o campo "parte" traz o que parece o valor de um segredo/);
+  nada(m);
+  m = erro('auditoria-de-pacotes', { fonte: 'a auditoria', alertas: [{ pacote: 'lib-x', alcance: 'a-avaliar', parte: `rota ${sk}` }] }, { achados: new Set(), autorizado: false });
+  assert.match(m, /o campo "parte"/);
+  // O nome de um campo desconhecido só é ecoado quando é uma palavra simples.
+  m = erro('historico-do-git', { fonte: 'git log', segredos: [{ tipo: 'chave', valido: 'nao', porque: 'já foi trocada', [ghp]: true }] });
+  assert.match(m, /campo de nome inesperado/);
+  nada(m);
+  // O item que não é um objeto não some calado (a leitura sairia limpa sem ter sido julgada).
+  assert.match(erro('auditoria-de-pacotes', { fonte: 'a auditoria', alertas: [[{ pacote: 'lib-x', alcance: 'alcanca' }]] }), /1 item que não é um objeto/);
+  assert.match(erro('historico-do-git', { fonte: 'git log', segredos: ['um texto solto', null] }), /2 itens que não são um objeto/);
+  assert.match(erro('visao-de-fora', { fonte: 'curl', endereco: 'http://127.0.0.1:56380/', requisicoes: 2, itens: [[{ nome: '/.env', resultado: 'exposto', nota: '200' }]] }), /1 item que não é um objeto/);
+  // O "arquivo" de um segredo é só um caminho: a linha, a variável e o endereço com senha são recusados.
+  for (const arquivo of [`senha=${senha}`, `senha: ${senha}`, `Set-Cookie: sid=${senha}; Path=/`, `postgres://app:${senha}@127.0.0.1:5432/loja`]) {
+    m = erro('historico-do-git', { fonte: 'git log', segredos: [{ tipo: 'senha do banco', valido: 'nao', porque: 'já foi trocada', arquivo }] });
+    assert.match(m, /"arquivo" é só o caminho/, arquivo);
+    nada(m);
+  }
+  assert.equal(erro('historico-do-git', { fonte: 'git log', segredos: [{ tipo: 'senha do banco', valido: 'nao', porque: 'já foi trocada', arquivo: 'app/(painel)/[id]/config.ts' }] }), '');
+  // A máscara pega o endereço com usuário e senha, a variável de ambiente com nome de segredo e a chave privada cortada.
+  m = erro('historico-do-git', { fonte: 'git log', segredos: [{ tipo: 'senha do banco', valido: 'nao', porque: `estava em postgres://app:${senha}@127.0.0.1:5432/loja` }] });
+  assert.match(m, /o campo "porque" traz o que parece o valor de um segredo/);
+  gravarLeitura(p.conexoes, p.travas, 'provedor', { fonte: `psql postgres://app:${senha}@127.0.0.1/loja`, pode_escrever: false, comparado: `DB_PASS=${senha} e -----BEGIN RSA PRIVATE KEY----- ${senha}`, itens: [] }, ctx(), agora);
+  nada(readFileSync(p.conexoes, 'utf8'));
+  // Do endereço da visão de fora fica só a origem: sem usuário e senha, sem caminho, sem parâmetros.
+  gravarLeitura(p.conexoes, p.travas, 'visao-de-fora', { fonte: 'curl', endereco: `https://admin:${senha}@localhost:3000/reset/${ghp}?t=1`, requisicoes: 2, itens: [] }, ctx([], true), agora);
+  const fora = lerConexoes(p.conexoes)['visao-de-fora']!.leitura!;
+  assert.ok(fora.tipo === 'fora');
+  assert.equal(fora.endereco, 'https://localhost:3000');
+  nada(tudoDoRonda(p.ronda));
+  // O que está "ok" não carrega achado (como o alerta sem alcance).
+  assert.match(erro('visao-de-fora', { fonte: 'curl', endereco: 'http://127.0.0.1:56380', requisicoes: 2, itens: [{ nome: '/.env', resultado: 'ok', nota: '404', achado: 'F-001' }] }), /tem achado e não está como "exposto"/);
+
+  // Pela linha de comando: o aviso de campo que não é guardado, e o arquivo que não é JSON, sem o conteúdo.
+  const aviso = p.arquivo('bib.json', { fonte: 'a auditoria', alertas: [{ pacote: `lib-x ${ghp}`, alcance: 'a-avaliar', url: 'x' }] });
+  assert.equal(p.cli('conexao', 'grava', 'auditoria-de-pacotes', '--arquivo', aviso), 0, p.erros.join('\n'));
+  assert.match(p.saida.join('\n'), /aviso: alertas\[0\]: o campo "url" não é guardado/);
+  const quebrado = join(mkdtempSync(join(tmpdir(), 'ronda-leitura-')), 'quebrado.json');
+  for (const corpo of [`SENHA=${senha}`, sk, `{"fonte":"x","segredos":[{"match": ${ghp}}]}`]) {
+    writeFileSync(quebrado, corpo);
+    assert.notEqual(p.cli('conexao', 'grava', 'historico-do-git', '--arquivo', quebrado), 0);
+  }
+  assert.match(p.erros.join('\n'), /não é um JSON válido/);
+  nada([...p.saida, ...p.erros].join('\n'));
+  nada(tudoDoRonda(p.ronda));
+  // O achado descartado não serve de prova de que o alerta alcança o sistema.
+  const suspeita = addFinding({ target: 'cadastro', area: 'contas', attacker: 'cliente', danger: 'baixo', nivel: 'suspeita forte', prova: 'o código parece aceitar', motivo: 'o sistema não estava no ar', texto: { titulo: 'Talvez o cadastro aceite um papel' } }, p.files).id;
+  assert.equal(p.cli('achado', 'muda', suspeita, '--nota', 'não se confirmou', '--estado', 'descartado', '--motivo', 'o servidor recusa o campo'), 0, p.erros.join('\n'));
+  const descartado = p.arquivo('bib2.json', { fonte: 'a auditoria', alertas: [{ pacote: 'lib-y', alcance: 'alcanca', achado: suspeita }] });
+  assert.notEqual(p.cli('conexao', 'grava', 'auditoria-de-pacotes', '--arquivo', descartado), 0);
+  assert.match(p.erros.join('\n'), /não está no registro de achados \(ou foi descartado\)/);
+});
+
+test('a parte que depende do provedor não sai limpa por outro caminho: a olhada antiga, o texto vazio, a falta de tempo; e, lida a conexão, ela sai sem rodada', () => {
+  const p = projeto();
+  const cob = join(p.dados, 'cobertura.json');
+  // A olhada limpa de antes de o mapa dizer que a parte depende do provedor passa a contar como "não deu para ver".
+  const antes = { ...partes, partes: partes.partes.map(({ provedor: _fora, ...x }) => x) };
+  assert.deepEqual(registrarOlhadas(partes.partes.map((x) => ({ parte: x.id, resultado: 'sem-vulnerabilidade', nota: 'a política filtra pelo dono' })), antes, cob, { agora }), []);
+  assert.equal(percentualConferido(antes, lerCobertura(cob)).conferidas, 3);
+  assert.deepEqual(percentualConferido(partes, lerCobertura(cob)), { total: 3, conferidas: 2, puladas: 0, mudaram: 0, semVer: 1, pct: 67 });
+  gravarInspecao(join(p.dados, 'inspecoes'), { date: agora.toISOString(), area: 'pedidos', scope: 'x', who: 'teste' });
+  const area = lerSituacao(abrirPasta(p.raiz), { agora, semGit: true }).areas.find((a) => a.nome === 'pedidos')!;
+  assert.equal(area.status, 'ate-onde-deu');
+  assert.deepEqual(area.semVer.map((x) => [x.parte, x.conexao]), [['tabela pedidos', 'O que está ligado no provedor']]);
+  // A que mudou no ar depois da olhada volta a faltar conferir, mesmo a que não tinha dado para ver.
+  assert.deepEqual(percentualConferido(partes, lerCobertura(cob), new Set(['tabela pedidos'])), { total: 3, conferidas: 2, puladas: 0, mudaram: 1, semVer: 0, pct: 67 });
+
+  // O "visto_no_ar" é um texto que diz algo; e "não deu para ver" não é falta de tempo.
+  const item = (extra: object) => [{ parte: 'tabela pedidos', resultado: 'sem-vulnerabilidade', nota: 'a política filtra pelo dono', ...extra }] as Parameters<typeof registrarOlhadas>[0];
+  assert.match(registrarOlhadas(item({ visto_no_ar: '\u200b' }), partes, cob)[0] ?? '', /depende do que está ligado no provedor/);
+  assert.match(registrarOlhadas(item({ visto_no_ar: true }), partes, cob)[0] ?? '', /"visto_no_ar" é um texto/);
+  assert.match(registrarOlhadas([{ parte: 'cadastro', resultado: 'nao-deu-para-ver', nota: 'não deu tempo', conexao: 'auditoria-de-pacotes' }], partes, cob)[0] ?? '', /só a proteção que depende do que está ligado fora do repositório/);
+
+  // Lida a conexão, o comando diz quais partes esperavam por ela, e o desfecho entra sem rodada aberta (só o delas).
+  const f = p.arquivo('ar.json', { fonte: 'o conector do provedor, só as leituras', pode_escrever: false, comparado: 'a proteção de 3 tabelas', itens: [] });
+  assert.equal(p.cli('conexao', 'grava', 'provedor', '--arquivo', f), 0, p.erros.join('\n'));
+  assert.match(p.saida.join('\n'), /1 parte esperava esta conexão \(tabela pedidos\)\..*vale sem rodada aberta/s);
+  assert.notEqual(p.cli('rodada', 'olhei', '--parte', 'cadastro', '--resultado', 'sem-vulnerabilidade', '--nota', 'o cadastro só cria a conta de quem pede'), 0);
+  assert.notEqual(p.cli('rodada', 'olhei', '--parte', 'tabela pedidos', '--resultado', 'sem-vulnerabilidade', '--nota', 'a política filtra pelo dono'), 0);
+  assert.match(p.saida.join('\n'), /não há rodada aberta.*Sem rodada, só entra o desfecho/s);
+  assert.equal(p.cli('rodada', 'olhei', '--parte', 'tabela pedidos', '--resultado', 'sem-vulnerabilidade', '--nota', 'a política filtra pelo dono', '--visto-no-ar', 'o conector mostra a proteção por linha ligada'), 0, p.saida.join('\n'));
+  assert.match(p.saida.join('\n'), /1 parte registrada: esperava uma conexão e saiu de "não deu para ver"/);
+  assert.equal(lerSituacao(abrirPasta(p.raiz), { agora, semGit: true }).areas.find((a) => a.nome === 'pedidos')!.status, 'limpa');
 });

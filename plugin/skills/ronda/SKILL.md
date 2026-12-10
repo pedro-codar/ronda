@@ -373,7 +373,8 @@ mostra no bloco "Conexões" do painel.
    segurança do próprio provedor. **Só leitura, sempre**: se o conector também escreve, use só as ferramentas que
    leem e diga isso na leitura (`"pode_escrever": true`). `ronda conexao grava provedor --arquivo <json>`. Lida a
    configuração, as partes que estavam `nao-deu-para-ver` saem de verdade: `vulneravel`, com o achado, ou
-   `sem-vulnerabilidade`, com o `visto_no_ar`. Sem conector: `ronda conexao desligada provedor --motivo "..."`, e
+   `sem-vulnerabilidade`, com o `visto_no_ar`. O `conexao grava` lista quais esperavam por ela, e o `rodada olhei`
+   delas vale sem rodada aberta (só o desfecho dessas partes; o resto da inspeção é em rodada). Sem conector: `ronda conexao desligada provedor --motivo "..."`, e
    as partes que dependem do provedor ficam `nao-deu-para-ver`.
 4. **A visão de fora.** O que um desconhecido vê no sistema publicado, sem conta: os cabeçalhos de proteção que
    faltam ([`cabecalhos-de-protecao`](../../catalogo/cabecalhos-de-protecao.md)), o arquivo que não devia
