@@ -63,7 +63,8 @@ Numa rodada, o Claude:
    o que mudou ([O Ronda acompanha](#o-ronda-acompanha));
 9. **aprende** o que é deste projeto e guarda em `.ronda/`, sem nada sair do computador.
 
-Tudo aparece num **painel** enxuto, em linguagem de negócio e fiel ao que está no ar: no topo, cada nível pelo
+Tudo aparece num **painel** enxuto, em linguagem de negócio e fiel ao que está no ar, em três abas: **Painel**,
+**Conexões** e **Fechadas**. A aba Painel é a que abre: no topo, cada nível pelo
 nome (as vulnerabilidades comprovadas ao vivo, as confirmadas pelo código e as suspeitas, cada uma com o motivo) e o
 quanto do sistema foi conferido na versão do ar (a parte que mudou no ar depois de olhada volta a contar como não
 conferida); um aviso só quando há correção no código que ainda não está no ar; e as áreas, cada uma com as regras
@@ -72,8 +73,12 @@ nenhuma parte conferida, "Inspeção incompleta · 5 de 10" com parte sem confer
 alguma parte depende do que está ligado fora do repositório, e "Nenhuma vulnerabilidade
 encontrada" só com todas conferidas. Cada
 vulnerabilidade e cada suspeita traz a frase pronta para pedir ao Claude Code. Quando o Ronda cria contas de teste no
-sistema, o painel mostra "Contas de teste criadas pelo Ronda", com as que continuam lá e as já apagadas. Em "Vulnerabilidades
-fechadas", ele mostra quais estão protegidas por teste e quais ficaram sem. O mapa do negócio e o aprendizado
+sistema, o painel mostra "Contas de teste criadas pelo Ronda", com as que continuam lá e as já apagadas. A aba
+**Conexões** mostra o que as fontes de fora disseram do sistema, agrupadas pela fonte ([As conexões](#as-conexões)). A aba **Fechadas** responde quais correções estão guardadas por um teste
+automático no projeto e quais podem ser desfeitas sem ninguém perceber: primeiro as que ficaram sem teste, com a
+frase pronta para pedir o teste, depois as protegidas. Na aba Painel, cada uma das outras duas tem uma linha de
+resumo que leva até ela, e a vulnerabilidade citada numa conexão leva ao cartão dela. As abas não dependem de
+script: funcionam igual no painel ao vivo e na foto guardada em arquivo. O mapa do negócio e o aprendizado
 ficam em `.ronda/`, fora da página: o que estiver errado no negócio, a pessoa diz ao Claude. O painel é uma página
 local, sem nada da internet, que mostra o que está no ar e se atualiza enquanto estiver aberta.
 
@@ -154,7 +159,13 @@ Como funciona:
 - **A visão de fora é pouca e pública:** só no seu sistema, só com o seu sim, só leituras sem conta, no máximo 30
   requisições, nada de força bruta, de adivinhar caminho em massa nem de carga.
 - **Conexão desligada não é defeito.** Não baixa nota nenhuma (o Ronda não tem nota). O painel só diz o que ela
-  destrava e o que **você** faz para ligar, com a frase pronta ("Ronda, ligue os alertas do GitHub"). O Ronda não
+  destrava e o que **você** faz para ligar, com a frase pronta ("Ronda, ligue os alertas do GitHub"). As duas do
+  GitHub, desligadas pela mesma razão, têm um passo só.
+- **No painel, a aba Conexões agrupa pela fonte:** GitHub (os alertas de biblioteca e os de segredo), Este
+  computador (o histórico do git e a auditoria do gerenciador de pacotes, que funcionam sem conta nenhuma), Provedor
+  e Site publicado (a visão de fora). De cada conexão: a situação (lida, desligada, não se aplica, ainda não
+  verificada), a data da última leitura, o que ela disse e as vulnerabilidades que vieram dela, com o link para o
+  cartão de cada uma. O Ronda não
   cria conta, não aceita termo, não instala nada e não muda configuração do seu repositório.
 - **O Claude descobre sozinho o que está ligado** e não pergunta nada. Uma leitura vale por sete dias: a inspeção
   seguinte não repete o trabalho.
@@ -225,7 +236,8 @@ Peça ao Claude "abre o painel do Ronda". Abrir o painel já é ao vivo: ningué
 - **O que faz:** ao abrir, a página busca o que está no ar (o `git fetch` da branch de produção) e, enquanto estiver
   visível, de 15 em 15 minutos; o botão "Atualizar agora" busca na hora. A linha do topo diz "Reflete o que está no
   ar · atualizado às 14:05". Se a busca falhar (sem internet, acesso que pede login), nada se apaga: a página
-  mantém o que tinha e diz o erro numa frase, na mesma linha.
+  mantém o que tinha e diz o erro numa frase, na mesma linha. A atualização não tira a pessoa da aba em que ela
+  está nem do ponto da página em que parou.
 - **Como funciona:** `ronda painel` sobe um servidor local do próprio Node, só em `127.0.0.1`, numa porta livre, com
   uma chave aleatória no endereço, e abre o navegador (o endereço também é impresso, para quem roda o Claude Code
   em outra máquina abrir com redirecionamento de porta). Ele recusa o pedido sem a chave e o que vier com outro

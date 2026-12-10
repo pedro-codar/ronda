@@ -79,7 +79,7 @@ verdade, cada classe que vale testada, a comprovação ao vivo feita. Rodada lar
   depois sem perder nada** (o que foi olhado fica no `.ronda/`, e o próximo `/ronda` retoma de onde parou). Com o
   mapa pronto, veja uma vez o que está ligado (`ronda conexao`: só descobrir e registrar cada conexão como ligada,
   desligada ou não se aplica, sem ler nada ainda e sem perguntar nada; [`CONEXOES.md`](CONEXOES.md)) e diga numa linha só
-  quantas fontes de fora o Ronda vai poder usar e que o painel mostra o que cada uma das outras destrava. Diga
+  quantas fontes de fora o Ronda vai poder usar e que a aba "Conexões" do painel mostra o que cada uma das outras destrava. Diga
   também, numa linha simples, que o Ronda é só para o sistema da própria pessoa, ou com autorização do dono, porque
   ele faz requisições de verdade para comprovar. Termine
   sugerindo a primeira área, como o `partes conferir` diz: "Sugiro começar por Cadastro e login, por onde quem
@@ -462,8 +462,8 @@ corrija F-NNN", "corrija as vulnerabilidades"):
      (a marca de teste de integração, a variável que os liga), para não quebrar a rodada de testes de quem não tem
      o ambiente.
    - **No mesmo commit do conserto**, e anotado no achado: `ronda achado muda F-NNN --teste <caminho do arquivo>
-     --nota "..."` (o arquivo precisa existir). O painel mostra, nas vulnerabilidades fechadas, quais estão
-     protegidas por teste e quais ficaram sem.
+     --nota "..."` (o arquivo precisa existir). O painel mostra, na aba "Fechadas", primeiro as que ficaram sem
+     teste automático (a correção pode ser desfeita sem ninguém perceber) e depois as protegidas por teste.
    - O que não cabe num teste do projeto (a configuração no painel do provedor, o arquivo público por engano)
      fica com `--sem-teste` e o motivo.
 5. **Diga como desfazer.** Toda correção leva o caminho de volta (a migration inversa, o commit a reverter, a
@@ -489,7 +489,7 @@ conserto no git (a branch da PR, a de produção; `git fetch` da branch, se for 
 correcao F-NNN --commit <hash>`. Sem commit nenhum, diga à pessoa que o conserto ainda não está no código.
 
 Quando a pessoa pedir o teste de uma vulnerabilidade que já fechou ("Ronda, escreva o teste de regressão das
-vulnerabilidades fechadas que ficaram sem teste", a frase do painel): é o passo 4 acima para cada uma (`ronda achado
+vulnerabilidades fechadas que ficaram sem teste", a frase da aba "Fechadas" do painel): é o passo 4 acima para cada uma (`ronda achado
 ver` mostra as fechadas e a evidência de cada), no framework que o projeto já usa, e `ronda achado muda F-NNN --teste
 <caminho> --nota "..."`.
 
@@ -540,6 +540,18 @@ Para mostrar o painel ("abre o painel do Ronda"), use `ronda painel` e diga numa
 produção e se atualiza enquanto estiver aberto. Ele imprime o endereço: passe-o à pessoa (quem usa o Claude Code em
 outra máquina abre com o redirecionamento de porta que o comando mostra). Se o painel disser que o acesso pede
 login, rode um `git fetch` na pasta do projeto com a pessoa, para o git guardar o acesso.
+
+O painel tem três abas, no topo, e abre na primeira. Diga à pessoa em qual está o que ela pediu:
+
+- **Painel:** o placar, as áreas com as regras do negócio e as vulnerabilidades abertas, cada uma no seu cartão, e
+  uma linha de resumo de cada uma das outras duas abas.
+- **Conexões:** o que as fontes de fora disseram, agrupadas pela fonte (GitHub, Este computador, Provedor, Site
+  publicado), e, das desligadas, o que cada uma destrava e o passo para ligar ([`CONEXOES.md`](CONEXOES.md)).
+- **Fechadas:** as vulnerabilidades já corrigidas: primeiro as que ficaram sem teste automático, com a frase pronta
+  para pedir o teste, depois as protegidas por teste.
+
+A vulnerabilidade citada numa conexão leva ao cartão dela na aba Painel. As abas funcionam igual no painel ao vivo
+e na foto, que não tem script.
 
 **Quando a pessoa não está na frente desta máquina**, o endereço ao vivo não serve: ele só abre aqui. É o caso de
 quem acompanha a sessão pelo celular ou pelo Remote Control, de uma sessão sem tela (`claude -p`, um servidor, um
