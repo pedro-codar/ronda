@@ -10,8 +10,8 @@ import { LockTimeoutError, withLock } from '../lock.ts';
 import { fraseDaLigacao, ligarCorrecoesPelaMarca, type Ligacao } from '../marca.ts';
 import { gitDe, gravarCodigoLido, lerCodigoLido, lerProducao, prepararCodigo, type CodigoLido, type OpcoesDoCodigo } from '../producao.ts';
 import { ConfigError } from '../projeto.ts';
+import { gravarPainel } from '../painel/arquivo.ts';
 import { arquivosDoEstado, projetoDe, type Projeto, type Saida } from './comum.ts';
-import { gravarPainel } from './situacao.ts';
 
 /** O projeto precisa ter sido inspecionado: sem .ronda/, não há painel para acompanhar. */
 export function projetoInspecionado(pasta: string | undefined): Projeto {

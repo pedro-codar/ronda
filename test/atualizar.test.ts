@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { fraseDoErro, lerAtualizacao, ondeDoRemoto, tipoDoErro } from '../plugin/src/atualizacao.ts';
 import { runAtualizar } from '../plugin/src/comandos/atualizar.ts';
 import { lerSituacao, type Situacao } from '../plugin/src/painel/dados.ts';
-import { linhaAoVivo, paginaDaSituacao } from '../plugin/src/painel/pagina.ts';
+import { atualizadoEm, COPIA_PARA_ENVIAR, linhaAoVivo, paginaDaSituacao } from '../plugin/src/painel/pagina.ts';
 import { lerCodigoLido } from '../plugin/src/producao.ts';
 import { abrirPasta } from '../plugin/src/projeto.ts';
 
@@ -74,7 +74,8 @@ test('atualizar: busca o ar, grava atualizacao.json e a foto, calado, sem nada f
   assert.equal(lerCodigoLido(p.dados)?.origem, 'producao');
   const html = readFileSync(join(p.dados, 'situacao.html'), 'utf8');
   assert.doesNotMatch(html, /<script/i);
-  assert.doesNotMatch(html, /http-equiv="refresh"/);
+  // O arquivo se recarrega sozinho (sem script): a recarga aponta para o próprio arquivo.
+  assert.ok(html.includes('<meta http-equiv="refresh" content="300; url=situacao.html">'));
   // A descoberta da branch não vai para .ronda/producao.json: a atualização só escreve em .ronda/dados.
   const foraDepois = arquivos(p.raiz).filter((f) => !f.startsWith('.ronda/dados/') && !f.startsWith('.git/'));
   assert.deepEqual(foraDepois, foraAntes);
@@ -97,12 +98,13 @@ test('atualizar: o fetch que falha não apaga nada, anota o erro e a foto o most
   assert.equal(depois.commit, lido.commit);
   assert.equal(depois.origem, 'producao');
   assert.ok(existsSync(join(depois.pasta, 'app', 'contas.ts')));
-  assert.match(readFileSync(join(p.dados, 'situacao.html'), 'utf8'), /<p class="foto"><b>Foto de [^<]+<\/b> · Não consegui ler o repositório[.:]/);
+  assert.match(readFileSync(join(p.dados, 'situacao.html'), 'utf8'), /<p class="foto" data-id="atualizado"><b>Atualizado em \d\d\/\d\d\/\d{4} às \d\d:\d\d<\/b> · Não consegui ler o repositório[.:]/);
   // Ao vivo: mantém a hora do último sucesso e diz o erro na mesma linha.
   const s = lerSituacao(abrirPasta(p.raiz), { agora: new Date('2026-12-05T15:05:00Z') });
   const linha = linhaAoVivo(s);
   assert.equal(linha.erro, true);
-  assert.equal(linha.texto, `Reflete o que está no ar · atualizado às ${hhmm('2026-12-05T14:05:00Z')} · ${erros[0]}`);
+  assert.equal(linha.texto, `Reflete o que está no ar · ${atualizadoEm('2026-12-05T14:05:00Z')} · ${erros[0]}`);
+  assert.equal(atualizadoEm('2026-12-05T14:05:00Z'), `Atualizado em ${ddmm('2026-12-05T14:05:00Z')}/2026 às ${hhmm('2026-12-05T14:05:00Z')}`);
   git(p.raiz, 'remote', 'set-url', 'origin', p.remoto);
   assert.equal(runAtualizar(p.raiz, { agora: new Date('2026-12-05T17:05:00Z') }, () => {}), 0);
   assert.equal(lerAtualizacao(p.dados)!.ultimo_erro, undefined);
@@ -184,9 +186,9 @@ function pagina(raiz: string, mexer?: (s: Situacao) => void, aoVivo?: { script: 
   return paginaDaSituacao(s, '', aoVivo);
 }
 
-test('a foto: "Foto de DD/MM, HH:MM" em destaque, como ver ao vivo, e nenhum script nem refresh', () => {
+test('a cópia para enviar (um arquivo só): "Atualizado em" em destaque, diz que não se atualiza sozinha, e nenhum script nem recarga', () => {
   const html = pagina(projetoDoPainel());
-  assert.match(html, new RegExp(`<p class="foto"><b>Foto de ${ddmm(AGORA.toISOString())}, ${hhmm(AGORA.toISOString())}</b><br><span class="pequeno">Para ver ao vivo, peça ao Claude “abre o painel do Ronda”\\.</span></p>`));
+  assert.ok(html.includes(`<p class="foto" data-id="atualizado"><b>Atualizado em ${ddmm(AGORA.toISOString())}/2026 às ${hhmm(AGORA.toISOString())}</b><br><span class="pequeno">${COPIA_PARA_ENVIAR}</span></p>`));
   assert.doesNotMatch(html, /<script/i);
   assert.doesNotMatch(html, /http-equiv="refresh"/);
   assert.match(html, /script-src 'none'/);

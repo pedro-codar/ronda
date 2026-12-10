@@ -1,9 +1,15 @@
 // A página do painel: um HTML só, com o CSS dentro e nada da internet. Duas formas:
-//   - a foto (.ronda/dados/situacao.html, fora do git do projeto, porque mostra vulnerabilidades): sem script, a CSP
-//     não deixa carregar nem rodar nada; no topo, "Foto de 05/12, 14:05" e como ver ao vivo;
-//   - ao vivo, servida pelo painel ao vivo (src/painel/servidor.ts): a mesma página com a linha "Reflete o que está
-//     no ar · atualizado às 14:05", o botão "Atualizar agora" e um script pequeno servido pelo próprio servidor
-//     (script-src 'self'), que busca o ar ao abrir e de 15 em 15 minutos e troca o conteúdo (#conteudo).
+//   - o arquivo (.ronda/dados/situacao.html, fora do git do projeto, porque mostra vulnerabilidades), que é o painel
+//     de todo dia: sem script, a CSP não deixa carregar nem rodar nada. A pessoa o deixa aberto numa aba do navegador
+//     e ele se recarrega sozinho de 5 em 5 minutos (um <meta http-equiv="refresh">, que não é script e não pede nada
+//     à CSP). No topo, "Atualizado em 10/12/2026 às 14:32": a hora em que o arquivo foi gravado
+//     (src/painel/arquivo.ts). Aqui cada aba é um arquivo (ARQUIVO_DA_ABA), pelo motivo abaixo;
+//   - a cópia para enviar (um arquivo só, com as três abas dentro e sem recarga), para quem não está nesta máquina.
+//     É a página sem modo nenhum, a "foto" das versões anteriores;
+//   - ao vivo, servida pelo painel ao vivo (src/painel/servidor.ts), para acompanhar uma inspeção em andamento: a
+//     mesma página com a linha "Reflete o que está no ar · Atualizado em 10/12/2026 às 14:32" (a hora da última
+//     leitura do ar), o botão "Atualizar agora" e um script pequeno servido pelo próprio servidor (script-src
+//     'self'), que busca o ar ao abrir e de 15 em 15 minutos e troca o conteúdo (#conteudo).
 //
 // De cima para baixo: o cabeçalho (o projeto, a última inspeção e o que está no ar) e, logo abaixo, três abas:
 //   - Painel (a que abre): os avisos, só quando existem (entre eles, as correções que ainda não estão no ar); a linha
@@ -24,6 +30,13 @@
 // Painel. Assim o link de uma vulnerabilidade (#achado-F-001) abre a aba em que o cartão dela está, no cartão, sem
 // script. Com rádio e rótulo isso não funcionaria: a âncora não troca de aba. No navegador sem `:has()`, as três
 // seções aparecem uma abaixo da outra, como antes das abas; na impressão, também.
+//
+// No arquivo que se recarrega sozinho, a aba não pode morar no endereço (#conexoes): com um # no endereço, o navegador
+// trata a recarga do <meta refresh> como um salto para a âncora e não lê o arquivo de novo (conferido no Chrome, por
+// file://); e a recarga para o endereço sem o # volta para a primeira aba. Por isso, ali, cada aba é um arquivo: o
+// mesmo conteúdo inteiro nos três, cada um mostrando a sua seção, com os links das abas e os links para o que está em
+// outra aba apontando para o arquivo dela, e a recarga apontando para o próprio arquivo, sem #. A recarga mantém a
+// aba (é o arquivo) e a rolagem; o cartão aberto fecha (o navegador não guarda isso, e sem script não há como).
 //
 // Tudo o que vem dos dados passa por `texto()`: tira segredo e escapa o HTML. Com a pessoa, as palavras são
 // "vulnerabilidade" e "comprovação". O mapa do negócio e o aprendizado continuam em .ronda/, fora da página.
@@ -49,6 +62,11 @@ export function dataBr(iso: string): string {
   return `${p(t.getDate())}/${p(t.getMonth() + 1)}/${t.getFullYear()} ${p(t.getHours())}:${p(t.getMinutes())}`;
 }
 export const dia = (iso: string): string => dataBr(iso.slice(0, 10));
+/** "Atualizado em 10/12/2026 às 14:32", na hora local da máquina: o topo do painel, no arquivo e ao vivo. */
+export function atualizadoEm(iso: string): string {
+  const [data, hora] = dataBr(new Date(iso).toISOString()).split(' ');
+  return `Atualizado em ${data} às ${hora}`;
+}
 export const plural = (n: number, um: string, varios: string): string => `${n} ${n === 1 ? um : varios}`;
 
 export const GRAVIDADE: Record<string, string> = { critico: 'Crítica', alto: 'Alta', medio: 'Média', baixo: 'Baixa' };
@@ -98,6 +116,11 @@ export const ABAS = [
   { id: 'conexoes', nome: 'Conexões' },
   { id: 'fechadas', nome: 'Fechadas' },
 ] as const;
+
+export type Aba = (typeof ABAS)[number]['id'];
+
+/** No painel em arquivo, cada aba é um arquivo de .ronda/dados/ (o primeiro é o que a pessoa abre). */
+export const ARQUIVO_DA_ABA: Readonly<Record<Aba, string>> = { painel: 'situacao.html', conexoes: 'situacao-conexoes.html', fechadas: 'situacao-fechadas.html' };
 
 /** A âncora do cartão de um achado (na aba Painel), a da linha de uma fechada e a de uma conexão. */
 export const ancoraDoAchado = (id: string): string => `achado-${esc(id)}`;
@@ -462,7 +485,7 @@ function abaDasFechadas(f: Situacao['fechadas'] | undefined): string {
 }
 
 /** As abas: três links, logo abaixo do cabeçalho. O número curto de cada uma aparece só quando ajuda. */
-function abas(s: Situacao): string {
+function abas(s: Situacao, arquivo?: Aba): string {
   // O rótulo de cada aba conta as vulnerabilidades em aberto cujo cartão está nela: as duas somadas dão o placar.
   const conexoes = contaDasConexoes(s.conexoes);
   const abertas = s.numeros.vulnerabilidades - (s.conexoes?.abertas?.vulnerabilidades ?? 0);
@@ -471,7 +494,7 @@ function abas(s: Situacao): string {
     conexoes: conexoes.texto,
     fechadas: contaDasFechadas(s.fechadas),
   };
-  return `<nav class="abas" aria-label="Seções do painel">${ABAS.map((a) => `<a class="aba" href="#${a.id}" data-aba="${a.id}">${esc(a.nome)}${conta[a.id] ? ` <span class="aba-n${a.id === 'conexoes' && conexoes.grave ? ' grave' : ''}">${esc(conta[a.id])}</span>` : ''} <span class="aba-atual">${esc(ABA_ABERTA)}</span></a>`).join('')}</nav>`;
+  return `<nav class="abas" aria-label="Seções do painel">${ABAS.map((a) => `<a class="aba" href="#${a.id}" data-aba="${a.id}"${a.id === arquivo ? ' aria-current="page"' : ''}>${esc(a.nome)}${conta[a.id] ? ` <span class="aba-n${a.id === 'conexoes' && conexoes.grave ? ' grave' : ''}">${esc(conta[a.id])}</span>` : ''} <span class="aba-atual">${esc(ABA_ABERTA)}</span></a>`).join('')}</nav>`;
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -537,39 +560,50 @@ function cabecalhoDoAr(s: Situacao, aoVivo: boolean): string {
     const deOnde = `<details class="de-onde"><summary>de onde vem</summary>${texto(s.ar.frase)}</details>`;
     // Ao vivo, a linha de cima já diz "Reflete o que está no ar".
     if (aoVivo) return `<div class="ar">${s.ar.publicadoEm ? `Versão publicada em ${esc(dataBr(s.ar.publicadoEm))}. ` : ''}${deOnde}</div>`;
-    return `<div class="ar">Reflete o que está no ar${s.ar.publicadoEm ? ` (publicado em ${esc(dataBr(s.ar.publicadoEm))})` : ''}. ${deOnde}</div>`;
+    // No arquivo, o "Atualizado em" do topo é a hora da gravação; quando o ar foi lido pela última vez fica dito aqui.
+    const lido = c.fetch_ok_em ?? c.lido_em;
+    const quando = [lido ? `lido em ${esc(dataBr(lido))}` : '', s.ar.publicadoEm ? `publicado em ${esc(dataBr(s.ar.publicadoEm))}` : ''].filter(Boolean).join(', ');
+    return `<div class="ar">Reflete o que está no ar${quando ? ` (${quando})` : ''}. ${deOnde}</div>`;
   }
   return `<p class="ar">${texto(s.ar.frase)}</p>`;
 }
 
-/** A hora de uma data, curta: "14:05" no mesmo dia de `referencia`; "04/12, 14:05" em outro. */
-export function horaCurta(iso: string, referencia: string): string {
-  const t = new Date(iso);
-  const r = new Date(referencia);
-  const p = (n: number) => String(n).padStart(2, '0');
-  const hora = `${p(t.getHours())}:${p(t.getMinutes())}`;
-  const mesmoDia = t.getFullYear() === r.getFullYear() && t.getMonth() === r.getMonth() && t.getDate() === r.getDate();
-  return mesmoDia ? hora : `${p(t.getDate())}/${p(t.getMonth() + 1)}, ${hora}`;
-}
+/** O pedido para abrir o painel (o arquivo) e o pedido para acompanhar ao vivo: só este sobe o servidor. */
+export const PEDIDO_DO_PAINEL = 'abre o painel do Ronda';
+export const PEDIDO_AO_VIVO = 'abre o painel do Ronda ao vivo';
 
-/** A hora com o dia, sempre: "05/12, 14:05". */
-const horaComDia = (iso: string): string => horaCurta(iso, '1970-01-01T00:00:00Z');
+/** De quanto em quanto tempo o arquivo aberto no navegador se recarrega sozinho, em segundos. */
+export const RECARGA_DO_ARQUIVO_S = 300;
 
-/** O pedido para ver ao vivo, na foto. */
-export const PEDIDO_AO_VIVO = 'abre o painel do Ronda';
+/**
+ * A recarga do arquivo de uma aba: aponta para o próprio arquivo, sem #. Assim ela lê o arquivo de novo mesmo quando
+ * a pessoa chegou por um link para um cartão (com # no endereço, a recarga sem destino não recarrega nada), e a aba
+ * continua a mesma, porque a aba é o arquivo. Não é script: a CSP do arquivo não muda.
+ */
+export const metaDaRecarga = (aba: Aba): string => `<meta http-equiv="refresh" content="${RECARGA_DO_ARQUIVO_S}; url=${ARQUIVO_DA_ABA[aba]}">`;
 
-/** O destaque da foto (situacao.html): de quando é, e como ver ao vivo. */
-function destaqueDaFoto(s: Situacao): string {
+/** O que o arquivo diz de si, logo abaixo do "Atualizado em", e o que a cópia para enviar diz. */
+export const COMO_O_ARQUIVO_SE_ATUALIZA = `Esta página se recarrega sozinha a cada ${RECARGA_DO_ARQUIVO_S / 60} minutos e continua na mesma aba. Na recarga, os cartões abertos se fecham.`;
+export const COPIA_PARA_ENVIAR = 'Esta é uma cópia do painel num arquivo só, feita para enviar: ela não se atualiza sozinha.';
+
+/**
+ * O destaque do topo, fora do ao vivo: quando o arquivo foi gravado e, no painel em arquivo, como ele se atualiza e
+ * como acompanhar ao vivo; na cópia para enviar, que ela não se atualiza.
+ */
+function destaqueDoArquivo(s: Situacao, arquivo?: Aba): string {
   const e = s.atualizacao.erro;
-  return `<p class="foto"><b>Foto de ${esc(horaComDia(s.atualizacao.em))}</b>${e ? ` · ${texto(fraseDoErro(e))}` : ''}<br><span class="pequeno">Para ver ao vivo, peça ao Claude “${esc(PEDIDO_AO_VIVO)}”.</span></p>`;
+  const comoSeAtualiza = arquivo ? `${esc(COMO_O_ARQUIVO_SE_ATUALIZA)} Para acompanhar uma inspeção ao vivo, peça ao Claude “${esc(PEDIDO_AO_VIVO)}”.` : esc(COPIA_PARA_ENVIAR);
+  return `<p class="foto" data-id="atualizado"><b>${esc(atualizadoEm(s.geradoEm))}</b>${e ? ` · ${texto(fraseDoErro(e))}` : ''}<br><span class="pequeno">${comoSeAtualiza}</span></p>`;
 }
 
-/** A linha do painel ao vivo, depois de buscar o ar: "Reflete o que está no ar · atualizado às 14:05", e o erro. */
+/**
+ * A linha do painel ao vivo, depois de buscar o ar: "Reflete o que está no ar · Atualizado em 10/12/2026 às 14:32" (a
+ * hora da última leitura do ar que deu certo), e o erro.
+ */
 export function linhaAoVivo(s: Situacao): { texto: string; erro: boolean } {
   const e = s.atualizacao.erro;
   if (s.ar.codigo?.origem !== 'producao') return { texto: mascarar(e ? fraseDoErro(e) : s.ar.frase), erro: true };
-  const h = horaCurta(s.atualizacao.em, s.geradoEm);
-  const base = `Reflete o que está no ar · atualizado ${h.includes('/') ? 'em' : 'às'} ${h}`;
+  const base = `Reflete o que está no ar · ${atualizadoEm(s.atualizacao.em)}`;
   return e ? { texto: `${base} · ${mascarar(fraseDoErro(e))}`, erro: true } : { texto: base, erro: false };
 }
 
@@ -654,11 +688,15 @@ const CSS = `
   .secao { display:flex; flex-direction:column; gap:16px; scroll-margin-top:100vh; } .secao:focus { outline:none; }
   [id^="achado-"], [id^="conexao-"], [id^="fechada-"] { scroll-margin-top:84px; }
   details.item:target, ul.conx > li:target, ul.fech > li:target { outline:2px solid var(--destaque); outline-offset:2px; }
+  .conteudo[data-aba] > .secao { display:none; }
+  .conteudo[data-aba="painel"] > #painel, .conteudo[data-aba="conexoes"] > #conexoes, .conteudo[data-aba="fechadas"] > #fechadas { display:flex; }
+  .conteudo[data-aba="painel"] .aba[data-aba="painel"], .conteudo[data-aba="conexoes"] .aba[data-aba="conexoes"], .conteudo[data-aba="fechadas"] .aba[data-aba="fechadas"] { color:var(--texto); background:var(--cartao); border-color:var(--borda); box-shadow:inset 0 2px 0 var(--destaque); }
+  .conteudo[data-aba="painel"] .aba[data-aba="painel"] .aba-atual, .conteudo[data-aba="conexoes"] .aba[data-aba="conexoes"] .aba-atual, .conteudo[data-aba="fechadas"] .aba[data-aba="fechadas"] .aba-atual { display:block; position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
   @supports selector(:has(*)) {
-    .secao { display:none; }
-    .secao-b:target, .secao-b:has(:target), .conteudo:not(:has(.secao-b:target, .secao-b :target)) > #painel { display:flex; }
-    .conteudo:not(:has(.secao-b:target, .secao-b :target)) .aba[data-aba="painel"], .conteudo:has(#conexoes:target, #conexoes :target) .aba[data-aba="conexoes"], .conteudo:has(#fechadas:target, #fechadas :target) .aba[data-aba="fechadas"] { color:var(--texto); background:var(--cartao); border-color:var(--borda); box-shadow:inset 0 2px 0 var(--destaque); }
-    .conteudo:not(:has(.secao-b:target, .secao-b :target)) .aba[data-aba="painel"] .aba-atual, .conteudo:has(#conexoes:target, #conexoes :target) .aba[data-aba="conexoes"] .aba-atual, .conteudo:has(#fechadas:target, #fechadas :target) .aba[data-aba="fechadas"] .aba-atual { display:block; position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+    .conteudo:not([data-aba]) > .secao { display:none; }
+    .conteudo:not([data-aba]) > .secao-b:target, .conteudo:not([data-aba]) > .secao-b:has(:target), .conteudo:not([data-aba]):not(:has(.secao-b:target, .secao-b :target)) > #painel { display:flex; }
+    .conteudo:not([data-aba]):not(:has(.secao-b:target, .secao-b :target)) .aba[data-aba="painel"], .conteudo:not([data-aba]):has(#conexoes:target, #conexoes :target) .aba[data-aba="conexoes"], .conteudo:not([data-aba]):has(#fechadas:target, #fechadas :target) .aba[data-aba="fechadas"] { color:var(--texto); background:var(--cartao); border-color:var(--borda); box-shadow:inset 0 2px 0 var(--destaque); }
+    .conteudo:not([data-aba]):not(:has(.secao-b:target, .secao-b :target)) .aba[data-aba="painel"] .aba-atual, .conteudo:not([data-aba]):has(#conexoes:target, #conexoes :target) .aba[data-aba="conexoes"] .aba-atual, .conteudo:not([data-aba]):has(#fechadas:target, #fechadas :target) .aba[data-aba="fechadas"] .aba-atual { display:block; position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
     details.area:has(:target) { border-color:var(--destaque); }
   }
   .resumos { display:grid; gap:8px; }
@@ -696,12 +734,41 @@ export interface ModoAoVivo {
   script: string;
 }
 
-/** A CSP de cada forma: a foto não roda nada; ao vivo, só o script do próprio servidor, e só fala com ele. */
+/** A CSP de cada forma: o arquivo não roda nada; ao vivo, só o script do próprio servidor, e só fala com ele. */
 export const CSP_DA_FOTO = "default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src data:";
 export const CSP_AO_VIVO = "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'";
 
-/** Tudo abaixo do cabeçalho: o que o painel ao vivo troca depois de cada busca. */
-export function conteudoDoPainel(s: Situacao, versao = '', aoVivo = false): string {
+/**
+ * No painel em arquivo, os links internos passam a dizer o arquivo da aba de destino: o link de uma aba vira o
+ * arquivo dela, e o link para um cartão que está em outra aba vira "arquivo#cartão". O link para algo da própria aba
+ * continua só com o #. O que os dados trazem não entra aqui: todo texto passa por `texto()`, que escapa as aspas.
+ */
+function linksEntreArquivos(html: string, aba: Aba): string {
+  const inicio = ABAS.map((a) => ({ aba: a.id, em: html.search(new RegExp(`<section class="secao[^"]*" id="${a.id}"`)) })).filter((x) => x.em >= 0);
+  const fim = html.indexOf('<footer');
+  const onde = new Map<string, Aba>();
+  inicio.forEach((x, i) => {
+    const pedaco = html.slice(x.em, inicio[i + 1]?.em ?? (fim < 0 ? html.length : fim));
+    for (const m of pedaco.matchAll(/\sid="([^"]+)"/g)) if (!onde.has(m[1]!)) onde.set(m[1]!, x.aba);
+  });
+  return html.replace(/href="#([^"]+)"/g, (tudo, id: string) => {
+    const a = onde.get(id);
+    if (!a) return tudo;
+    if (id === a) return `href="${ARQUIVO_DA_ABA[a]}"`;
+    return a === aba ? tudo : `href="${ARQUIVO_DA_ABA[a]}#${id}"`;
+  });
+}
+
+/**
+ * Tudo abaixo do cabeçalho: o que o painel ao vivo troca depois de cada busca. Com `arquivo`, é o conteúdo do arquivo
+ * daquela aba (os links trocam de arquivo).
+ */
+export function conteudoDoPainel(s: Situacao, versao = '', aoVivo = false, arquivo?: Aba): string {
+  const html = conteudoInteiro(s, versao, aoVivo, arquivo);
+  return arquivo ? linksEntreArquivos(html, arquivo) : html;
+}
+
+function conteudoInteiro(s: Situacao, versao: string, aoVivo: boolean, arquivo?: Aba): string {
   const n = s.numeros;
   const avisos = [
     ...s.avisos.map((a) => `<div class="aviso">${texto(a)}</div>`),
@@ -723,7 +790,7 @@ export function conteudoDoPainel(s: Situacao, versao = '', aoVivo = false): stri
     <p class="pequeno">${s.ultimaInspecao ? `Última inspeção em ${esc(dataBr(s.ultimaInspecao))}` : 'Ainda sem inspeção'} · Este painel é só de consulta: as correções e as inspeções são feitas pelo Claude Code.</p>
     ${cabecalhoDoAr(s, aoVivo)}
   </div>
-  ${abas(s)}
+  ${abas(s, arquivo)}
   <section class="secao" id="painel" data-id="painel" tabindex="-1" aria-label="Painel">
   ${avisos}
   ${publicacao}
@@ -759,11 +826,17 @@ export function conteudoDoPainel(s: Situacao, versao = '', aoVivo = false): stri
   <footer class="pequeno"><p class="limite">${esc(AVISO_DO_LIMITE)}</p>Gerado pelo Ronda${versao ? ` ${esc(versao.replace(/^ronda /, ''))}` : ''} em ${esc(dataBr(s.geradoEm))}. Esta página fica só nesta máquina.</footer>`;
 }
 
-/** A página inteira: a foto (sem `aoVivo`) ou a página ao vivo, com a linha, o botão e o script. */
-export function paginaDaSituacao(s: Situacao, versao = '', aoVivo?: ModoAoVivo): string {
+/**
+ * A página inteira, em uma de três formas:
+ *   - com `arquivo`: o arquivo daquela aba do painel em arquivo, que se recarrega sozinho;
+ *   - com `aoVivo`: a página ao vivo, com a linha, o botão e o script (ela não leva a recarga: quem a atualiza é o
+ *     script, sem tirar a pessoa de onde está);
+ *   - sem nenhum dos dois: a cópia para enviar, um arquivo só com as três abas dentro, sem recarga.
+ */
+export function paginaDaSituacao(s: Situacao, versao = '', aoVivo?: ModoAoVivo, arquivo?: Aba): string {
   const topo = aoVivo
     ? `<div class="vivo"><span class="vivo-estado" id="estado" role="status">${esc(BUSCANDO)}</span><button type="button" class="botao" id="atualizar">Atualizar agora</button></div>`
-    : destaqueDaFoto(s);
+    : destaqueDoArquivo(s, arquivo);
   return `<!doctype html>
 <html lang="pt-BR">
 <head>
@@ -771,7 +844,7 @@ export function paginaDaSituacao(s: Situacao, versao = '', aoVivo?: ModoAoVivo):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="${aoVivo ? CSP_AO_VIVO : CSP_DA_FOTO}">
 <meta name="referrer" content="no-referrer">
-<title>Segurança do sistema: ${esc(mascarar(s.projeto))}</title>
+${arquivo && !aoVivo ? `${metaDaRecarga(arquivo)}\n` : ''}<title>Segurança do sistema: ${esc(mascarar(s.projeto))}</title>
 <style>${CSS}</style>
 ${aoVivo ? `<script src="${esc(aoVivo.script)}" defer></script>\n` : ''}</head>
 <body>
@@ -780,8 +853,8 @@ ${aoVivo ? `<script src="${esc(aoVivo.script)}" defer></script>\n` : ''}</head>
     <h1>${texto(s.projeto)}</h1>
     ${topo}
   </header>
-  <div class="conteudo" id="conteudo">
-  ${conteudoDoPainel(s, versao, Boolean(aoVivo))}
+  <div class="conteudo" id="conteudo"${arquivo && !aoVivo ? ` data-aba="${arquivo}"` : ''}>
+  ${conteudoDoPainel(s, versao, Boolean(aoVivo), aoVivo ? undefined : arquivo)}
   </div>
 </main>
 </body>
