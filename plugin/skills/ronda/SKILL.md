@@ -441,7 +441,8 @@ para a rodada; no fim, diga numa linha quantas propostas gravou. Área sem nenhu
 Continua legível: os achados antigos aparecem no painel (os provados contam como comprovados), as áreas do mapa
 antigo valem até existir o `partes.json` (ao montá-lo, use os mesmos ids: o `partes conferir` os mostra, e o
 histórico de cada área continua ligado a eles), as evidências antigas ficam onde estão, só para leitura, e a
-autorização antiga vale como o sim. O resto da 0.x (perfil, cenário, pistas, laboratório, agenda) não é mais
-usado: não apague, só ignore.
+autorização antiga vale como o sim. O resto da 0.x (perfil, cenário, pistas, laboratório, agenda) o Ronda não usa
+mais: não apague. A exceção é o cenário (`.ronda/cenario/`), quando o sistema não tem como criar as duas empresas de
+teste: ele vale como os dados de exemplo do projeto (passo 7), rodado só na cópia local, como qualquer seed.
 
 `ronda versao` diz a versão; `ronda ajuda`, todos os comandos.
