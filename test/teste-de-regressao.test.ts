@@ -9,7 +9,7 @@ import { addFinding, caminhoDoTeste, changeFinding, FindingError, loadFindingSta
 import { montarBrief } from '../plugin/src/brief.ts';
 import { rodar } from '../plugin/src/cli.ts';
 import { lerSituacao } from '../plugin/src/painel/dados.ts';
-import { FRASES, paginaDaSituacao, PROTEGIDA_POR_TESTE, SEM_TESTE, TITULO_DAS_FECHADAS } from '../plugin/src/painel/pagina.ts';
+import { FRASES, NENHUMA_FECHADA, paginaDaSituacao, PARA_QUE_SERVEM_AS_FECHADAS, PROTEGIDA_POR_TESTE, SEM_TESTE, TITULO_DAS_FECHADAS } from '../plugin/src/painel/pagina.ts';
 import { abrirPasta } from '../plugin/src/projeto.ts';
 import { evidenciaDeTeste } from './apoio.ts';
 
@@ -120,8 +120,12 @@ test('o painel: as vulnerabilidades fechadas, as protegidas por teste e as sem t
   const b = comprovada(p, 'rota boletim', 'Um aluno vê o boletim de outro aluno');
   const c = comprovada(p, 'rota turma', 'Um aluno vê a turma de outro aluno');
   const d = comprovada(p, 'rota mural', 'Um aluno apaga o aviso de outro aluno');
-  // sem nenhuma fechada, a seção não aparece
-  assert.ok(!paginaDaSituacao(lerSituacao(abrirPasta(p.raiz), { agora, semGit: true })).includes(TITULO_DAS_FECHADAS));
+  // sem nenhuma fechada, a aba diz isso numa frase, sem lista, sem pedido e sem número no rótulo
+  const vazia = paginaDaSituacao(lerSituacao(abrirPasta(p.raiz), { agora, semGit: true }));
+  assert.ok(vazia.includes(NENHUMA_FECHADA));
+  assert.doesNotMatch(vazia, /data-id="fechada:|data-id="fechadas:/);
+  assert.ok(!vazia.includes(FRASES.testes));
+  assert.match(vazia, /<a class="aba" href="#fechadas" data-aba="fechadas">Fechadas <span class="aba-atual">/);
   fechar(p, a.id, 'rota notas', '--teste', 'test/notas.test.js');
   fechar(p, b.id, 'rota boletim', '--teste', 'test/boletim.test.js');
   fechar(p, c.id, 'rota turma', '--sem-teste', 'o projeto não tem framework de teste');
@@ -143,8 +147,21 @@ test('o painel: as vulnerabilidades fechadas, as protegidas por teste e as sem t
   assert.ok(s.fechadas.lista.every((x) => x.area === 'Notas' && /^\d{4}-\d{2}-\d{2}$/.test(x.fechadaEm)));
   assert.equal(s.numeros.vulnerabilidades, 0);
   const html = paginaDaSituacao(s);
-  assert.match(html, new RegExp(`<h2>${TITULO_DAS_FECHADAS}</h2>`));
-  assert.match(html, /4 vulnerabilidades já foram fechadas: 1 está protegida por um teste de regressão nos testes do seu projeto e 3 ficaram sem teste\./);
+  assert.match(html, new RegExp(`<h2 id="t-fechadas">${TITULO_DAS_FECHADAS}</h2>`));
+  // No topo da aba, para que ela serve; depois, primeiro as sem teste (com a frase pronta) e só então as protegidas.
+  assert.ok(html.includes(PARA_QUE_SERVEM_AS_FECHADAS) && !html.includes(NENHUMA_FECHADA));
+  assert.match(PARA_QUE_SERVEM_AS_FECHADAS, /guardadas por um teste automático.*se alguém desfizer a correção, ele falha antes de a mudança ir para o ar.*pode ser desfeita sem ninguém perceber/s);
+  const [semTeste, pedido, protegidas] = ['data-id="fechadas:sem-teste"', FRASES.testes, 'data-id="fechadas:protegidas"'].map((t) => html.indexOf(t)) as [number, number, number];
+  assert.ok(semTeste > 0 && semTeste < pedido && pedido < protegidas, `${semTeste} ${pedido} ${protegidas}`);
+  assert.match(html, /<h3>Podem ser desfeitas sem ninguém perceber \(3\)<\/h3>/);
+  assert.match(html, /<h3>Guardadas por um teste automático \(1\)<\/h3>/);
+  for (const [id, grupo] of [[a.id, protegidas], [b.id, semTeste], [c.id, semTeste], [d.id, semTeste]] as const) {
+    const onde = html.indexOf(`data-id="fechada:${id}"`);
+    assert.ok(grupo === protegidas ? onde > protegidas : onde > semTeste && onde < protegidas, id);
+  }
+  // O rótulo da aba diz quantas ficaram sem teste, e a aba Painel tem uma linha só, que leva à aba.
+  assert.match(html, /<a class="aba" href="#fechadas" data-aba="fechadas">Fechadas <span class="aba-n">3 sem teste<\/span>/);
+  assert.match(html, /<a class="resumo" href="#fechadas" data-id="resumo:fechadas"><b>Fechadas<\/b><span>4 vulnerabilidades corrigidas · 3 correções podem ser desfeitas sem ninguém perceber<\/span>/);
   const item = (id: string) => new RegExp(`data-id="fechada:${id}"[^\\n]*`).exec(html)?.[0] ?? '';
   assert.ok(item(a.id).includes(PROTEGIDA_POR_TESTE) && item(a.id).includes('<code>test/notas.test.js</code>'), item(a.id));
   assert.ok(item(b.id).includes(SEM_TESTE) && item(b.id).includes('não está mais no projeto'), item(b.id));

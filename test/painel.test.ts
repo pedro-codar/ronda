@@ -9,7 +9,7 @@ import { addFinding, DANGERS, O_QUE_DEFINE_A_GRAVIDADE, registrarCorrecao } from
 import { registrarOlhadas } from '../plugin/src/cobertura.ts';
 import { runSituacao } from '../plugin/src/comandos/situacao.ts';
 import { lerSituacao } from '../plugin/src/painel/dados.ts';
-import { AVISO_DO_LIMITE, FRASES, paginaDaSituacao, texto } from '../plugin/src/painel/pagina.ts';
+import { AVISO_DO_LIMITE, FRASES, NENHUMA_FECHADA, paginaDaSituacao, texto } from '../plugin/src/painel/pagina.ts';
 import { aprender } from '../plugin/src/aprendizado.ts';
 import { autorizar } from '../plugin/src/autorizacao.ts';
 import { novaPendencia } from '../plugin/src/pendencias.ts';
@@ -110,7 +110,10 @@ test('os três cartões, o aviso das correções fora do ar, o status de cada á
   assert.match(html, /<p class="publicacao">1 vulnerabilidade corrigida no código ainda não está no ar\.<\/p>/);
   assert.match(html, /<span class="nome">Pagamentos<\/span><span class="chip-velha">1 correção ainda não está no ar<\/span>/);
   assert.equal((html.match(/ainda não está no ar<\/span>/g) ?? []).length, 1);
-  assert.doesNotMatch(html, /corrigidas?, aguardando publicação|Evolução|Negócio conhecido|Vulnerabilidades fechadas/);
+  assert.doesNotMatch(html, /corrigidas?, aguardando publicação|Evolução|Negócio conhecido/);
+  // Sem nenhuma fechada, a aba Fechadas diz isso numa frase, e a aba Painel não ganha linha de resumo dela.
+  assert.ok(html.includes(NENHUMA_FECHADA));
+  assert.doesNotMatch(html, /data-id="resumo:fechadas"|data-id="fechada:/);
   // Tudo fechado ao abrir, mesmo a primeira área vulnerável.
   assert.doesNotMatch(html, /<details[^>]*\sopen/);
 });
@@ -269,7 +272,8 @@ test('o painel enxuto: o ar no topo, o sim que falta, os três cartões, as áre
   assert.match(html, /<b>50%<\/b><span>sistema conferido<\/span>/);
   assert.match(html, /<span>1 de 2 partes do sistema<\/span><span class="extra">1 ficou de fora, com o motivo anotado<\/span>/);
   assert.doesNotMatch(html, /nesta rodada/);
-  // As áreas sem abas e sem script; a regra da área fica, com o que a marca quer dizer.
+  // As áreas sem abas próprias, e a página sem rádio, sem rótulo de formulário e sem script (as abas do topo são
+  // links, em test/abas.test.ts); a regra da área fica, com o que a marca quer dizer.
   assert.doesNotMatch(html, /type="radio"|<label|<script|onclick|javascript:/i);
   assert.match(html, /<li class="regra r-nao-testada"><span class="marca" title="ainda não testada">○<\/span><span>Um aluno nunca vê a nota de outro aluno\.<\/span>/);
   // O negócio e o aprendizado ficam em .ronda/, fora da página; no lugar, uma linha.
