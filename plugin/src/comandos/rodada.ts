@@ -8,7 +8,9 @@
 //                                 herdam a olhada anterior. --tudo olha a área inteira de novo.
 //   olhei  --arquivo <json>       registra o que foi olhado: [{ parte, resultado, nota, achados }]. Só com a rodada
 //                                 aberta: sem ela, recusa (a olhada solta não conta como inspeção da área)
-//   olhei  --parte X --resultado R --nota "..." [--achado F-NNN]
+//   olhei  --parte X --resultado R --nota "..." [--achado F-NNN] [--conexao <id>] [--visto-no-ar "..."]
+//                                 nao-deu-para-ver: a proteção depende do que não está no repositório, com a conexão
+//                                 que resolveria; a parte que depende do provedor só sai limpa com --visto-no-ar
 //   falta                         as partes do escopo que ainda não foram olhadas nem puladas
 //   fechar [--sem-comprovar "…"]  recusa (código 6) enquanto faltar parte, e enquanto houver achado da rodada sem
 //                                 comprovação ao vivo sem motivo (sem a resposta à pergunta única, ou com o sim e
@@ -20,7 +22,8 @@ import { estaAberto, ehSuspeita, loadInspections, nivelDe, whoIsRunning, type Ni
 import { lerAprendizado } from '../aprendizado.ts';
 import { lerAutorizacao, lerRecusa, PERGUNTA_DA_AUTORIZACAO } from '../autorizacao.ts';
 import { contaEmTexto, contasDaRodada, contasNoSistema, contasSemRegistro, lerContas } from '../contas.ts';
-import { faltamNaRodada, fraseDaRetomada, gravarInspecao, lerCobertura, lerRodada, normalizarItem, partesDoEscopo, partesHerdadas, percentualConferido, proximaArea, registrarOlhadas, type ItemOlhado, type RodadaAberta } from '../cobertura.ts';
+import { definicaoDe } from '../conexoes.ts';
+import { faltamNaRodada, fraseDaRetomada, gravarInspecao, lerCobertura, lerRodada, NAO_DEU_PARA_VER, normalizarItem, olhadaQueVale, partesDoEscopo, partesHerdadas, percentualConferido, proximaArea, registrarOlhadas, type ItemOlhado, type RodadaAberta } from '../cobertura.ts';
 import { lerEvidencias } from '../evidencia.ts';
 import { mascarar } from '../guard.ts';
 import { writeFileAtomic } from '../lock.ts';
@@ -41,6 +44,10 @@ export interface OpcoesDaRodada {
   resultado?: string;
   nota?: string;
   achados?: string[];
+  /** No olhei: a conexão que resolveria o "não deu para ver". */
+  conexao?: string;
+  /** No olhei: como a configuração do provedor foi vista no ar. */
+  vistoNoAr?: string;
   /** No fechar: por que a rodada termina sem comprovação ao vivo (o sistema não está no ar). */
   semComprovar?: string;
   /** No abrir: olha a área inteira de novo, mesmo a desatualizada (sem herdar as partes que não mudaram). */
@@ -117,6 +124,8 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
       if (herdadasAgora.length)
         out(`Reinspeção do que mudou no ar: ${plural(herdadasAgora.length, 'parte não mudou', 'partes não mudaram')} desde a última olhada e ${herdadasAgora.length === 1 ? 'fica' : 'ficam'} com o resultado de antes (${herdadasAgora.slice(0, 8).join(', ')}${herdadasAgora.length > 8 ? ', ...' : ''}). Para olhar a área inteira de novo: "rodada abrir --area <área> --tudo".`);
       out('A comprovação ao vivo faz parte desta rodada: com o sistema no ar, a pergunta única (se ainda não foi feita) e as evidências antes do fechar.');
+      const dependem = escopo.filter((x) => x.provedor?.trim());
+      if (dependem.length) out(`${plural(dependem.length, 'parte desta rodada depende', 'partes desta rodada dependem')} do que está ligado no provedor (${dependem.map((x) => x.id).slice(0, 8).join(', ')}${dependem.length > 8 ? ', ...' : ''}): só ${dependem.length === 1 ? 'sai' : 'saem'} "sem-vulnerabilidade" com "visto_no_ar"; sem como ver, "nao-deu-para-ver" com a conexão que resolveria.`);
       if (c?.origem === 'producao') out(`Leia o código do que está no ar, em ${c.pasta}.`);
       const jaTem = contasNoSistema(lerContas(p.arquivos.contas));
       out(
@@ -129,18 +138,27 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
     case 'olhei': {
       const partes = exigirPartes(p);
       const aberta = lerRodada(p.arquivos.rodada);
-      if (!aberta) {
-        out('Nada foi gravado: não há rodada aberta. A olhada só conta como inspeção dentro de uma rodada ("rodada abrir"); se o abrir recusou (o mapa não bate com o código), acerte o partes.json e abra de novo antes de registrar.');
-        return SAIDA_COM_PROBLEMA;
-      }
       let itens: ItemOlhado[];
       if (o.arquivo) {
         const raw = JSON.parse(readFileSync(o.arquivo, 'utf8').replace(/^﻿/, '')) as unknown;
         if (!Array.isArray(raw)) throw new UsageError('o arquivo é uma lista: [{ "parte", "resultado", "nota", "achados" }].');
         itens = (raw as ItemOlhado[]).map(normalizarItem);
       } else {
-        if (!o.parte || !o.resultado) throw new UsageError('use: rodada olhei --arquivo <json>, ou --parte <id> --resultado <...> --nota "..." [--achado F-NNN].');
-        itens = [{ parte: o.parte, resultado: o.resultado, ...(o.nota ? { nota: o.nota } : {}), ...(o.achados?.length ? { achados: o.achados } : {}) }];
+        if (!o.parte || !o.resultado) throw new UsageError('use: rodada olhei --arquivo <json>, ou --parte <id> --resultado <...> --nota "..." [--achado F-NNN] [--conexao <id>] [--visto-no-ar "..."].');
+        itens = [{ parte: o.parte, resultado: o.resultado, ...(o.nota ? { nota: o.nota } : {}), ...(o.achados?.length ? { achados: o.achados } : {}), ...(o.conexao ? { conexao: o.conexao } : {}), ...(o.vistoNoAr ? { visto_no_ar: o.vistoNoAr } : {}) }];
+      }
+      // Sem rodada aberta só entra o desfecho da parte que estava "não deu para ver" (a conexão foi lida depois da
+      // rodada): ela sai com o achado, ou limpa com o que foi visto no ar. O resto é inspeção, e inspeção é em rodada.
+      const antes = lerCobertura(p.arquivos.cobertura);
+      const esperava = (i: ItemOlhado): boolean => {
+        const parte = partes.partes.find((x) => x.id === i.parte || x.nome.toLowerCase() === String(i.parte ?? '').toLowerCase());
+        // A parte já olhada que uma conexão mostrou vulnerável também entra: nunca é um jeito de sair limpa.
+        if (parte && antes.olhadas[parte.id] && i.resultado === 'vulneravel' && i.achados?.length) return true;
+        return Boolean(parte && olhadaQueVale(parte, antes.olhadas[parte.id])?.resultado === NAO_DEU_PARA_VER && i.resultado !== 'pulada' && (i.resultado !== 'sem-vulnerabilidade' || (typeof i.visto_no_ar === 'string' && /\p{L}{3,}/u.test(i.visto_no_ar))));
+      };
+      if (!aberta && !(itens.length && itens.every(esperava))) {
+        out('Nada foi gravado: não há rodada aberta. A olhada só conta como inspeção dentro de uma rodada ("rodada abrir"); se o abrir recusou (o mapa não bate com o código), acerte o partes.json e abra de novo antes de registrar. Sem rodada, só entra o que uma conexão mostrou: o desfecho de uma parte que estava "nao-deu-para-ver", ou a parte já olhada que passou a "vulneravel", com o achado.');
+        return SAIDA_COM_PROBLEMA;
       }
       const ids = new Set(achadosDe(p).map((f) => f.id));
       const semAchado = itens.flatMap((i) => (i.achados ?? []).filter((a) => !ids.has(a)));
@@ -154,6 +172,10 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
         out('Nada foi gravado:');
         for (const x of problemas) out(`  - ${x}`);
         return SAIDA_COM_PROBLEMA;
+      }
+      if (!aberta) {
+        out(`${plural(itens.length, 'parte registrada', 'partes registradas')} fora de rodada, com o que uma conexão mostrou. O painel já mostra.`);
+        return 0;
       }
       const faltam = faltamNaRodada(aberta, partes, lerCobertura(p.arquivos.cobertura)).length;
       const fora = itens.map((i) => partes.partes.find((x) => x.id === i.parte || x.nome.toLowerCase() === String(i.parte).toLowerCase())).filter((x) => x && !aberta.areas.includes(x.area)).map((x) => x!.id);
@@ -236,6 +258,14 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
         out(`As palavras da mensagem à pessoa: ${palavras.join(', ')}. "Comprovada" é só a que tem a requisição gravada: nunca diga "comprovada" da confirmada pelo código.`);
       }
       if (semComprovacao) out(`Sem comprovação ao vivo nesta rodada: ${semComprovacao}. Diga isso à pessoa numa linha.`);
+      // O que não deu para ver só pelo código: não é limpo nem suspeita, e a pessoa precisa saber o que resolveria.
+      const semVer = partesDoEscopo(partes, r.areas).filter((x) => olhadaQueVale(x, cob.olhadas[x.id])?.resultado === NAO_DEU_PARA_VER);
+      if (semVer.length) {
+        const conexoes = [...new Set(semVer.map((x) => olhadaQueVale(x, cob.olhadas[x.id])!.conexao).filter((c): c is string => Boolean(c)))].map((c) => definicaoDe(c)).filter((d) => d !== undefined);
+        out(
+          `Não deu para ver só pelo código: ${plural(semVer.length, 'parte', 'partes')} (${semVer.map((x) => x.id).join(', ')}). Não diga que está limpa nem que é suspeita: diga à pessoa, numa linha, que a proteção depende do que está ligado fora do repositório e o que resolveria${conexoes.length ? ` (${conexoes.map((d) => `${d.nome}: "${d.pedido}"`).join('; ')})` : ''}.`,
+        );
+      }
       // O fechamento: o que falta para a rodada terminar de verdade.
       const negocio = negocioDe(p);
       const porId = new Map(achados.map((f) => [f.id, { aberto: estaAberto(f), comprovada: !ehSuspeita(f) }]));
@@ -276,12 +306,12 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
       const cob = lerCobertura(p.arquivos.cobertura);
       const pct = percentualConferido(partes, cob);
       out(r ? `Rodada aberta em ${r.aberta_em}: ${r.areas.join(', ')}.` : 'Nenhuma rodada aberta.');
-      out(`Cobertura: ${pct.conferidas} de ${pct.total} partes conferidas (${pct.pct}%)${pct.puladas ? `, ${pct.puladas} puladas com motivo` : ''}.`);
+      out(`Cobertura: ${pct.conferidas} de ${pct.total} partes conferidas (${pct.pct}%)${pct.puladas ? `, ${pct.puladas} puladas com motivo` : ''}${pct.semVer ? `, ${pct.semVer} que não deu para ver só pelo código` : ''}.`);
       const proxima = partes ? proximaArea(partes, loadInspections(p.arquivos.inspecoes), r?.areas ?? [], cob) : undefined;
       if (proxima) out(`${r ? 'Depois desta' : 'Próxima área'}: ${proxima.titulo} [${proxima.nome}].`);
       return 0;
     }
     default:
-      throw new UsageError('use: rodada abrir [--area a,b] [--tudo] | rodada olhei (--arquivo <json> | --parte <id> --resultado <...> --nota "...") | rodada falta | rodada fechar [--sem-comprovar "<motivo>"] | rodada ver.');
+      throw new UsageError('use: rodada abrir [--area a,b] [--tudo] | rodada olhei (--arquivo <json> | --parte <id> --resultado <...> --nota "..." [--conexao <id>] [--visto-no-ar "..."]) | rodada falta | rodada fechar [--sem-comprovar "<motivo>"] | rodada ver.');
   }
 }

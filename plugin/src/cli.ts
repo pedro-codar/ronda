@@ -10,6 +10,7 @@ import { runAtualizar } from './comandos/atualizar.ts';
 import { runAprendi } from './comandos/aprendizado.ts';
 import { runAutorizar } from './comandos/autorizacao.ts';
 import { runAviso } from './comandos/aviso.ts';
+import { runConexao } from './comandos/conexao.ts';
 import { runConta } from './comandos/conta.ts';
 import { runEvidencia } from './comandos/evidencia.ts';
 import { runPendencia } from './comandos/pendencia.ts';
@@ -58,13 +59,15 @@ git dele) e em <projeto>/.ronda/dados/ (o que é desta máquina, fora do git).
         regras que nunca podem quebrar, cada uma testada e de pé, quebrada ou ainda não testada
   partes conferir | ver
         as partes do sistema e as áreas (.ronda/partes.json), conferidas contra o que o código mostra
-  rodada abrir [--area a,b] [--tudo] | olhei (--arquivo <json> | --parte <id> --resultado <r> --nota "..." [--achado F-NNN])
-        | falta | fechar [--sem-comprovar "<motivo>"] | ver
+  rodada abrir [--area a,b] [--tudo] | olhei (--arquivo <json> | --parte <id> --resultado <r> --nota "..." [--achado F-NNN]
+        [--conexao <id>] [--visto-no-ar "..."]) | falta | fechar [--sem-comprovar "<motivo>"] | ver
         uma área por rodada, até o fim: sem --area, abre a próxima da lista (a ordem é a do risco). A área que mudou
         no ar reabre só com as partes que mudaram (--tudo: a área inteira). O olhei só vale com a rodada aberta. O fechar recusa
         enquanto uma parte do escopo não foi olhada nem pulada com motivo real, e enquanto a comprovação ao vivo não
         aconteceu (o sim e as evidências, ou o não da pessoa, ou --sem-comprovar com o motivo). Diz a próxima área.
-        resultado: sem-vulnerabilidade, vulneravel, suspeita, pulada
+        resultado: sem-vulnerabilidade, vulneravel, suspeita, pulada, nao-deu-para-ver (a proteção depende do que
+        não está no repositório e não houve como ver: com --conexao, a conexão que resolveria). A parte que o mapa
+        marca com "provedor" só sai sem-vulnerabilidade com --visto-no-ar (como a configuração foi vista no ar)
   evidencia grava --arquivo <json> | evidencia ver [E-NNN ...]
         a prova gravada: o controle (quem tem direito) e a tentativa (quem não devia), pedido e resposta de cada
         um, sem segredo. Qualquer via: HTTP, a SDK do provedor, o banco. "comprovada" só com ela
@@ -91,6 +94,15 @@ git dele) e em <projeto>/.ronda/dados/ (o que é desta máquina, fora do git).
         as contas de teste que o Claude criou no sistema da pessoa (.ronda/dados/contas-de-teste.json): cada uma
         registrada logo que nasce; no fim da área, listadas para a pessoa decidir. Nada é apagado sem o sim dela, e só
         o que está no registro
+  conexao [ver] | conexao ligada <id> ... | conexao desligada <id> ... --motivo "..." | conexao nao-se-aplica <id> ...
+        --motivo "..." | conexao grava <id> --arquivo <json>
+        o que as fontes de fora dizem do sistema, num lugar só (.ronda/dados/conexoes.json): alertas-de-biblioteca e
+        alertas-de-segredo (o GitHub, pelo gh da pessoa), auditoria-de-pacotes (o gerenciador de pacotes do projeto),
+        historico-do-git, provedor (um conector só de leitura na sessão) e visao-de-fora (o que um desconhecido vê,
+        só com o sim das comprovações e até 30 requisições). Quem consulta é o Claude; este comando não usa a rede:
+        diz o que cada conexão pede agora, e o grava recebe a leitura já julgada (cada alerta com o alcance; o
+        segredo sem o valor, nunca; o que só existe no ar com a parte). Desligada não é defeito: o painel diz o que
+        ela destrava e o que a pessoa faz para ligar
   aprendi --tipo <negocio|sistema|inspecao|falso-alarme> --texto "..."
         o que a rodada ensinou sobre este projeto (.ronda/aprendizado.json)
   painel [--sem-abrir]
@@ -134,6 +146,7 @@ export const COMANDOS: Readonly<Record<string, readonly string[]>> = {
   pendencia: ['nova', 'lista', 'responder', 'resolver'],
   autorizar: ['ver', 'retirar'],
   conta: ['nova', 'lista', 'apagada', 'manter'],
+  conexao: ['ver', 'ligada', 'desligada', 'nao-se-aplica', 'grava'],
   aprendi: [],
   situacao: [],
   painel: ['servir'],
@@ -188,6 +201,8 @@ export const OPCOES = {
   desde: { type: 'string' },
   teste: { type: 'string' },
   'sem-teste': { type: 'string' },
+  conexao: { type: 'string' },
+  'visto-no-ar': { type: 'string' },
 } as const;
 
 /**
@@ -225,9 +240,9 @@ export function rodar(argv: string[], out: Saida = console.log, err: Saida = con
       case 'partes':
         return runPartes(projeto, sub, out);
       case 'rodada':
-        return runRodada(projeto, sub, { ...(v.area ? { area: v.area } : {}), ...(v.por ? { por: v.por } : {}), ...(v.arquivo ? { arquivo: v.arquivo } : {}), ...(v.parte ? { parte: v.parte } : {}), ...(v.resultado ? { resultado: v.resultado } : {}), ...(v.nota ? { nota: v.nota } : {}), ...(v.achado ? { achados: v.achado } : {}), ...(v['sem-comprovar'] ? { semComprovar: v['sem-comprovar'] } : {}), ...(v.tudo ? { tudo: true } : {}) }, out);
+        return runRodada(projeto, sub, { ...(v.area ? { area: v.area } : {}), ...(v.por ? { por: v.por } : {}), ...(v.arquivo ? { arquivo: v.arquivo } : {}), ...(v.parte ? { parte: v.parte } : {}), ...(v.resultado ? { resultado: v.resultado } : {}), ...(v.nota ? { nota: v.nota } : {}), ...(v.achado ? { achados: v.achado } : {}), ...(v['sem-comprovar'] ? { semComprovar: v['sem-comprovar'] } : {}), ...(v.tudo ? { tudo: true } : {}), ...(v.conexao ? { conexao: v.conexao } : {}), ...(v['visto-no-ar'] ? { vistoNoAr: v['visto-no-ar'] } : {}) }, out);
       case 'achado': {
-        const { projeto: _p, abrir: _a, 'sem-abrir': _sa, nao: _n, 'sem-comprovar': _sc, achado: _x, por: _por, texto: _t, tipo: _tp, arquivo: _ar, resultado: _r, opcao: _o, resposta: _rs, detalhe: _d, padrao: _pd, todas: _td, email: _em, onde: _on, como: _co, tudo: _tu, caminho: _ca, branch: _br, desde: _de, ...o } = v;
+        const { projeto: _p, abrir: _a, 'sem-abrir': _sa, nao: _n, 'sem-comprovar': _sc, achado: _x, por: _por, texto: _t, tipo: _tp, arquivo: _ar, resultado: _r, opcao: _o, resposta: _rs, detalhe: _d, padrao: _pd, todas: _td, email: _em, onde: _on, como: _co, tudo: _tu, caminho: _ca, branch: _br, desde: _de, conexao: _cx, 'visto-no-ar': _vn, ...o } = v;
         return runAchado(projeto, sub, args, { ...o, catalogo: join(RONDA_DIR, 'catalogo') }, out);
       }
       case 'evidencia':
@@ -271,6 +286,8 @@ export function rodar(argv: string[], out: Saida = console.log, err: Saida = con
           },
           out,
         );
+      case 'conexao':
+        return runConexao(projeto, sub, args, { ...(v.arquivo ? { arquivo: v.arquivo } : {}), ...(v.motivo ? { motivo: v.motivo } : {}) }, out);
       case 'aprendi':
         return runAprendi(projeto, { ...(v.texto ? { texto: v.texto } : {}), ...(v.tipo ? { tipo: v.tipo } : {}) }, out);
       case 'situacao': {

@@ -1,6 +1,6 @@
 ---
 name: ronda
-description: O Ronda inspeciona a segurança de qualquer projeto (qualquer stack, com ou sem banco, com ou sem Docker). Aprende o negócio do sistema (quem usa, o que cada um pode, o que vale dinheiro, as regras que nunca podem quebrar), percorre cada parte do sistema com o catálogo de vulnerabilidades, comprova o que achou com o sim da pessoa, propõe o conserto e mostra tudo num painel em linguagem de negócio. Use quando pedirem "/ronda", "o meu projeto está seguro?", "inspeciona a segurança", "inspeciona a área X", "o Ronda acha vulnerabilidade nisto?", "Ronda, corrija F-NNN", "Ronda, comprove a suspeita F-NNN", "consertaram o F-NNN", "Ronda, revise o que mudou", "Ronda, confira as correções", "Ronda, o que há de novo?", "revise esta PR com o Ronda", "Ronda, pare de me avisar", "o painel do Ronda", "está errado no meu negócio", "versão do Ronda", "o que o Ronda faz".
+description: O Ronda inspeciona a segurança de qualquer projeto (qualquer stack, com ou sem banco, com ou sem Docker). Aprende o negócio do sistema (quem usa, o que cada um pode, o que vale dinheiro, as regras que nunca podem quebrar), percorre cada parte do sistema com o catálogo de vulnerabilidades, comprova o que achou com o sim da pessoa, propõe o conserto e mostra tudo num painel em linguagem de negócio. Use quando pedirem "/ronda", "o meu projeto está seguro?", "inspeciona a segurança", "inspeciona a área X", "o Ronda acha vulnerabilidade nisto?", "Ronda, corrija F-NNN", "Ronda, comprove a suspeita F-NNN", "consertaram o F-NNN", "Ronda, revise o que mudou", "Ronda, confira as correções", "Ronda, o que há de novo?", "Ronda, o que as minhas conexões dizem?", "Ronda, olhe o sistema por fora", "Ronda, ligue os alertas do GitHub", "revise esta PR com o Ronda", "Ronda, pare de me avisar", "o painel do Ronda", "está errado no meu negócio", "versão do Ronda", "o que o Ronda faz".
 allowed-tools:
   - Bash(node --version)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" *)
@@ -43,6 +43,10 @@ do comando do Ronda, diga à pessoa numa linha o que aprovar e por quê.
   que ele achou não fala do banco), diga ao Ronda, sem perguntar: `ronda producao banco --caminho <pasta>` (e
   `--branch <b>`, se publicam de outra branch). A correção que mexe ali só conta como publicada quando chega lá;
   quando a pessoa disser que publicou o banco, `ronda producao banco --commit <hash do que foi publicado>`.
+- **O Ronda junta, não refaz.** Ele não é scanner: o que outras fontes já sabem do sistema (os alertas do GitHub, a
+  auditoria do gerenciador de pacotes, o histórico do git, o conector do provedor) você lê com o que a pessoa já
+  tem ligado, julga com o mapa do negócio e guarda no mesmo painel ([`CONEXOES.md`](CONEXOES.md)). Nada é instalado, e a
+  conexão desligada não é defeito nem baixa nota.
 - **Com a pessoa, as palavras são "vulnerabilidade" e "comprovação"**, e o achado é escrito em linguagem de
   negócio: "Um aluno consegue ver a nota de outro aluno", nunca "a tabela notas sem RLS". O técnico fica dentro.
 
@@ -53,7 +57,7 @@ do comando do Ronda, diga à pessoa numa linha o que aprovar e por quê.
 | `.ronda/negocio.json` | O mapa do negócio: atores, o que cada um pode e não pode, o que vale dinheiro, as regras que nunca podem quebrar e o estado de cada uma. É o centro do Ronda. |
 | `.ronda/partes.json` | As áreas (as telas do sistema, com o nome que a pessoa vê, quem as usa) e as partes do sistema (tabelas, coleções, rotas, funções, filas, buckets). |
 | `.ronda/aprendizado.json` | O que o Ronda aprendeu deste projeto, por data. |
-| `.ronda/dados/` (fora do git) | Os achados, as evidências das comprovações, a cobertura, a rodada aberta, a autorização, as contas de teste que o Ronda criou no sistema (`contas-de-teste.json`), as pendências, os briefs de conserto e o painel. |
+| `.ronda/dados/` (fora do git) | Os achados, as evidências das comprovações, a cobertura, a rodada aberta, a autorização, as contas de teste que o Ronda criou no sistema (`contas-de-teste.json`), o que as conexões disseram (`conexoes.json`, sem valor de segredo nenhum), as pendências, os briefs de conserto e o painel. |
 
 Os formatos, com exemplos, estão em [`FORMATOS.md`](FORMATOS.md). `.ronda/` vai para o git do projeto (o git
 desfaz qualquer engano); `.ronda/dados/` nunca.
@@ -72,7 +76,10 @@ verdade, cada classe que vale testada, a comprovação ao vivo feita. Rodada lar
   vulnerabilidade, não faça a pergunta das comprovações. Diga em poucas linhas o que o Ronda entendeu do sistema
   (quem usa, o que vale dinheiro, quantas áreas), **quanto tempo cada área leva** (o `partes conferir` dá, por área,
   pequena, média ou grande e os minutos aproximados, e o total) e que **dá para parar a qualquer momento e voltar
-  depois sem perder nada** (o que foi olhado fica no `.ronda/`, e o próximo `/ronda` retoma de onde parou). Diga
+  depois sem perder nada** (o que foi olhado fica no `.ronda/`, e o próximo `/ronda` retoma de onde parou). Com o
+  mapa pronto, veja uma vez o que está ligado (`ronda conexao`: só descobrir e registrar cada conexão como ligada,
+  desligada ou não se aplica, sem ler nada ainda e sem perguntar nada; [`CONEXOES.md`](CONEXOES.md)) e diga numa linha só
+  quantas fontes de fora o Ronda vai poder usar e que o painel mostra o que cada uma das outras destrava. Diga
   também, numa linha simples, que o Ronda é só para o sistema da própria pessoa, ou com autorização do dono, porque
   ele faz requisições de verdade para comprovar. Termine
   sugerindo a primeira área, como o `partes conferir` diz: "Sugiro começar por Cadastro e login, por onde quem
@@ -95,7 +102,9 @@ verdade, cada classe que vale testada, a comprovação ao vivo feita. Rodada lar
 
 1. **O que está no ar:** `ronda producao`. Se ele listar ÁREAS DESATUALIZADAS, diga numa linha e olhe de novo (só o
    que mudou: "A revisão do que mudou", abaixo). Se
-   disser RODADA ABERTA, retome aquela área (acima).
+   disser RODADA ABERTA, retome aquela área (acima). Se ele terminar com a linha CONEXÕES, rode `ronda conexao` e
+   cuide do que ele pede, uma vez ([`CONEXOES.md`](CONEXOES.md)); sem a linha, as conexões estão em dia e não há nada a
+   fazer nem a dizer sobre elas.
 2. **O mapa do negócio.** Monte `.ronda/negocio.json` lendo o código, sem perguntar nada: quem se cadastra e como,
    os papéis e permissões (no banco, no middleware, nas telas e menus), quem paga e por quê, o que custa dinheiro
    (preço, saldo, crédito, desconto, estoque, comissão, nota), o que é dado pessoal. Escreva as regras que nunca
@@ -143,10 +152,14 @@ verdade, cada classe que vale testada, a comprovação ao vivo feita. Rodada lar
    - **O valor guardado e usado depois.** Toda configuração da empresa que uma rotina com poder de servidor lê
      depois (o documento fiscal, o login de integração, o caminho de arquivo, o endereço) é candidata: a rotina
      confere a quem pertence o valor? ([`valor-guardado-pelo-cliente`](../../catalogo/valor-guardado-pelo-cliente.md))
-   - **A proteção do painel não conta sem prova do ar.** O limite de senha, o captcha, o limite de cadastro e os
-     ganchos do login que o arquivo de configuração do repositório liga são do ambiente local. Sem uma resposta do
-     sistema publicado que prove (no Supabase, o `/auth/v1/settings` é público), a parte fica `suspeita`, com o
-     que a pessoa confere no painel (regra 13 do [juiz](JUIZ.md)).
+   - **A proteção do painel não conta sem ter sido vista no ar.** O limite de senha, o captcha, o limite de
+     cadastro, os ganchos do login e a proteção de uma tabela que dependem do que está ligado no painel do
+     provedor são, no repositório, só os do ambiente local. Marque a parte que depende disso, no `partes.json`,
+     com `"provedor": "<o que dela só vive no painel>"`: o Ronda passa a recusar o `sem-vulnerabilidade` dela sem o
+     `visto_no_ar` (a leitura do provedor pela conexão `provedor`, uma resposta do sistema publicado, como o
+     `/auth/v1/settings` do Supabase, que é público, ou a pessoa dizendo o que vê). Sem como ver, a parte sai
+     `nao-deu-para-ver`, com a conexão que resolveria (regra 13 do [juiz](JUIZ.md)): o painel mostra "não deu para
+     ver só pelo código", que não é vulnerabilidade, nem suspeita, nem defeito.
    - **Os limites do valor, dos dois lados.** Toda quantidade, valor, preço, desconto, parcela ou pontos que vem do
      cliente e mexe no total pago: confira o limite de cima E o de baixo. Checagem que só limita por cima (o
      estoque, o máximo por pedido) deixa passar o negativo e o zero, que invertem a conta (o total cai, o crédito
@@ -158,21 +171,22 @@ verdade, cada classe que vale testada, a comprovação ao vivo feita. Rodada lar
      [`texto-executado`](../../catalogo/texto-executado.md), [`segredo-no-codigo`](../../catalogo/segredo-no-codigo.md)
      e [`atendente-com-ia`](../../catalogo/atendente-com-ia.md). Valem em qualquer stack, inclusive num sistema que
      você não conhece.
-   - **As bibliotecas de segurança.** Na parte de login, token, sessão ou criptografia, leia a versão da
-     biblioteca no manifesto de dependências e no lockfile (`package.json` e `package-lock.json`, `requirements.txt`,
-     `Gemfile.lock`, `go.sum`...). Versão muito antiga com falha conhecida no que o código usa (o token aceito sem
-     assinatura, o algoritmo que vem do próprio token) é achado, mesmo com o código de verificação certo
-     ([`componente-vulneravel`](../../catalogo/componente-vulneravel.md)). Use o que você já sabe; o Ronda não
-     consulta a internet.
+   - **As bibliotecas com falha conhecida.** Quem diz quais são é uma conexão (os alertas do GitHub, a auditoria do
+     gerenciador de pacotes: [`CONEXOES.md`](CONEXOES.md)), e quem decide é o alcance: só vira achado a falha que alcança
+     o sistema, na parte que usa a biblioteca ([`componente-vulneravel`](../../catalogo/componente-vulneravel.md),
+     regra 18 do [juiz](JUIZ.md)). Sem conexão nenhuma, na parte de login, token, sessão ou criptografia, leia a
+     versão no arquivo de versões travadas e use o que você já sabe das falhas daquela biblioteca; o código do
+     Ronda não consulta a internet.
 6. **Registre.** Cada vulnerabilidade ou suspeita forte vira achado na hora (`ronda achado novo`, abaixo). Cada parte
    olhada vira uma linha em `ronda rodada olhei` (em lote, com `--arquivo`; só com a rodada aberta: se o `abrir`
    recusou, acerte o mapa e abra antes): `sem-vulnerabilidade` (com o que você
-   olhou), `vulneravel` ou `suspeita` (com o achado), ou `pulada` (com o motivo). Nada de "olhei uma amostra": o
+   olhou), `vulneravel` ou `suspeita` (com o achado), `nao-deu-para-ver` (a proteção depende do que está ligado
+   fora do repositório e não houve como ver: com a nota e a `conexao` que resolveria), ou `pulada` (com o motivo). Nada de "olhei uma amostra": o
    `rodada fechar` recusa enquanto faltar parte.
    - **Pulada é só com motivo real:** fora do escopo, não se aplica (a rota morta, o código de outro projeto).
      "Nesta rodada", "não deu tempo" e "fica para a próxima" não são motivo, e o Ronda recusa: a área vai até o fim.
    - **O que não basta para "sem vulnerabilidade"** está no [juiz](JUIZ.md) (regras 13 a 17): a proteção do
-     painel sem prova do ar; a função que grava papel, perfil, plano, status ou empresa sem conferir QUAIS valores
+     painel sem ter sido vista no ar (ela sai `nao-deu-para-ver`); a função que grava papel, perfil, plano, status ou empresa sem conferir QUAIS valores
      aceita; a função que só o servidor executa sem olhar quem a chama e que regra esse chamador aplica; a porta
      sem login sem a nota; e, com a cópia local de pé, a função que dava para chamar e só foi lida.
    - **Nada visto e passado adiante.** O que você notou numa parte (o gancho que muda o papel no cadastro, a
@@ -292,6 +306,27 @@ palavras simples, o que ela configura fora do Ronda (o segredo da conta dela e a
 plugin, "A revisão em toda pull request"). Dentro do workflow, você é quem revisa: siga o que o modelo pede (o
 `mudou --desde`, o diff, o catálogo e o juiz) e comente só o que tem prova no código, sem requisição nenhuma ao
 sistema.
+
+## As conexões
+
+O Ronda junta o básico que outras fontes já sabem do sistema, em vez de refazer o que elas fazem: as bibliotecas com
+falha conhecida, os segredos no repositório e no histórico, o que está no ar e não está no repositório, e o que um
+desconhecido vê de fora. Cada fonte é uma **conexão**, e quem a consulta é você, com o que a pessoa já tem ligado; o
+`ronda conexao` não usa a rede: recebe o que você leu já julgado, confere, mascara, guarda e mostra no painel.
+
+**Antes de cuidar de uma conexão, leia [`CONEXOES.md`](CONEXOES.md)** (como ler cada uma, os limites e o que a pessoa
+pede). Você só precisa dela quando o `ronda producao` terminar com a linha CONEXÕES, quando uma parte depender do
+que está ligado fora do repositório, ou quando a pessoa pedir ("Ronda, o que as minhas conexões dizem?", "Ronda, olhe
+o sistema por fora", "Ronda, confira o que está ligado no provedor", "Ronda, ligue os alertas do GitHub"). O que
+vale sempre, mesmo sem abrir a página:
+
+- Nunca pergunte à pessoa o que está ligado: descubra sozinho. Nada é instalado, nenhuma conta é criada, nenhum
+  termo é aceito, nenhuma configuração é mudada, e de fonte nenhuma se faz mais do que ler.
+- Alerta não é achado: só vira vulnerabilidade o que alcança o sistema; o resto fica contado, com o porquê.
+- O valor de um segredo nunca é lido para guardar, repetido, testado nem escrito em lugar nenhum.
+- A visão de fora é comprovação: só com o sim gravado, só leituras sem conta, no máximo 30 requisições.
+- Conexão desligada não é defeito, não entra em contagem e não segura a rodada. Sem a linha CONEXÕES, não rode nada
+  nem fale delas.
 
 ## O juiz
 
@@ -480,7 +515,10 @@ O `rodada fechar` lista o que falta. Em toda rodada:
    o projeto usa para conferir o papel, o alarme falso que não deve voltar.
 3. **As contas de teste:** as que o `rodada fechar` listou, na mensagem, com a oferta de apagar (acima, em "As
    regras da comprovação"). A rodada já fechou: a resposta dela pode vir depois, e você age quando vier.
-4. **O painel:** `ronda painel` (sem a pessoa na frente desta máquina, a foto como arquivo: "O painel", abaixo), e diga à pessoa em poucas linhas, em linguagem de negócio, o que achou, o que
+4. **As conexões:** nada a fazer se o `producao` não avisou. Se nesta rodada alguma parte saiu
+   `nao-deu-para-ver`, diga numa linha quantas e a frase que liga a conexão que resolveria (o `rodada fechar`
+   traz). Não é vulnerabilidade nem suspeita: é o que o Ronda ainda não consegue ver.
+5. **O painel:** `ronda painel` (sem a pessoa na frente desta máquina, a foto como arquivo: "O painel", abaixo), e diga à pessoa em poucas linhas, em linguagem de negócio, o que achou, o que
    ficou como suspeita e por quê, e o que vem depois. Nunca diga "tudo certo": diga até onde olhou.
    - **As palavras de cada nível**, as mesmas do painel: "comprovada" é só a que tem a requisição gravada;
      "confirmada pelo código" é a que o trecho de código prova sozinho, sem comprovação ao vivo; "suspeita forte" é
@@ -518,6 +556,7 @@ só quando há novidade desde o último aviso, ele mostra **uma linha**: quantas
 inspeção, quantas correções esperam a conferência de que fecharam, quantas vulnerabilidades graves seguem abertas há
 dias, quantas correções ainda não apareceram no ar. A linha só tem texto fixo e números (nada do projeto entra nela),
 termina com o que pedir, e a mesma novidade não se repete. Ele não usa a rede: vê o que o git desta máquina já sabe.
+Ele não consulta conexão nenhuma (nem o GitHub, nem o gerenciador de pacotes, nem o provedor).
 
 - **Você não repete o aviso, não o comenta e não começa nada por causa dele.** A pessoa já viu a linha. Só aja se
   ela pedir.

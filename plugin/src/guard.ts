@@ -17,9 +17,14 @@ export const CHAVE = /\b(?:sb_(?:publishable|secret)_[A-Za-z0-9_-]{8,}|(?:sk|pk|
 export const BEARER = /\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{12,}/gi;
 /** Token solto, sem rótulo que o denuncie: 32 caracteres ou mais, com letra e número misturados (hex, base64url). */
 export const SEGREDO_SOLTO = /(?<![A-Za-z0-9_/-])(?=[A-Za-z0-9_-]{32,})(?=[A-Za-z_-]*\d)(?=[\d_-]*[A-Za-z])[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_/-])/g;
-const CAMPO_SECRETO = /("?(?:access_token|refresh_token|id_token|token|api_?key|apikey|secret|client_secret|password|senha|passwd|authorization|cookie|session)"?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;&"'}]+)/gi;
+const CAMPO_SECRETO = /("?(?:access_token|refresh_token|id_token|token|api_?key|apikey|secret|client_secret|password|senha|passwd|pwd|authorization|cookie|session)"?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;&"'}]+)/gi;
 const PARAM_SECRETO = /([?&#](?:access_token|refresh_token|token|token_hash|api_?key|apikey|key|secret|password|senha|code)=)[^&#\s"'<>]+/gi;
-export const CHAVE_PRIVADA = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g;
+/** A chave privada inteira; a que veio cortada (sem a linha do fim) apaga até o fim do texto. */
+export const CHAVE_PRIVADA = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
+/** O usuário e a senha dentro de um endereço (postgres://usuario:senha@servidor): a senha sai. */
+export const SENHA_NO_ENDERECO = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]*:)[^\s/@]+@/gi;
+/** A variável de ambiente com nome de segredo (DB_PASS=, STRIPE_KEY=, AWS_SECRET_ACCESS_KEY=): o valor sai. */
+const VARIAVEL_SECRETA = /(\b[A-Z][A-Z0-9_]*(?:PASS|PASSWORD|PWD|SECRET|TOKEN|KEY)\s*=\s*)("[^"]*"|'[^']*'|[^\s,;&"'}]+)/g;
 /** E-mail de gente: o das contas de teste (domínio de teste) fica, para a prova se entender. */
 const EMAIL = /\b[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g;
 export const DOMINIO_DE_TESTE = /(^|\.)(test|example|exemplo|invalid|localhost|example\.com|example\.org|example\.net)$/i;
@@ -34,6 +39,8 @@ export function mascarar(texto: string): string {
     .replace(CHAVE, '<chave apagada>')
     .replace(BEARER, '$1 <apagado>')
     .replace(SEGREDO_SOLTO, '<token apagado>')
+    .replace(SENHA_NO_ENDERECO, '$1<apagado>@')
+    .replace(VARIAVEL_SECRETA, '$1<apagado>')
     .replace(PARAM_SECRETO, '$1<apagado>')
     .replace(CAMPO_SECRETO, '$1<apagado>')
     .replace(EMAIL, (m, dominio: string) => (DOMINIO_DE_TESTE.test(dominio) ? m : '<e-mail apagado>'))

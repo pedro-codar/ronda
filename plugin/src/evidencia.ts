@@ -26,7 +26,27 @@ export type Veredito = (typeof VEREDITOS)[number];
 /** Até onde um corpo vai para o arquivo; o resto é cortado, e a evidência diz que cortou. */
 export const LIMITE_DO_CORPO = 20_000;
 /** Os cabeçalhos da resposta que ajudam a julgar; o resto não vai. */
-export const CABECALHOS_GUARDADOS = ['content-type', 'content-range', 'content-length', 'location', 'retry-after', 'www-authenticate', 'x-ratelimit-limit', 'x-ratelimit-remaining'];
+export const CABECALHOS_GUARDADOS = [
+  'content-type',
+  'content-range',
+  'content-length',
+  'location',
+  'retry-after',
+  'www-authenticate',
+  'x-ratelimit-limit',
+  'x-ratelimit-remaining',
+  // Os de proteção do navegador e os que dizem o que roda por trás: a visão de fora julga por eles.
+  'content-security-policy',
+  'strict-transport-security',
+  'x-frame-options',
+  'x-content-type-options',
+  'referrer-policy',
+  'permissions-policy',
+  'access-control-allow-origin',
+  'access-control-allow-credentials',
+  'server',
+  'x-powered-by',
+];
 const CAMPO_DE_SEGREDO = /^(access_?token|refresh_?token|id_?token|token|api_?key|apikey|secret|client_secret|password|senha|passwd|authorization|cookie|set-cookie|session|sessao|jwt|private_?key)$/i;
 
 export interface Pedido {

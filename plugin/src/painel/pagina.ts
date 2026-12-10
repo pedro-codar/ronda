@@ -7,7 +7,8 @@
 //
 // De cima para baixo: o cabeçalho (o projeto, a última inspeção e o que está no ar); os avisos, só quando existem
 // (entre eles, as correções que ainda não estão no ar); a linha da autorização, só enquanto falta o sim; os três
-// cartões (comprovadas ao vivo, confirmadas pelo código, suspeitas, sistema conferido); logo abaixo, o placar das abertas por
+// cartões (comprovadas ao vivo, confirmadas pelo código, suspeitas, sistema conferido); depois das áreas, as conexões
+// (cada fonte de fora: ligada ou não, quando foi lida, o que disse e o que destrava); logo abaixo dos cartões, o placar das abertas por
 // gravidade, com o que define cada uma num balão de CSS (o ⓘ abre no mouse e no foco do teclado); as áreas, todas
 // fechadas; e a linha para corrigir o negócio. Cada área diz quem a usa e as regras dela; a que saiu do sistema fica numa lista curta, com o
 // histórico. Cada vulnerabilidade mostra, nos detalhes técnicos, a prova gravada (o controle e a tentativa, sem corpo
@@ -15,6 +16,7 @@
 // são "vulnerabilidade" e "comprovação". O mapa do negócio e o aprendizado continuam em .ronda/, fora da página.
 import { DANGERS, O_QUE_DEFINE_A_GRAVIDADE } from '../achados.ts';
 import { fraseDoErro } from '../atualizacao.ts';
+import { PEDIDO_DAS_CONEXOES } from '../conexoes.ts';
 import { mascarar } from '../guard.ts';
 import { ROTULO_DA_REGRA } from '../negocio.ts';
 import { ROTULO_DO_STATUS, type AchadoNoPainel, type AreaNoPainel, type Situacao } from './dados.ts';
@@ -43,7 +45,7 @@ export const COMO_FOI: Record<string, string> = { comprovada: 'comprovada', 'con
 export const AVISO_DO_LIMITE =
   'O Ronda aponta as vulnerabilidades que encontrou nas partes que inspecionou, com base no que sabe do seu negócio. Ele não garante que o sistema esteja livre de vulnerabilidades: uma área sem achados quer dizer que nada foi encontrado, não que nada exista. Mudanças novas, configurações feitas fora do código e serviços de terceiros podem trazer riscos que ele não viu.';
 
-export const CLASSE_DO_STATUS: Record<string, string> = { vulneravel: 'st-vulneravel', suspeitas: 'st-suspeitas', limpa: 'st-limpa', incompleta: 'st-suspeitas', 'em-inspecao': 'st-andamento', nunca: 'st-nunca' };
+export const CLASSE_DO_STATUS: Record<string, string> = { vulneravel: 'st-vulneravel', suspeitas: 'st-suspeitas', limpa: 'st-limpa', incompleta: 'st-suspeitas', 'ate-onde-deu': 'st-andamento', 'em-inspecao': 'st-andamento', nunca: 'st-nunca' };
 const MARCA_DA_REGRA = { 'de-pe': '✓', quebrada: '✕', 'nao-testada': '○' } as const;
 
 /** As frases prontas que a pessoa copia e manda ao Claude Code. */
@@ -53,6 +55,7 @@ export const FRASES = {
   pendencias: 'Ronda, me mostre as decisões que esperam por mim.',
   contas: 'Ronda, apague as contas de teste que você criou no meu sistema.',
   testes: 'Ronda, escreva o teste de regressão das vulnerabilidades fechadas que ficaram sem teste.',
+  conexoes: PEDIDO_DAS_CONEXOES,
 };
 
 const VEREDITO: Record<string, string> = { vazou: 'conseguiu', protegido: 'foi recusada', inconclusivo: 'inconclusiva' };
@@ -137,9 +140,19 @@ function area(a: AreaNoPainel): string {
       : a.status === 'em-inspecao'
         ? 'A inspeção está em andamento: as vulnerabilidades aparecem aqui à medida que forem encontradas.'
         : a.status === 'incompleta'
-          ? `Nenhuma vulnerabilidade nas ${a.olhadas} partes conferidas; ${a.partes - a.olhadas} ainda falta${a.partes - a.olhadas === 1 ? '' : 'm'} conferir.`
-          : 'Nenhuma vulnerabilidade aberta até onde o Ronda olhou.';
-  const proximo = a.proxima ? '/ronda' : a.status === 'nunca' || a.status === 'incompleta' ? `Ronda, inspecione a área ${a.titulo}.` : a.vulnerabilidades.length ? `Ronda, corrija as vulnerabilidades da área ${a.titulo}.` : `Ronda, inspecione de novo a área ${a.titulo}.`;
+          ? `Nenhuma vulnerabilidade nas ${a.olhadas} partes conferidas; ${a.partes - a.olhadas - (a.semVer?.length ?? 0)} ainda falta${a.partes - a.olhadas - (a.semVer?.length ?? 0) === 1 ? '' : 'm'} conferir.`
+          : a.status === 'ate-onde-deu'
+            ? `Nenhuma vulnerabilidade nas ${a.olhadas} partes conferidas. O que não deu para ver só pelo código está abaixo.`
+            : 'Nenhuma vulnerabilidade aberta até onde o Ronda olhou.';
+  const semVer = a.semVer ?? [];
+  // O que não deu para ver: nem limpo, nem suspeita. Diz o que falta e a conexão que resolveria.
+  const blocoSemVer = semVer.length
+    ? `<div class="sem-ver"><b>${esc(NAO_DEU_PARA_VER_TITULO)} (${semVer.length})</b><span class="pequeno">A proteção ${semVer.length === 1 ? 'desta parte' : 'destas partes'} depende do que está ligado fora do repositório. Não é vulnerabilidade nem suspeita: é o que o Ronda ainda não consegue ver.</span><ul class="lista">${semVer
+        .map((x) => `<li><code>${texto(x.parte)}</code>${x.nota ? `: ${texto(x.nota)}` : ''}${x.conexao ? ` <span class="pequeno">${x.lida ? `A conexão “${texto(x.conexao)}” já foi lida e não mostra isto: diga ao Claude o que você vê no painel do provedor, e ele registra.` : `Resolve com a conexão “${texto(x.conexao)}”.`}</span>` : ''}</li>`)
+        .join('')}</ul></div>`
+    : '';
+  const pedidoDaConexao = semVer.find((x) => x.pedido)?.pedido;
+  const proximo = a.proxima ? '/ronda' : a.status === 'ate-onde-deu' && pedidoDaConexao ? pedidoDaConexao : a.status === 'nunca' || a.status === 'incompleta' ? `Ronda, inspecione a área ${a.titulo}.` : a.vulnerabilidades.length ? `Ronda, corrija as vulnerabilidades da área ${a.titulo}.` : `Ronda, inspecione de novo a área ${a.titulo}.`;
   const foraDoAr = a.vulnerabilidades.filter((f) => f.publicacao === 'aguardando' || f.publicacao === 'aguardando-banco').length;
   return `<details class="area" data-id="area:${esc(a.nome)}">
     <summary><span class="status ${CLASSE_DO_STATUS[a.status]}">${esc(a.selo ?? ROTULO_DO_STATUS[a.status])}</span><span class="nome">${texto(a.titulo)}</span>${a.proxima ? `<span class="chip-velha">${esc(PROXIMA_AREA)}</span>` : ''}${a.mudouNoAr ? `<span class="chip-velha">${esc(MUDOU_NO_AR)}</span>` : ''}${foraDoAr ? `<span class="chip-velha">${esc(fraseDasCorrecoes(foraDoAr))}</span>` : ''}<span class="rodape">${esc(rodape)}</span></summary>
@@ -150,9 +163,50 @@ function area(a: AreaNoPainel): string {
       ${a.vulnerabilidades.length ? `<h3>Vulnerabilidades (${a.vulnerabilidades.length})</h3><p class="pequeno">${esc(niveisDaArea(a.vulnerabilidades))}</p>${a.vulnerabilidades.map(vulnerabilidade).join('\n')}` : ''}
       ${a.suspeitas.length ? `<h3>Suspeitas (${a.suspeitas.length})</h3><p class="pequeno">O código indica, mas ainda falta comprovar. Não entram na contagem de vulnerabilidades.</p>${a.suspeitas.map(suspeita).join('\n')}` : ''}
       ${!a.vulnerabilidades.length && !a.suspeitas.length ? `<p class="pequeno">${vazio}</p>` : ''}
+      ${blocoSemVer}
       ${a.status === 'em-inspecao' ? '' : pedido(proximo)}
     </div>
   </details>`;
+}
+
+/** O título do que não deu para ver numa área, e o do bloco das conexões. */
+export const NAO_DEU_PARA_VER_TITULO = 'Não deu para ver só pelo código';
+export const TITULO_DAS_CONEXOES = 'Conexões';
+export const ROTULO_DA_CONEXAO: Record<string, string> = { ligada: 'Ligada', desligada: 'Desligada', 'nao-se-aplica': 'Não se aplica', 'sem-verificar': 'Ainda não verificada' };
+
+/**
+ * As conexões: o que as fontes de fora já sabem do sistema, num lugar só. A ligada diz quando foi lida e o que disse
+ * (o que não alcança o sistema fica só contado, numa lista fechada, nunca como vulnerabilidade); a desligada diz o que
+ * destrava e o que a pessoa faz para ligar. Desligada não é defeito nem nota: não pinta nada de vermelho.
+ */
+function conexoes(c: Situacao['conexoes'] | undefined): string {
+  if (!c) return '';
+  const intro = 'O Ronda junta aqui o que outras fontes já sabem do seu sistema e julga com o que conhece do seu negócio: só vira vulnerabilidade o que alcança o sistema. Conexão desligada não é defeito: é só o que o Ronda ainda não consegue ver.';
+  if (!c.verificadas)
+    return `<section class="conexoes" data-id="conexoes">
+    <h2>${esc(TITULO_DAS_CONEXOES)}</h2>
+    <p class="pequeno">${esc(intro)} O Ronda ainda não conferiu as conexões deste projeto.</p>
+    ${pedido(FRASES.conexoes)}
+  </section>`;
+  const item = (x: Situacao['conexoes']['lista'][number]): string => {
+    const cabeca = (classe: string, rotulo: string, extra = '') => `<div><span class="status ${classe}">${esc(rotulo)}</span> <b>${texto(x.nome)}</b>${extra}</div>`;
+    if (x.situacao === 'ligada') {
+      const contados = x.contados.length ? `<details class="tecnico"><summary>O que ficou só contado (${x.contados.length}), com o porquê</summary><ul class="lista">${x.contados.map((t) => `<li>${texto(t)}</li>`).join('')}</ul></details>` : '';
+      return `<li data-id="conexao:${esc(x.id)}">${x.lidaEm ? cabeca('st-limpa', 'Ligada', ` <span class="pequeno">· lida em ${esc(dia(x.lidaEm))}</span>`) : cabeca('st-andamento', 'Ligada · ainda não lida')}
+        ${x.resumo ? `<div>${texto(x.resumo)}.</div>` : `<div class="pequeno">${texto(x.destrava)}</div>`}${x.podeEscrever ? '<div class="pequeno">O conector desta sessão também escreve no provedor: o Ronda usou só as leituras e não alterou nada no ar.</div>' : ''}${contados}</li>`;
+    }
+    if (x.situacao === 'nao-se-aplica') return `<li data-id="conexao:${esc(x.id)}">${cabeca('st-nunca', ROTULO_DA_CONEXAO['nao-se-aplica']!)}${x.motivo ? ` <span class="pequeno">${texto(x.motivo)}</span>` : ''}</li>`;
+    return `<li data-id="conexao:${esc(x.id)}">${cabeca('st-nunca', ROTULO_DA_CONEXAO[x.situacao]!)}
+        <div><b>O que destrava:</b> ${texto(x.destrava)}</div>${x.motivo ? `<div class="pequeno">Por que está desligada: ${texto(x.motivo)}</div>` : ''}
+        <div class="pequeno"><b>Para ligar:</b> ${texto(x.ligar)}</div>
+        ${pedido(x.pedido)}</li>`;
+  };
+  return `<section class="conexoes" data-id="conexoes">
+    <h2>${esc(TITULO_DAS_CONEXOES)}</h2>
+    <p class="pequeno">${esc(intro)}</p>
+    <ul class="conx">${c.lista.map(item).join('\n')}</ul>
+    ${pedido(FRASES.conexoes)}
+  </section>`;
 }
 
 /** O título da lista das contas de teste no painel. */
@@ -224,6 +278,7 @@ function cartaoConferido(c: Situacao['conferido']): string {
   const extra = [
     c.mudaram ? `${plural(c.mudaram, 'mudou no ar depois de conferida', 'mudaram no ar depois de conferidas')}` : '',
     c.puladas ? `${plural(c.puladas, 'ficou de fora, com o motivo anotado', 'ficaram de fora, com o motivo anotado')}` : '',
+    c.semVer ? `${plural(c.semVer, 'não deu para ver só pelo código (falta uma conexão)', 'não deu para ver só pelo código (falta uma conexão)')}` : '',
   ].filter(Boolean);
   return `<div class="numero"><b>${p}%</b><span>sistema conferido</span><div class="trilho"><div class="cheio" style="width:${p}%"></div></div><span>${esc(detalhe)}</span>${extra.length ? `<span class="extra">${esc(extra.join(' · '))}</span>` : ''}</div>`;
 }
@@ -355,7 +410,10 @@ const CSS = `
   .tecnico-corpo { display:grid; gap:6px; font-size:13px; }
   .prova { border-left:3px solid var(--borda); padding-left:8px; display:grid; gap:2px; }
   .arquivadas { margin-top:8px; font-size:14px; color:var(--cinza-t); }
-  .contas, .fechadas { margin-top:20px; } .contas ul.lista, .fechadas ul.lista { display:grid; gap:4px; font-size:14px; } .fechadas .pedido { margin-top:8px; }
+  .contas, .fechadas, .conexoes { margin-top:20px; } .contas ul.lista, .fechadas ul.lista { display:grid; gap:4px; font-size:14px; } .fechadas .pedido, .conexoes > .pedido { margin-top:8px; }
+  ul.conx { list-style:none; padding:0; margin:8px 0 0; display:grid; gap:8px; } ul.conx > li { background:var(--cartao); border:1px solid var(--borda); border-radius:10px; padding:10px 14px; display:grid; gap:4px; font-size:14px; }
+  ul.conx details.tecnico { border-top:0; padding-top:0; }
+  .sem-ver { border-left:3px solid var(--pedido-b); padding:2px 10px; display:grid; gap:2px; font-size:14px; }
   ul.lista { margin:2px 0 0; padding-left:18px; }
   ul.regras { list-style:none; padding:0; margin:0; display:grid; gap:6px; } ul.regras li { display:flex; gap:10px; align-items:flex-start; }
   .marca { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:999px; font-size:12px; font-weight:800; flex:none; margin-top:1px; }
@@ -418,6 +476,7 @@ export function conteudoDoPainel(s: Situacao, versao = '', aoVivo = false): stri
         : ''
     }
   </section>
+  ${s.areas.length ? conexoes(s.conexoes) : ''}
   ${vulnerabilidadesFechadas(s.fechadas)}
   ${contasDeTeste(s.contasDeTeste ?? [])}
   <p class="pequeno negocio">Algo errado sobre o seu negócio? É só dizer ao Claude.</p>
