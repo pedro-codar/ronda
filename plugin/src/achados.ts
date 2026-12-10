@@ -105,6 +105,10 @@ export interface FindingState {
   texto?: TextoDoAchado;
   /** O commit do conserto no código: vale quando chegar ao que está no ar. */
   correcao?: { commit: string; date: string };
+  /** O teste de regressão que o conserto deixou no projeto: o caminho dele (relativo à raiz) e quando foi anotado. */
+  teste?: { caminho: string; em: string };
+  /** O conserto ficou sem teste de regressão: por quê (o projeto não tem framework de teste, a pessoa não quis). */
+  semTeste?: { motivo: string; em: string };
   history: FindingEvent[];
   /** 0.x (o modo completo): a prova do conserto e o que o laboratório do ar viu. Só leitura. */
   fix?: unknown;
@@ -120,6 +124,17 @@ export interface StateFiles {
   findings: string;
   /** <dados>/travas */
   locks: string;
+}
+
+/**
+ * O caminho do teste de regressão, relativo à raiz do projeto, com "/": nada de caminho absoluto, de ".." nem de
+ * caractere de controle (o caminho vai para o painel e para o registro).
+ */
+export function caminhoDoTeste(caminho: string): string {
+  const c = caminho.trim().replace(/\\/g, '/').replace(/^\.\//, '');
+  if (!c || c.length > 300 || /[\0-\x1f]/.test(c)) throw new FindingError('o teste de regressão é o caminho do arquivo do teste, relativo à raiz do projeto (--teste test/pedidos.test.ts).');
+  if (c.startsWith('/') || /^[A-Za-z]:/.test(c) || c.split('/').includes('..')) throw new FindingError(`o teste de regressão fica dentro do projeto: mande o caminho relativo à raiz, sem ".." (recebi "${c}").`);
+  return c;
 }
 
 /** "fn(uuid)" vira "fn". */
@@ -152,6 +167,15 @@ export function parseFindingStates(source: string, file: string): FindingState[]
       if (!c || typeof c !== 'object' || typeof c.commit !== 'string' || !/^[0-9a-f]{7,64}$/.test(c.commit) || typeof c.date !== 'string' || !DATE.test(c.date)) {
         throw new FindingError(`${where}: "correcao" é { commit, date }.`);
       }
+    }
+    if (f.teste !== undefined) {
+      const t = f.teste as Partial<{ caminho: string; em: string }>;
+      if (!t || typeof t !== 'object' || typeof t.caminho !== 'string' || !t.caminho || typeof t.em !== 'string' || !DATE.test(t.em)) throw new FindingError(`${where}: "teste" é { caminho, em }.`);
+      caminhoDoTeste(t.caminho);
+    }
+    if (f.semTeste !== undefined) {
+      const t = f.semTeste as Partial<{ motivo: string; em: string }>;
+      if (!t || typeof t !== 'object' || typeof t.motivo !== 'string' || !t.motivo.trim() || typeof t.em !== 'string' || !DATE.test(t.em)) throw new FindingError(`${where}: "semTeste" é { motivo, em }.`);
     }
     if (f.texto !== undefined) {
       const t = f.texto as Record<string, unknown>;
@@ -304,6 +328,10 @@ export interface FindingChange {
   regra?: string;
   classe?: string;
   texto?: TextoDoAchado;
+  /** O teste de regressão que o conserto deixou (o caminho, relativo à raiz do projeto). */
+  teste?: string;
+  /** O conserto ficou sem teste de regressão: o motivo. */
+  semTeste?: string;
   date?: string;
 }
 
@@ -320,6 +348,9 @@ export function changeFinding(change: FindingChange, files: StateFiles, atores?:
   if (change.area !== undefined && !SLUG.test(change.area)) throw new FindingError('a área: minúsculas, números e hífen.');
   if (change.regra !== undefined && !/^R-\d+$/.test(change.regra)) throw new FindingError('a regra é R-N, do mapa do negócio.');
   if ((change.status === 'aceito' || change.status === 'descartado') && !change.motivo?.trim()) throw new FindingError(`"${change.status}" precisa do motivo (--motivo).`);
+  if (change.teste !== undefined && change.semTeste !== undefined) throw new FindingError('ou o teste de regressão (--teste <caminho>) ou o motivo de não ter (--sem-teste "..."), não os dois.');
+  if (change.semTeste !== undefined && !change.semTeste.trim()) throw new FindingError('--sem-teste precisa do motivo ("o projeto não tem framework de teste", "a pessoa não quis").');
+  const teste = change.teste !== undefined ? caminhoDoTeste(change.teste) : undefined;
   const novas = change.evidencias?.length ? evidenciasDe(change.evidencias, files) : [];
   return withLock(
     STATE_LOCK,
@@ -365,8 +396,20 @@ export function changeFinding(change: FindingChange, files: StateFiles, atores?:
       if (change.prova?.trim() && change.status !== 'fechado') f.prova = mascarar(change.prova.trim());
       const texto = juntarTexto(f.texto, change.texto);
       if (texto) f.texto = texto;
+      const data = change.date ?? hoje();
+      let doTeste = '';
+      if (teste !== undefined) {
+        if (ehSuspeita(f)) throw new FindingError(`${f.id} é suspeita forte: o teste de regressão é do conserto de uma vulnerabilidade provada.`);
+        f.teste = { caminho: mascarar(teste), em: data };
+        delete f.semTeste;
+        doTeste = ` Teste de regressão: ${f.teste.caminho}.`;
+      } else if (change.semTeste !== undefined) {
+        f.semTeste = { motivo: mascarar(change.semTeste.trim()), em: data };
+        delete f.teste;
+        doTeste = ` Sem teste de regressão: ${f.semTeste.motivo}`;
+      }
       const porque = change.status === 'aceito' || change.status === 'descartado' ? ` Motivo: ${mascarar(change.motivo!.trim())}` : '';
-      f.history.push({ date: change.date ?? hoje(), status: f.status, note: `${mascarar(change.note.trim())}${fecho}${porque}` });
+      f.history.push({ date: data, status: f.status, note: `${mascarar(change.note.trim())}${fecho}${porque}${doTeste}` });
       checkedSave(findings, files.findings);
       return f;
     },

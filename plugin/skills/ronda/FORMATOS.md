@@ -140,3 +140,28 @@ quantas recusaram (as regras 13 a 17 do [juiz](JUIZ.md)). O lote só vale com a 
 - O Ronda dá o número (`E-001`, `E-002`...) e grava em `.ronda/dados/evidencias/`. O achado cita:
   `ronda achado novo ... --nivel comprovada --evidencia E-001`. Para fechar, a mesma comprovação refeita, com
   `veredito: "protegido"` e o controle: `ronda achado muda F-003 --estado fechado --evidencia E-002 --nota "..."`.
+
+## O achado (`.ronda/dados/achados.json`)
+
+Nunca edite à mão: é o `ronda achado novo|muda|correcao` que grava. O que o conserto acrescenta a um achado:
+
+```json
+{
+  "id": "F-003",
+  "status": "fechado",
+  "correcao": { "commit": "1a2b3c4", "date": "2026-12-08" },
+  "fechamento": "E-002",
+  "teste": { "caminho": "test/notas.test.js", "em": "2026-12-08" }
+}
+```
+
+- `correcao`: o commit do conserto (`ronda achado correcao F-003 --commit <hash>`, ou sozinho, pela linha
+  `Ronda: F-003` no fim da mensagem do commit).
+- `fechamento`: a evidência da comprovação refeita, com o veredito `protegido`.
+- `teste`: o teste de regressão que o conserto deixou no projeto, no framework de teste que o projeto já usa:
+  `ronda achado muda F-003 --teste test/notas.test.js --nota "..."`. O caminho é relativo à raiz do projeto, sem
+  `..`, e o arquivo precisa existir. O painel mostra a vulnerabilidade fechada como "protegida por teste" enquanto o
+  arquivo existir.
+- `semTeste`: `{ "motivo": "...", "em": "AAAA-MM-DD" }`, no lugar do `teste`, quando o conserto ficou sem teste (o
+  projeto não tem framework de teste, a pessoa não quis): `ronda achado muda F-003 --sem-teste "<motivo>" --nota "..."`.
+  O painel mostra "sem teste", com o motivo.
