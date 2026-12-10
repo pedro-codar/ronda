@@ -121,7 +121,7 @@ test('o vencimento: a leitura vale sete dias, o histórico do git vale até o ar
   gravarLeitura(p.conexoes, p.travas, 'auditoria-de-pacotes', { fonte: 'a auditoria do gerenciador de pacotes', alertas: [] }, ctx([], false, 'abc1234'), agora);
   gravarLeitura(p.conexoes, p.travas, 'historico-do-git', { fonte: 'git log', segredos: [] }, ctx([], false, 'abc1234'), agora);
   marcarConexoes(p.conexoes, p.travas, ['alertas-de-biblioteca'], 'desligada', 'sem os alertas ligados', agora);
-  marcarConexoes(p.conexoes, p.travas, ['alertas-de-segredo', 'provedor', 'visao-de-fora'], 'nao-se-aplica', 'não há o que ler neste projeto', agora);
+  marcarConexoes(p.conexoes, p.travas, ['alertas-de-segredo', 'provedor', 'visao-de-fora'], 'nao-se-aplica', 'não há o que ler neste projeto', agora, 'abc1234');
   const pedem = (quando: Date, commit?: string) => conexoesAFazer(situacaoDasConexoes(lerConexoes(p.conexoes), quando, commit)).map((c) => `${c.def.id}:${c.aFazer}`);
   assert.deepEqual(pedem(emDias(DIAS_DA_LEITURA - 1), 'abc1234'), []);
   // A rodada seguinte não repete o trabalho: a linha do `producao` fica calada com tudo em dia.
@@ -129,10 +129,13 @@ test('o vencimento: a leitura vale sete dias, o histórico do git vale até o ar
   assert.deepEqual(pedem(emDias(DIAS_DA_LEITURA), 'abc1234'), ['alertas-de-biblioteca:conferir-de-novo', 'auditoria-de-pacotes:ler-de-novo']);
   // O histórico só pede de novo quando entrou commit novo no ar, por mais tempo que passe.
   assert.deepEqual(pedem(emDias(1), 'def5678'), ['historico-do-git:ler-de-novo']);
-  assert.match(linhaDasConexoes(abrirPasta(p.raiz), emDias(DIAS_DA_LEITURA)) ?? '', /^CONEXÕES: 3 conexões pedem algo agora \(alertas-de-biblioteca, auditoria-de-pacotes, historico-do-git\)/);
+  assert.match(linhaDasConexoes(abrirPasta(p.raiz), emDias(DIAS_DA_LEITURA)) ?? '', /^CONEXÕES: 6 conexões pedem algo agora/);
+  // A que não se aplica só é conferida de novo depois do prazo e se o sistema mudou no ar (o projeto pode ter ganho o que ela lê).
+  assert.deepEqual(pedem(emDias(DIAS_DA_LEITURA - 1), 'def5678'), ['historico-do-git:ler-de-novo']);
+  assert.deepEqual(pedem(emDias(DIAS_DA_LEITURA), 'def5678').filter((x) => x.endsWith('conferir-de-novo')), ['alertas-de-biblioteca:conferir-de-novo', 'alertas-de-segredo:conferir-de-novo', 'provedor:conferir-de-novo', 'visao-de-fora:conferir-de-novo']);
   // O mesmo commit com o hash abreviado em outro tamanho não é commit novo; sem commit para comparar, o histórico vence pelos dias.
   assert.deepEqual(pedem(emDias(1), 'abc12345'), []);
-  assert.deepEqual(pedem(emDias(DIAS_DA_LEITURA)), ['alertas-de-biblioteca:conferir-de-novo', 'auditoria-de-pacotes:ler-de-novo', 'historico-do-git:ler-de-novo']);
+  assert.deepEqual(pedem(emDias(DIAS_DA_LEITURA)), ['alertas-de-biblioteca:conferir-de-novo', 'auditoria-de-pacotes:ler-de-novo', 'alertas-de-segredo:conferir-de-novo', 'historico-do-git:ler-de-novo', 'provedor:conferir-de-novo', 'visao-de-fora:conferir-de-novo']);
   // A data que não se lê (arquivo mexido à mão) vence, em vez de valer para sempre.
   const mexido = lerConexoes(p.conexoes);
   mexido['auditoria-de-pacotes']!.leitura!.em = 'ontem';
@@ -490,8 +493,23 @@ test('a parte que depende do provedor não sai limpa por outro caminho: a olhada
   assert.match(p.saida.join('\n'), /1 parte esperava esta conexão \(tabela pedidos\)\..*vale sem rodada aberta/s);
   assert.notEqual(p.cli('rodada', 'olhei', '--parte', 'cadastro', '--resultado', 'sem-vulnerabilidade', '--nota', 'o cadastro só cria a conta de quem pede'), 0);
   assert.notEqual(p.cli('rodada', 'olhei', '--parte', 'tabela pedidos', '--resultado', 'sem-vulnerabilidade', '--nota', 'a política filtra pelo dono'), 0);
-  assert.match(p.saida.join('\n'), /não há rodada aberta.*Sem rodada, só entra o desfecho/s);
+  assert.match(p.saida.join('\n'), /não há rodada aberta.*Sem rodada, só entra o que uma conexão mostrou/s);
   assert.equal(p.cli('rodada', 'olhei', '--parte', 'tabela pedidos', '--resultado', 'sem-vulnerabilidade', '--nota', 'a política filtra pelo dono', '--visto-no-ar', 'o conector mostra a proteção por linha ligada'), 0, p.saida.join('\n'));
-  assert.match(p.saida.join('\n'), /1 parte registrada: esperava uma conexão e saiu de "não deu para ver"/);
+  assert.match(p.saida.join('\n'), /1 parte registrada fora de rodada, com o que uma conexão mostrou/);
   assert.equal(lerSituacao(abrirPasta(p.raiz), { agora, semGit: true }).areas.find((a) => a.nome === 'pedidos')!.status, 'limpa');
+
+  // A parte que a leitura não alcançou segue "não deu para ver", com a nota nova, e o painel deixa de pedir a conexão que já foi lida.
+  const q = projeto();
+  const cobQ = join(q.dados, 'cobertura.json');
+  registrarOlhadas([{ parte: 'tabela pedidos', resultado: 'nao-deu-para-ver', nota: 'a proteção pode ter sido desligada no painel', conexao: 'provedor' }, { parte: 'rota GET /api/pedidos/:id', resultado: 'sem-vulnerabilidade', nota: 'a rota filtra pelo dono do pedido' }], partes, cobQ, { agora });
+  gravarInspecao(join(q.dados, 'inspecoes'), { date: agora.toISOString(), area: 'pedidos', scope: 'x', who: 'teste' });
+  const idQ = q.achado('rota GET /api/pedidos/:id', 'pedidos', 'Um cliente lê o pedido de outro por uma função que só existe no ar');
+  const g = q.arquivo('ar.json', { fonte: 'o conector do provedor, só as leituras', pode_escrever: false, comparado: 'as funções', itens: [{ nome: 'pedidos_de_todos', tipo: 'função', diferenca: 'difere', nota: 'no ar a função não filtra pelo dono', parte: 'rota GET /api/pedidos/:id', achado: idQ }] });
+  assert.equal(q.cli('conexao', 'grava', 'provedor', '--arquivo', g), 0, q.erros.join('\n'));
+  assert.match(q.saida.join('\n'), /A cobertura ainda dá como "sem-vulnerabilidade": rota GET \/api\/pedidos\/:id\./);
+  assert.equal(q.cli('rodada', 'olhei', '--parte', 'rota GET /api/pedidos/:id', '--resultado', 'vulneravel', '--achado', idQ), 0, q.saida.join('\n'));
+  assert.equal(q.cli('rodada', 'olhei', '--parte', 'tabela pedidos', '--resultado', 'nao-deu-para-ver', '--conexao', 'provedor', '--nota', 'o conector não mostra o limite de tentativas'), 0, q.saida.join('\n'));
+  const sQ = lerSituacao(abrirPasta(q.raiz), { agora, semGit: true });
+  assert.deepEqual(sQ.areas.find((a) => a.nome === 'pedidos')!.semVer.map((x) => [x.nota, x.lida, x.pedido]), [['o conector não mostra o limite de tentativas', true, undefined]]);
+  assert.match(paginaDaSituacao(sQ), /já foi lida e não mostra isto: diga ao Claude o que você vê no painel do provedor/);
 });

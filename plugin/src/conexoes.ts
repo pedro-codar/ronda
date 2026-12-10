@@ -210,6 +210,8 @@ export interface RegistroDaConexao {
   visto_em: string;
   /** Na desligada e na que não se aplica: por quê. */
   motivo?: string;
+  /** O commit curto do que estava no ar quando foi conferida (para a que não se aplica ser conferida de novo quando o sistema muda). */
+  commit?: string;
   leitura?: Leitura;
 }
 
@@ -279,7 +281,7 @@ function exigirConexao(id: string): DefinicaoDaConexao {
  * O Claude conferiu se as conexões estão disponíveis: ligada (dá para ler, e ainda não leu), desligada (com o motivo)
  * ou não se aplica a este projeto (com o motivo). A leitura anterior de uma conexão fica guardada.
  */
-export function marcarConexoes(arquivo: string, travas: string, ids: readonly string[], estado: EstadoDaConexao, motivo: string | undefined, agora = new Date()): RegistroDaConexao[] {
+export function marcarConexoes(arquivo: string, travas: string, ids: readonly string[], estado: EstadoDaConexao, motivo: string | undefined, agora = new Date(), commit?: string): RegistroDaConexao[] {
   if (!ids.length) throw new ConexaoError(`diga a conexão: ${IDS_DAS_CONEXOES.join(', ')}.`);
   ids.forEach(exigirConexao);
   if (estado !== 'ligada' && !texto(motivo)) throw new ConexaoError(estado === 'desligada' ? 'diga por que está desligada (--motivo): o que faltou para ler, em palavras simples.' : 'diga por que não se aplica a este projeto (--motivo).');
@@ -290,7 +292,7 @@ export function marcarConexoes(arquivo: string, travas: string, ids: readonly st
       const out: RegistroDaConexao[] = [];
       for (const id of ids) {
         const antes = todas[id];
-        const r: RegistroDaConexao = { estado, visto_em: agora.toISOString(), ...(texto(motivo) ? { motivo: curto(motivo) } : {}), ...(antes?.leitura ? { leitura: antes.leitura } : {}) };
+        const r: RegistroDaConexao = { estado, visto_em: agora.toISOString(), ...(texto(motivo) ? { motivo: curto(motivo) } : {}), ...(commit ? { commit } : {}), ...(antes?.leitura ? { leitura: antes.leitura } : {}) };
         todas[id] = r;
         out.push(r);
       }
@@ -587,13 +589,18 @@ const mesmoCommit = (a: string, b: string): boolean => a.startsWith(b) || b.star
 /**
  * O que cada conexão pede agora, para a inspeção não repetir trabalho a cada rodada: a que nunca foi verificada, a
  * ligada que nunca foi lida, a leitura vencida (DIAS_DA_LEITURA dias ou mais; no histórico do git, quando o que está no
- * ar mudou de commit, e pelos dias quando não dá para comparar o commit) e a desligada vista há mais que isso. A que não se aplica fica quieta.
+ * ar mudou de commit, e pelos dias quando não dá para comparar o commit) e a desligada vista há mais que isso. A que não se aplica
+ * só é conferida de novo depois desse prazo e se o que está no ar mudou (o projeto pode ter ganho o que a conexão lê).
  */
 export function situacaoDasConexoes(conexoes: Record<string, RegistroDaConexao>, agora = new Date(), commitDoAr?: string): ConexaoEmDia[] {
   return CONEXOES.map((def): ConexaoEmDia => {
     const registro = conexoes[def.id];
     if (!registro) return { def, situacao: 'sem-verificar', aFazer: 'verificar' };
-    if (registro.estado === 'nao-se-aplica') return { def, registro, situacao: 'nao-se-aplica' };
+    if (registro.estado === 'nao-se-aplica') {
+      const dias = diasDesde(registro.visto_em, agora);
+      const mudou = !(commitDoAr && registro.commit) || !mesmoCommit(commitDoAr, registro.commit);
+      return { def, registro, situacao: 'nao-se-aplica', dias, ...(dias >= DIAS_DA_LEITURA && mudou ? { aFazer: 'conferir-de-novo' as const } : {}) };
+    }
     if (registro.estado === 'desligada') {
       const dias = diasDesde(registro.visto_em, agora);
       return { def, registro, situacao: 'desligada', dias, ...(dias >= DIAS_DA_LEITURA ? { aFazer: 'conferir-de-novo' as const } : {}) };

@@ -155,7 +155,8 @@ export interface AreaNoPainel {
    * As partes que não deu para ver só pelo código (a proteção depende do que está ligado fora do repositório), com a
    * conexão que resolveria e a frase para pedir.
    */
-  semVer: Array<{ parte: string; nota?: string; conexao?: string; pedido?: string }>;
+  /** `lida`: a conexão que resolveria já foi lida depois da olhada, e não mostrou esta parte. */
+  semVer: Array<{ parte: string; nota?: string; conexao?: string; pedido?: string; lida?: boolean }>;
 }
 
 /** Uma conexão (uma fonte de fora), para o bloco do painel. */
@@ -311,6 +312,7 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
   const autorizacao = lerAutorizacao(p.dadosDir);
   const evidencias = new Map((tenta('As evidências', () => lerEvidencias(p.dadosDir)) ?? []).map((e) => [e.id, e]));
   const fichas = tenta('O catálogo', () => fichasDoCatalogo(opcoes.catalogo ?? CATALOGO_DO_PLUGIN, p.rondaDir)) ?? new Map();
+  const registros = tenta('As conexões', () => lerConexoes(arq.conexoes)) ?? {};
   const pendencias = naCaixa(tenta('A caixa de pendências', () => lerPendencias(p.dadosDir)) ?? []).filter((x) => x.estado === 'aberta').length;
   // O achado de uma área arquivada cuja parte continua no ar (e foi para outra área) aparece na área nova.
   const arquivadasNomes = new Set((partes?.areas ?? []).filter((a) => a.arquivada).map((a) => a.nome));
@@ -403,7 +405,9 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       .map((x) => {
         const o = vale(x)!;
         const d = o.conexao ? definicaoDe(o.conexao) : undefined;
-        return { parte: x.id, ...(o.nota ? { nota: o.nota } : {}), ...(d ? { conexao: d.nome, pedido: d.pedido } : {}) };
+        const lidaEm = o.conexao ? registros[o.conexao]?.leitura?.em : undefined;
+        const lida = Boolean(lidaEm && registros[o.conexao!]!.estado === 'ligada');
+        return { parte: x.id, ...(o.nota ? { nota: o.nota } : {}), ...(d ? { conexao: d.nome, ...(lida ? { lida } : { pedido: d.pedido }) } : {}) };
       });
     const ultima = [...inspecoes.filter((i) => i.area === a.nome && !i.live).map((i) => i.date), ...(antigas.get(a.nome) ? [antigas.get(a.nome)!.fim] : [])].sort().at(-1);
     const emRodada = rodada?.areas.includes(a.nome) ?? false;
@@ -514,7 +518,7 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       ...(c.estado === 'apagada' && c.apagada ? { detalhe: c.apagada.como, apagadaEm: c.apagada.em } : {}),
       ...(c.estado === 'mantida' && c.mantida ? { detalhe: c.mantida.motivo } : {}),
     })),
-    conexoes: conexoesNoPainel(tenta('As conexões', () => lerConexoes(arq.conexoes)) ?? {}, opcoes.agora ?? new Date(), codigo?.curto),
+    conexoes: conexoesNoPainel(registros, opcoes.agora ?? new Date(), codigo?.curto),
     fechadas: { total: listaDeFechadas.length, protegidas: listaDeFechadas.filter((f) => f.teste?.existe).length, lista: listaDeFechadas },
     avisos,
   };

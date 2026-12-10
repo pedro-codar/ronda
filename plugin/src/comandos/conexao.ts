@@ -48,9 +48,10 @@ function aFazer(c: ConexaoEmDia): string {
   if (c.aFazer === 'verificar') return `  - ${c.def.id}: veja se está disponível (${c.def.descobrir}) e registre: "conexao grava ${c.def.id} --arquivo <json>" com o que leu, ou "conexao desligada ${c.def.id} --motivo", ou "conexao nao-se-aplica ${c.def.id} --motivo".`;
   if (c.aFazer === 'ler') return `  - ${c.def.id}: está ligada e ainda não foi lida. Leia, julgue e grave: "conexao grava ${c.def.id} --arquivo <json>".`;
   if (c.aFazer === 'ler-de-novo') {
-    const desde = c.def.id === 'historico-do-git' && c.registro?.leitura?.commit ? ` Só o que entrou depois da versão ${c.registro.leitura.commit}.` : '';
-    return `  - ${c.def.id}: a leitura é de ${dia(c.registro!.leitura!.em)}; leia de novo e grave.${desde}`;
+    const desde = c.def.id === 'historico-do-git' && c.registro?.leitura?.commit ? ` Para achar o que é novo, basta olhar o que entrou depois da versão ${c.registro.leitura.commit}.` : '';
+    return `  - ${c.def.id}: a leitura é de ${dia(c.registro!.leitura!.em)}; leia de novo e grave.${desde} A leitura nova substitui a anterior: leve junto o que continua valendo.`;
   }
+  if (c.situacao === 'nao-se-aplica') return `  - ${c.def.id}: não se aplicava em ${dia(c.registro!.visto_em)}, e o sistema mudou desde então; confira de novo (${c.def.descobrir}).`;
   return `  - ${c.def.id}: estava desligada em ${dia(c.registro!.visto_em)}; confira de novo se já dá para ler (${c.def.descobrir}).`;
 }
 
@@ -100,7 +101,7 @@ export function runConexao(pasta: string | undefined, sub: string | undefined, i
       const desconhecidas = ids.filter((id) => !definicaoDe(id));
       if (desconhecidas.length) throw new UsageError(`conexão desconhecida: ${desconhecidas.join(', ')}. As conexões: ${IDS_DAS_CONEXOES.join(', ')}.`);
       if (sub !== 'ligada' && !o.motivo?.trim()) throw new UsageError(`use: conexao ${sub} <id> ... --motivo "<por quê, em palavras simples>".`);
-      marcarConexoes(arquivo, travas, ids, sub as EstadoDaConexao, o.motivo, agora);
+      marcarConexoes(arquivo, travas, ids, sub as EstadoDaConexao, o.motivo, agora, lerCodigoLido(p.dadosDir)?.curto);
       for (const id of ids) {
         const d = definicaoDe(id)!;
         if (sub === 'ligada') out(`${d.nome}: ligada. Leia, julgue e grave: "conexao grava ${id} --arquivo <json>".`);
@@ -150,9 +151,13 @@ export function runConexao(pasta: string | undefined, sub: string | undefined, i
         });
         if (esperavam.length) {
           out(
-            `${plural(esperavam.length, 'parte esperava', 'partes esperavam')} esta conexão (${esperavam.map((x) => x.id).join(', ')}). Com o que a leitura mostrou, diga agora o desfecho de cada uma (vale sem rodada aberta): "rodada olhei --parte <id> --resultado sem-vulnerabilidade --nota \"...\" --visto-no-ar \"<como foi visto no ar>\"", ou "--resultado vulneravel --achado F-NNN". A que a leitura não alcançou fica como está.`,
+            `${plural(esperavam.length, 'parte esperava', 'partes esperavam')} esta conexão (${esperavam.map((x) => x.id).join(', ')}). Com o que a leitura mostrou, diga agora o desfecho de cada uma (vale sem rodada aberta): "rodada olhei --parte <id> --resultado sem-vulnerabilidade --nota \"...\" --visto-no-ar \"<como foi visto no ar>\"", ou "--resultado vulneravel --achado F-NNN". A que a leitura não alcançou continua "nao-deu-para-ver": regrave a nota dela com o que ainda falta ver ("--resultado nao-deu-para-ver --conexao ${id} --nota \"...\""), e o painel passa a pedir à pessoa o que ela vê.`,
           );
         }
+        // A parte que a cobertura dava como limpa e a leitura mostrou vulnerável.
+        const itensComAchado = l.tipo === 'ar' || l.tipo === 'bibliotecas' ? (l.tipo === 'ar' ? l.itens : l.alertas).filter((i) => i.parte && i.achado) : [];
+        const limpas = [...new Set(itensComAchado.map((i) => partes.partes.find((x) => x.id === i.parte || x.nome.toLowerCase() === i.parte!.toLowerCase())).filter((x) => x && olhadaQueVale(x, cob.olhadas[x.id])?.resultado === 'sem-vulnerabilidade').map((x) => x!.id))];
+        if (limpas.length) out(`A cobertura ainda dá como "sem-vulnerabilidade": ${limpas.join(', ')}. Acerte agora (vale sem rodada aberta): "rodada olhei --parte <id> --resultado vulneravel --achado F-NNN".`);
       }
       out('O painel mostra em "Conexões". Apague o arquivo da leitura.');
       return 0;

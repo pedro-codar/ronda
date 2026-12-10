@@ -152,10 +152,12 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
       const antes = lerCobertura(p.arquivos.cobertura);
       const esperava = (i: ItemOlhado): boolean => {
         const parte = partes.partes.find((x) => x.id === i.parte || x.nome.toLowerCase() === String(i.parte ?? '').toLowerCase());
-        return Boolean(parte && olhadaQueVale(parte, antes.olhadas[parte.id])?.resultado === NAO_DEU_PARA_VER && i.resultado !== NAO_DEU_PARA_VER && i.resultado !== 'pulada' && (i.resultado !== 'sem-vulnerabilidade' || (typeof i.visto_no_ar === 'string' && /\p{L}{3,}/u.test(i.visto_no_ar))));
+        // A parte já olhada que uma conexão mostrou vulnerável também entra: nunca é um jeito de sair limpa.
+        if (parte && antes.olhadas[parte.id] && i.resultado === 'vulneravel' && i.achados?.length) return true;
+        return Boolean(parte && olhadaQueVale(parte, antes.olhadas[parte.id])?.resultado === NAO_DEU_PARA_VER && i.resultado !== 'pulada' && (i.resultado !== 'sem-vulnerabilidade' || (typeof i.visto_no_ar === 'string' && /\p{L}{3,}/u.test(i.visto_no_ar))));
       };
       if (!aberta && !(itens.length && itens.every(esperava))) {
-        out('Nada foi gravado: não há rodada aberta. A olhada só conta como inspeção dentro de uma rodada ("rodada abrir"); se o abrir recusou (o mapa não bate com o código), acerte o partes.json e abra de novo antes de registrar. Sem rodada, só entra o desfecho de uma parte que estava "nao-deu-para-ver", depois de lida a conexão que a resolvia.');
+        out('Nada foi gravado: não há rodada aberta. A olhada só conta como inspeção dentro de uma rodada ("rodada abrir"); se o abrir recusou (o mapa não bate com o código), acerte o partes.json e abra de novo antes de registrar. Sem rodada, só entra o que uma conexão mostrou: o desfecho de uma parte que estava "nao-deu-para-ver", ou a parte já olhada que passou a "vulneravel", com o achado.');
         return SAIDA_COM_PROBLEMA;
       }
       const ids = new Set(achadosDe(p).map((f) => f.id));
@@ -172,7 +174,7 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
         return SAIDA_COM_PROBLEMA;
       }
       if (!aberta) {
-        out(`${plural(itens.length, 'parte registrada', 'partes registradas')}: ${itens.length === 1 ? 'esperava' : 'esperavam'} uma conexão e ${itens.length === 1 ? 'saiu' : 'saíram'} de "não deu para ver". O painel já mostra.`);
+        out(`${plural(itens.length, 'parte registrada', 'partes registradas')} fora de rodada, com o que uma conexão mostrou. O painel já mostra.`);
         return 0;
       }
       const faltam = faltamNaRodada(aberta, partes, lerCobertura(p.arquivos.cobertura)).length;

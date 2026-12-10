@@ -148,7 +148,7 @@ function area(a: AreaNoPainel): string {
   // O que não deu para ver: nem limpo, nem suspeita. Diz o que falta e a conexão que resolveria.
   const blocoSemVer = semVer.length
     ? `<div class="sem-ver"><b>${esc(NAO_DEU_PARA_VER_TITULO)} (${semVer.length})</b><span class="pequeno">A proteção ${semVer.length === 1 ? 'desta parte' : 'destas partes'} depende do que está ligado fora do repositório. Não é vulnerabilidade nem suspeita: é o que o Ronda ainda não consegue ver.</span><ul class="lista">${semVer
-        .map((x) => `<li><code>${texto(x.parte)}</code>${x.nota ? `: ${texto(x.nota)}` : ''}${x.conexao ? ` <span class="pequeno">Resolve com a conexão “${texto(x.conexao)}”.</span>` : ''}</li>`)
+        .map((x) => `<li><code>${texto(x.parte)}</code>${x.nota ? `: ${texto(x.nota)}` : ''}${x.conexao ? ` <span class="pequeno">${x.lida ? `A conexão “${texto(x.conexao)}” já foi lida e não mostra isto: diga ao Claude o que você vê no painel do provedor, e ele registra.` : `Resolve com a conexão “${texto(x.conexao)}”.`}</span>` : ''}</li>`)
         .join('')}</ul></div>`
     : '';
   const pedidoDaConexao = semVer.find((x) => x.pedido)?.pedido;
