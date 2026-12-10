@@ -187,8 +187,10 @@ req --area <área> --como <quem> [--repetir N [--paralelo]] <MÉTODO> '<caminho>
 - **Id de ninguém**, para o diferencial: `00000000-0000-4000-8000-000000000000`.
 - **`--repetir N` e `--paralelo`:** limite de repetição e corrida. A evidência guarda quantas vezes e quantos
   status de cada tipo voltaram (`repeticoes`).
-- **`cenario apagar`**, nas páginas, é o desfazer: no fim, o Claude apaga o que as contas de teste criaram e grava
-  isso no `desfazer` da evidência.
+- **O desfazer:** no fim, o Claude tira o que as contas de teste criaram (a linha, o arquivo, o recado), pela mesma
+  via e com a mesma conta de teste, e grava isso no `desfazer` da evidência. As contas em si não somem sozinhas:
+  cada uma vai para o registro logo que nasce (`ronda conta nova`) e só é apagada com o sim da pessoa, no fim da
+  área (a SKILL, "As contas de teste não ficam esquecidas").
 
 ## A evidência
 

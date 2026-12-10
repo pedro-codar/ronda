@@ -1,9 +1,12 @@
 // O mapa do negócio e a lista das partes: a forma, as regras ligadas aos achados e o inventário genérico.
 import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { conferirNegocio, estadoDaRegra, type Regra } from '../plugin/src/negocio.ts';
 import { partesDoEscopo, percentualConferido } from '../plugin/src/cobertura.ts';
-import { candidatosDoArquivo, candidatosSemParte, conferirPartes, partesAtivas, telasQueSumiram } from '../plugin/src/partes.ts';
+import { candidatosDoArquivo, candidatosSemParte, conferirPartes, partesAtivas, prefixoDaRota, rotaNoCodigo, telasQueSumiram } from '../plugin/src/partes.ts';
 
 const negocio = (regras: unknown[], extra: Record<string, unknown> = {}) => ({
   versao: 1,
@@ -166,4 +169,31 @@ test('o mapa vivo: a tela nova é cobrada, a que sumiu arquiva a área, e a part
   assert.deepEqual(partesAtivas(partes).map((x) => x.id), ['tabela pedidos', 'tabela avisos', 'cadastro']);
   assert.equal(percentualConferido(partes, { versao: 1, olhadas: { 'tabela topicos': { data: '2026-12-01', resultado: 'sem-vulnerabilidade' } } }).total, 3);
   assert.deepEqual(partesDoEscopo(partes, ['pedidos', 'forum']).map((x) => x.id), ['tabela pedidos']);
+});
+
+test('"telas" aceita a rota e o arquivo: a rota que o código escreve (o menu feito à mão) não é tela que sumiu', () => {
+  assert.equal(prefixoDaRota('/turmas/:id'), '/turmas');
+  assert.equal(prefixoDaRota('/turmas/[id]/notas'), '/turmas');
+  assert.equal(prefixoDaRota('/'), '');
+  assert.equal(prefixoDaRota('/[escola]'), '');
+  const raiz = mkdtempSync(join(tmpdir(), 'ronda-telas-'));
+  mkdirSync(join(raiz, 'app', 'telas'), { recursive: true });
+  // Um menu que nenhum roteador conhecido monta: o inventário não acha tela nenhuma aqui.
+  writeFileSync(join(raiz, 'app', 'menu.ts'), "export const MENU = [{ rota: '/turmas', tela: 'telas/Turmas' }, { rota: '/boletim', tela: 'telas/Boletim' }];\n");
+  writeFileSync(join(raiz, 'app', 'telas', 'Turmas.ts'), "export const titulo = 'Turmas';\n");
+  writeFileSync(join(raiz, 'app', 'telas', 'Boletim.ts'), "location.hash = '#/boletim?ano=2026';\n");
+  const areas = {
+    areas: [
+      { nome: 'turmas', titulo: 'Turmas', telas: ['/turmas', '/turmas/:id', 'app/telas/Turmas.ts', 'app/telas'] },
+      { nome: 'boletim', titulo: 'Boletim', telas: ['/boletim', '/'] },
+      { nome: 'forum', titulo: 'Fórum', telas: ['/forum', '/turmas-antigas'] },
+    ],
+  };
+  const existe = (rel: string) => rel !== '' && existsSync(join(raiz, rel));
+  assert.deepEqual(telasQueSumiram(areas, [], existe, rotaNoCodigo(raiz)), [{ area: 'forum', titulo: 'Fórum', sumiram: ['/forum', '/turmas-antigas'], todas: true }]);
+  // Sem ler o código, a rota que nenhum roteador conhecido monta seria dada como sumida (o erro do teste cego).
+  assert.deepEqual(
+    telasQueSumiram(areas, [], existe).map((s) => s.sumiram),
+    [['/turmas', '/turmas/:id'], ['/boletim', '/'], ['/forum', '/turmas-antigas']],
+  );
 });

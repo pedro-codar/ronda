@@ -102,7 +102,30 @@ git dele) e em <projeto>/.ronda/dados/ (o que é desta máquina, fora do git).
   versao | ajuda
 `;
 
-const OPCOES = {
+/**
+ * Os comandos que o CLI tem, cada um com os subcomandos que aceita. O teste `test/comandos-citados.test.ts` confere
+ * que o catálogo, a SKILL e o README só citam o que está aqui, e que esta lista acompanha o `rodar` abaixo.
+ */
+export const COMANDOS: Readonly<Record<string, readonly string[]>> = {
+  ajuda: [],
+  versao: [],
+  producao: ['atualizar', 'ver', 'descobrir', 'banco'],
+  negocio: ['conferir', 'ver'],
+  partes: ['conferir', 'ver'],
+  rodada: ['abrir', 'olhei', 'falta', 'fechar', 'ver'],
+  evidencia: ['grava', 'ver'],
+  achado: ['novo', 'muda', 'correcao', 'brief', 'ver'],
+  pendencia: ['nova', 'lista', 'responder', 'resolver'],
+  autorizar: ['ver', 'retirar'],
+  conta: ['nova', 'lista', 'apagada', 'manter'],
+  aprendi: [],
+  situacao: [],
+  painel: ['servir'],
+  atualizar: [],
+  'proposta-interna': ['grava', 'lista', 'trata'],
+};
+
+export const OPCOES = {
   projeto: { type: 'string' },
   area: { type: 'string' },
   parte: { type: 'string' },

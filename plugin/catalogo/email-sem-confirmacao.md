@@ -41,8 +41,8 @@ criou). A vulnerabilidade é o e-mail não confirmado abrir algo que era de outr
 ## Como provar
 
 A comprovação cadastra uma conta de teste nova no sistema local da pessoa e tenta entrar sem confirmar o
-e-mail, comparando com o login de uma conta já confirmada. A conta é criada pelo Ronda e apagada pelo
-`cenario apagar`.
+e-mail, comparando com o login de uma conta já confirmada. A conta é criada pelo Claude, registrada na hora
+(`ronda conta nova`) e apagada só com o sim da pessoa, no fim da área.
 
 - **Prova:** `diferencial` (regra 6 do juiz), as duas sem login: o controle é o login de uma conta
   confirmada; a comprovação, o login (ou o vínculo) da conta nova que não confirmou. Escreve: sim (cria

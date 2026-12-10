@@ -31,6 +31,12 @@ test('a forma que o juiz cobra: tentativa sempre, controle menos no limite e no 
   assert.match(problemas({ ...base, prova: 'palpite', veredito: 'talvez' }), /"prova" é[\s\S]*"veredito" é/);
   assert.match(problemas({ ...base, tentativa: { ator: 'cliente', pedido: {}, resposta: {} } }), /pedido\.endereco[\s\S]*resposta\.status[\s\S]*observado/);
   assert.match(problemas({ ...base, conclusao: ' ' }), /falta "conclusao"/);
+  // A tentativa que não achou nada também é evidência: sem achado, null ou vazio valem; o id errado diz o que se espera.
+  assert.equal(problemas({ ...base, veredito: 'protegido', achado: null }), '');
+  assert.equal(conferirEvidencia({ ...base, veredito: 'protegido', achado: null }).evidencia!.achado, undefined);
+  assert.equal(problemas({ ...base, achado: '' }), '');
+  assert.equal(conferirEvidencia({ ...base, achado: ' F-012 ' }).evidencia!.achado, 'F-012');
+  assert.match(problemas({ ...base, achado: 'achado 12' }), /"achado" é o id de um achado \(F-NNN\), ou fica de fora \(ou null\)[^\n]*veio "achado 12"/);
   // O resultado da SDK vale como status.
   assert.equal(problemas({ ...base, tentativa: passo({ pedido: { via: 'sdk', endereco: 'pedidos/p-1' }, resposta: { status: 'ok', corpo: { obs: 'MARCA-A' } } }) }), '');
 });

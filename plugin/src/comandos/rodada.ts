@@ -209,6 +209,10 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
           out(`A rodada não fecha ainda: a pessoa autorizou as comprovações, e nenhuma foi feita nesta rodada. Comprove o que dá para comprovar (${ids}) e grave com "evidencia grava"; a suspeita comprovada sobe com "achado muda --nivel comprovada".`);
           out('  Se o sistema não está no ar: "rodada fechar --sem-comprovar "<o motivo, em palavras simples>"".');
           return SAIDA_COM_PROBLEMA;
+        } else if (!desta.some((e) => e.veredito !== 'inconclusivo')) {
+          // A tentativa que não decidiu nada não é comprovação: o que travou tem de ficar dito.
+          out(`A rodada não fecha ainda: ${desta.length === 1 ? 'a comprovação desta rodada deu' : `as ${desta.length} comprovações desta rodada deram`} "inconclusivo" (${desta.map((e) => e.id).join(', ')}), e nenhuma decidiu "vazou" nem "protegido". Refaça o que dá para refazer (${ids}), ou feche dizendo o que travou: "rodada fechar --sem-comprovar "<o que faltou, em palavras simples>"".`);
+          return SAIDA_COM_PROBLEMA;
         }
       }
       const quem = o.por ?? r.por ?? whoIsRunning(p.raiz);
@@ -254,7 +258,7 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
           ? `  - as contas de teste: ${plural(daRodada.length, 'conta que o Ronda criou continua', 'contas que o Ronda criou continuam')} no sistema da pessoa (${daRodada.map(contaEmTexto).join('; ')}). Liste-as na mensagem e ofereça apagar: pelo próprio app (entrando como a conta de teste, na tela de excluir a conta) quando houver como; senão, diga em palavras simples como a pessoa apaga. Só com o sim dela, e só estas. Depois: "conta apagada C-NNN --como "..." --por "..."", ou "conta manter C-NNN" se ela quiser guardar.`
           : '  - as contas de teste: nenhuma conta criada nesta área continua no sistema.',
       );
-      out('  - o painel: "situacao".');
+      out('  - o painel: "painel" (sem ninguém na frente desta máquina, "situacao" e a foto como arquivo).');
       // Só no modo mantenedor (RONDA_MANTENEDOR=1): sem a chave, esta linha não existe.
       if (modoMantenedor())
         out('  - MODO MANTENEDOR: grave uma proposta para cada caso desta área ("proposta-interna grava"): achado ou suspeita que nenhuma entrada do catálogo cobria, comprovação que travou ou não saiu com segurança, erro do próprio Ronda, "sem vulnerabilidade" que virou achado. Só o padrão, nada do projeto.');

@@ -24,7 +24,8 @@ projeto. Não há mais modos nem níveis. O desenho está no documento do dono (
    passa por `mascarar`.
 3. **O gabarito é fechado.** A sessão que inspeciona um sistema-exemplo (`exemplo/`, `exemplo-api/`) nunca lê
    `test/gabarito/`, nem cita uma vulnerabilidade plantada num prompt. Os comentários dos exemplos nunca dizem onde
-   ela está.
+   ela está. O teste cego (README, "O teste cego") roda com `RONDA_SEM_ABRIR=1` e SEM `RONDA_MANTENEDOR` no
+   ambiente.
 4. **O fixo fica no código, o resto no conhecimento.** Antes de escrever um `if` para um tipo de projeto ou de
    stack, pergunte se aquilo é decisão do Claude na hora (a skill ensina) ou do `.ronda/` do projeto. O código
    não sabe de stack: o inventário de `src/partes.ts` é só uma rede para cobrar o que a lista esqueceu.
