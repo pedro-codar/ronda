@@ -1,5 +1,7 @@
-// O painel ao vivo (`ronda painel`): um servidor HTTP do próprio Node, só em 127.0.0.1, numa porta livre, com uma
-// chave aleatória no caminho. Abrir o painel já é ao vivo: a página busca o que está no ar ao abrir e, enquanto
+// O painel ao vivo (`ronda painel --ao-vivo`): um servidor HTTP do próprio Node, só em 127.0.0.1, numa porta livre, com
+// uma chave aleatória no caminho. Desde a 1.19 ele não é mais o painel de todo dia (esse é o arquivo,
+// src/painel/arquivo.ts): sobe para acompanhar uma inspeção em andamento, ou quando a pessoa pede "ao vivo". A página
+// busca o que está no ar ao abrir e, enquanto
 // estiver visível, de 15 em 15 minutos (o `ronda atualizar`, num processo à parte). Fechada a página, nada roda: ela
 // manda sinal de vida a cada 30 s, e o servidor sai depois de 2 min sem sinal. Antes da primeira abertura ele espera
 // mais (10 min): quem acompanha a sessão pelo celular demora a abrir o endereço.
@@ -13,13 +15,14 @@
 // reaproveita o servidor que já está de pé, se for da mesma versão do Ronda; o de outra versão (o plugin foi
 // atualizado e a aba aberta o mantinha vivo) é desligado e trocado, para não servir o código de antes.
 import { spawn } from 'node:child_process';
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { readdirSync, rmSync, statSync } from 'node:fs';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { rmSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import { readFileSettled, writeFileAtomic } from '../lock.ts';
 import type { Projeto, Saida } from '../comandos/comum.ts';
+import { marcaDosDados } from './arquivo.ts';
 import { lerSituacao, type Situacao } from './dados.ts';
 import { BUSCANDO, CSP_AO_VIVO, conteudoDoPainel, linhaAoVivo, PEDIDO_AO_VIVO, paginaDaSituacao } from './pagina.ts';
 
@@ -229,39 +232,8 @@ export const SCRIPT_AO_VIVO = `'use strict';
 // ---------------------------------------------------------------------------------------------------------
 // A página guardada
 
-/** O que não muda o painel: o código extraído da produção, as travas e o que o próprio painel escreve. */
-const FORA_DA_MARCA = ['dados/producao/codigo', 'dados/producao/indice-git', 'dados/travas', 'dados/painel.json', 'dados/situacao.html'];
-
-/**
- * A marca dos dados do painel: o nome, o tamanho e a hora de cada arquivo do .ronda/ que o painel lê (a descoberta da
- * produção, o estado do que foi lido do ar com o commit, os achados, a cobertura, as inspeções...). Muda quando
- * qualquer um deles muda. Custa alguns `stat`, nenhum processo.
- */
-export function marcaDosDados(rondaDir: string): string {
-  const h = createHash('sha256');
-  const andar = (dir: string): void => {
-    let nomes: string[];
-    try {
-      nomes = readdirSync(dir).sort();
-    } catch {
-      return;
-    }
-    for (const n of nomes) {
-      const f = join(dir, n);
-      const rel = relative(rondaDir, f).replaceAll('\\', '/');
-      if (FORA_DA_MARCA.some((x) => rel === x || rel.startsWith(`${x}/`))) continue;
-      try {
-        const st = statSync(f);
-        if (st.isDirectory()) andar(f);
-        else h.update(`${rel}\0${st.size}\0${st.mtimeMs}\n`);
-      } catch {
-        // sumiu no meio: a próxima marca diz
-      }
-    }
-  };
-  andar(rondaDir);
-  return h.digest('hex');
-}
+// A marca dos dados (o que diz se a página guardada ainda vale) é a mesma do painel em arquivo: src/painel/arquivo.ts.
+export { marcaDosDados };
 
 /** A situação e o que sai dela, montados uma vez por marca dos dados. */
 export interface PaginaGuardada {
@@ -521,18 +493,18 @@ export async function abrirPainel(p: Projeto, o: OpcoesDeAbrir = {}): Promise<{ 
   return { url: r.url, porta: r.porta, reaproveitado: Boolean(dePe), ...(trocado ? { trocado } : {}) };
 }
 
-/** `ronda painel`: abre o painel ao vivo e diz o endereço. */
+/** `ronda painel --ao-vivo`: abre o painel ao vivo e diz o endereço. */
 export async function runPainel(p: Projeto, o: OpcoesDeAbrir & { foto: string; semAbrir?: boolean }, out: Saida, err: Saida = out): Promise<number> {
   try {
     const { url, porta, reaproveitado, trocado } = await abrirPainel(p, o.semAbrir ? { ...o, abrir: () => undefined } : o);
     out(`Painel ao vivo: ${url}${reaproveitado ? ' (já estava aberto: é o mesmo endereço)' : ''}`);
     if (trocado) out(`O painel que estava aberto era de outra versão do Ronda (${trocado}): desliguei e abri o desta. A aba antiga mostra "desligado"; use o endereço novo.`);
-    if (o.semAbrir) out(`Não abri o navegador nesta máquina (--sem-abrir). O endereço espera até ${PRIMEIRA_ABERTURA_MS / 60_000} min pela primeira abertura; a foto do painel está em ${o.foto}.`);
+    if (o.semAbrir) out(`Não abri o navegador nesta máquina (--sem-abrir). O endereço espera até ${PRIMEIRA_ABERTURA_MS / 60_000} min pela primeira abertura; o painel em arquivo está em ${o.foto}.`);
     out('Ele mostra o que está no ar e se atualiza enquanto a página estiver aberta; fechada a página, ele se desliga sozinho.');
     out(`Se o Claude Code roda em outra máquina: ssh -L ${porta}:127.0.0.1:${porta} <a máquina>, e abra o mesmo endereço aqui.`);
     return 0;
   } catch (e) {
-    err(`Não consegui abrir o painel ao vivo (${(e as Error).message}). A foto do painel está em ${o.foto}.`);
+    err(`Não consegui abrir o painel ao vivo (${(e as Error).message}). O painel em arquivo está em ${o.foto}: para abri-lo, painel.`);
     return 1;
   }
 }

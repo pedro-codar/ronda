@@ -81,9 +81,10 @@ frase pronta para pedir o teste, depois as protegidas. Na aba Painel, cada uma d
 resumo que leva até ela. A vulnerabilidade que veio de uma conexão não se repete na lista da área (lá fica uma
 linha que leva à aba Conexões), o placar do topo conta todas e diz quantas estão lá, e o rótulo da aba Conexões
 ganha destaque quando há crítica ou alta. As abas não dependem de
-script: funcionam igual no painel ao vivo e na foto guardada em arquivo. O mapa do negócio e o aprendizado
-ficam em `.ronda/`, fora da página: o que estiver errado no negócio, a pessoa diz ao Claude. O painel é uma página
-local, sem nada da internet, que mostra o que está no ar e se atualiza enquanto estiver aberta.
+script: funcionam igual no painel em arquivo e no painel ao vivo. O mapa do negócio e o aprendizado
+ficam em `.ronda/`, fora da página: o que estiver errado no negócio, a pessoa diz ao Claude. O painel é um arquivo
+local, sem script e sem nada da internet, que mostra o que está no ar, diz no topo quando foi atualizado e se
+recarrega sozinho a cada 5 minutos.
 
 ## Onde funciona
 
@@ -237,35 +238,59 @@ código: não faz requisição ao sistema, não comprova ao vivo, não registra 
 `pull_request` (nunca `pull_request_target`), e PR vinda de fork não roda. O modelo não foi criado no repositório do
 próprio Ronda, e aqui ele é só um arquivo: nada o executa.
 
-## O painel ao vivo
+## O painel
 
-Peça ao Claude "abre o painel do Ronda". Abrir o painel já é ao vivo: ninguém precisa ligar nada.
+Peça ao Claude "abre o painel do Ronda". O painel é um arquivo do seu computador
+(`.ronda/dados/situacao.html`): o Claude grava o arquivo de novo e o abre no navegador. Pode deixar a aba aberta.
+
+- **Diz de quando é:** o topo traz "Atualizado em 10/12/2026 às 14:32", na hora do seu computador. É a hora em que
+  o arquivo foi gravado pela última vez.
+- **Atualiza sozinho:** a página se recarrega a cada 5 minutos, sem script, e o Ronda regrava o arquivo no fim de
+  cada comando que muda o que ela mostra (um achado novo, uma conexão lida, uma área inspecionada, o sim das
+  comprovações). O comando que não muda nada não regrava, e a hora do topo continua a da última gravação. Se a
+  gravação do painel falhar, o comando não falha: o dado fica salvo, sai um aviso curto e o próximo comando tenta
+  de novo.
+- **Continua na mesma aba:** cada aba do painel é um arquivo da mesma pasta (`situacao.html`,
+  `situacao-conexoes.html` e `situacao-fechadas.html`), gravados juntos. É assim porque o navegador não recarrega a
+  página que tem `#aba` no endereço: com um arquivo por aba, a recarga volta para a aba em que você está e para o
+  mesmo ponto da página.
+- **O que a recarga desfaz:** os cartões que você abriu se fecham (a página diz isso no topo). Sem script, não há
+  como guardar quais estavam abertos.
+- **O que a recarga não faz:** buscar o que está no ar. O painel mostra a última leitura ("Reflete o que está no ar
+  (lido em ...)"); quem busca é a inspeção e o pedido "Ronda, o que há de novo?" (o `git fetch` da branch de
+  produção).
+- **Para quem não está nesta máquina:** `ronda situacao --para-enviar` grava a cópia num arquivo só
+  (`.ronda/dados/painel-para-enviar.html`), com as três abas dentro. Ela não se atualiza sozinha e diz isso no topo.
+  É o que o Claude entrega quando você acompanha pelo celular, pelo Remote Control ou numa sessão sem tela.
+- **Sem abrir janela:** `ronda painel --sem-abrir` (ou `RONDA_SEM_ABRIR=1`) grava o arquivo e imprime o caminho: é o
+  que os testes usam.
+- **O custo:** conferir se o painel está em dia são alguns milésimos de segundo por comando. Regravar custa de
+  alguns centésimos de segundo (um projeto pequeno) a dois décimos (dezenas de vulnerabilidades), e perto de um
+  segundo num projeto com milhares de partes. É uma vez por comando, no fim, nunca dentro de laço.
+
+### O painel ao vivo
+
+O servidor local continua existindo, mas só entra em dois casos: durante uma inspeção em andamento, para você
+acompanhar o que o Claude vai achando, e quando você pede com essas palavras: "abre o painel do Ronda ao vivo".
 
 - **O que faz:** ao abrir, a página busca o que está no ar (o `git fetch` da branch de produção) e, enquanto estiver
   visível, de 15 em 15 minutos; o botão "Atualizar agora" busca na hora. A linha do topo diz "Reflete o que está no
-  ar · atualizado às 14:05". Se a busca falhar (sem internet, acesso que pede login), nada se apaga: a página
-  mantém o que tinha e diz o erro numa frase, na mesma linha. A atualização não tira a pessoa da aba em que ela
-  está nem do ponto da página em que parou.
-- **Como funciona:** `ronda painel` sobe um servidor local do próprio Node, só em `127.0.0.1`, numa porta livre, com
-  uma chave aleatória no endereço, e abre o navegador (o endereço também é impresso, para quem roda o Claude Code
-  em outra máquina abrir com redirecionamento de porta). Ele recusa o pedido sem a chave e o que vier com outro
-  `Host`, não tem CORS, só lê o projeto e só escreve em `.ronda/dados/`. Abrir de novo reaproveita o que já está de
-  pé, se for da mesma versão do Ronda; o de outra versão (o plugin foi atualizado com a aba ainda aberta) é desligado
-  e trocado, para não servir o código de antes. A página pronta fica guardada: o servidor só a monta de novo quando os dados do `.ronda/` mudam (o commit do
-  ar incluído), e as consultas ao git de cada montagem vão em lote, então ela abre rápido mesmo num projeto com
-  milhares de partes. `ronda painel --sem-abrir` (ou `RONDA_SEM_ABRIR=1`) sobe o painel sem abrir o navegador
-  desta máquina: é o que os testes usam.
+  ar · Atualizado em 10/12/2026 às 14:32". Se a busca falhar (sem internet, acesso que pede login), nada se apaga: a
+  página mantém o que tinha e diz o erro numa frase, na mesma linha. A atualização não tira a pessoa da aba em que
+  ela está nem do ponto da página em que parou, e não fecha os cartões abertos.
+- **Como funciona:** `ronda painel --ao-vivo` sobe um servidor local do próprio Node, só em `127.0.0.1`, numa porta
+  livre, com uma chave aleatória no endereço, e abre o navegador (o endereço também é impresso, para quem roda o
+  Claude Code em outra máquina abrir com redirecionamento de porta). Ele recusa o pedido sem a chave e o que vier
+  com outro `Host`, não tem CORS, só lê o projeto e só escreve em `.ronda/dados/`. Abrir de novo reaproveita o que
+  já está de pé, se for da mesma versão do Ronda; o de outra versão (o plugin foi atualizado com a aba ainda aberta)
+  é desligado e trocado, para não servir o código de antes. A página pronta fica guardada: o servidor só a monta de
+  novo quando os dados do `.ronda/` mudam (o commit do ar incluído), e as consultas ao git de cada montagem vão em
+  lote, então ela abre rápido mesmo num projeto com milhares de partes. Com `--sem-abrir` (ou `RONDA_SEM_ABRIR=1`),
+  ele sobe sem abrir o navegador desta máquina.
 - **Quando para:** fechada a página, o servidor sai sozinho em cerca de 2 minutos. Antes da primeira abertura ele
-  espera até 10 minutos (quem acompanha pelo celular demora a abrir o endereço). Não fica nada rodando nem
-  agendado no sistema.
-- **Sem janela:** quando a sessão não tem como abrir o navegador na tela da pessoa (ela acompanha pelo celular, pelo
-  Remote Control, ou a sessão roda sem tela), o Claude entrega a foto do painel como arquivo em vez do endereço ao
-  vivo, que só abre nesta máquina.
+  espera até 10 minutos. Não fica nada rodando nem agendado no sistema.
 - **O que nunca faz:** inspecionar, chamar a IA, gastar o plano ou falar com outro lugar além do remoto do próprio
   repositório, só para leitura.
-
-A foto do painel continua em `.ronda/dados/situacao.html`, sem script: ela diz de quando é ("Foto de 05/12, 14:05")
-e como ver ao vivo.
 
 ## O que o Ronda roda, envia e busca
 
@@ -311,8 +336,12 @@ Tudo num lugar só, para quem quer saber exatamente o que acontece na máquina:
   e só no sistema da própria pessoa, só depois do sim dela (gravado em `.ronda/dados/`), com contas que ele mesmo
   criar, sem apagar nada e sem tocar em dado de cliente real. As contas de teste ficam registradas em
   `.ronda/dados/contas-de-teste.json` e só são apagadas com outro sim dela.
-- **Serve:** o painel ao vivo é um servidor local do Node, só em `127.0.0.1`, com uma chave aleatória no endereço;
-  sai sozinho quando a página fecha.
+- **Grava o painel:** no fim de cada comando que muda o que o painel mostra, o mesmo processo regrava o arquivo
+  do painel em `.ronda/dados/`, uma vez. Não usa a rede nem deixa nada rodando: lê o `.ronda/` e consulta o git
+  desta máquina. O gancho da abertura da sessão não regrava o painel.
+- **Serve:** nada, no dia a dia: o painel é um arquivo. Só o painel ao vivo (durante uma inspeção, ou quando a
+  pessoa pede "ao vivo") é um servidor local do Node, só em `127.0.0.1`, com uma chave aleatória no endereço; sai
+  sozinho quando a página fecha.
 - **Nunca:** nada vai para a Anthropic, para o autor do Ronda ou para terceiros. Não há telemetria, conta nem
   servidor do Ronda.
 
@@ -326,7 +355,7 @@ O que o Ronda lê, manda e guarda está também na [política de privacidade](PR
 | `.ronda/partes.json` | as áreas e as partes do sistema |
 | `.ronda/aprendizado.json` | o que o Ronda aprendeu deste projeto |
 | `.ronda/producao.json` | de onde sai o que está no ar (só quando a pessoa corrige) |
-| `.ronda/dados/` | fora do git: os achados, as evidências, a cobertura, a autorização, as contas de teste que o Ronda criou no sistema (`contas-de-teste.json`: o e-mail de teste, a data, a área e se já foi apagada, nunca a senha), o que as conexões disseram (`conexoes.json`: o estado de cada uma, a data da leitura e o resumo julgado, nunca o valor de um segredo), as pendências, os briefs de conserto, a foto do painel (`situacao.html`), a última leitura do ar (`atualizacao.json`), o que o aviso da abertura da sessão já disse (`aviso.json`: códigos e números, sem texto do projeto) e o endereço do painel ao vivo enquanto ele está aberto (`painel.json`) |
+| `.ronda/dados/` | fora do git: os achados, as evidências, a cobertura, a autorização, as contas de teste que o Ronda criou no sistema (`contas-de-teste.json`: o e-mail de teste, a data, a área e se já foi apagada, nunca a senha), o que as conexões disseram (`conexoes.json`: o estado de cada uma, a data da leitura e o resumo julgado, nunca o valor de um segredo), as pendências, os briefs de conserto, o painel em arquivo (`situacao.html`, `situacao-conexoes.html` e `situacao-fechadas.html`, um por aba; `painel-gravado.json`, que diz quando e de que dados ele foi gravado; e `painel-para-enviar.html`, a cópia num arquivo só, quando pedida), a última leitura do ar (`atualizacao.json`), o que o aviso da abertura da sessão já disse (`aviso.json`: códigos e números, sem texto do projeto) e o endereço do painel ao vivo enquanto ele está aberto (`painel.json`) |
 
 `.ronda/` vai para o git do projeto (o git desfaz qualquer engano). Um `.ronda/` da 0.x continua legível: os achados
 antigos aparecem no painel e as áreas antigas valem até existir o `partes.json`.
@@ -350,9 +379,10 @@ Quem chama é o Claude; a lista completa está em `node "${CLAUDE_PLUGIN_ROOT}/s
 | `autorizar [--nao\|ver\|retirar]` | a resposta única à pergunta das comprovações (o não também fica gravado) |
 | `conta nova\|lista\|apagada\|manter` | as contas de teste que o Claude criou no sistema: registradas logo que nascem, listadas no fim da área e apagadas só com o sim da pessoa |
 | `aprendi` | o aprendizado do projeto |
-| `painel [--sem-abrir]` | o painel ao vivo: mostra o que está no ar e se atualiza enquanto estiver aberto; `--sem-abrir` não abre o navegador |
-| `situacao [--abrir [--sem-abrir]]` | a foto do painel e o placar; `--abrir` abre o painel ao vivo |
-| `atualizar` | a leitura do ar sem IA, que o painel ao vivo usa: o `git fetch`, a correção dos commits com a linha `Ronda: F-NNN` e a foto de novo |
+| `painel [--sem-abrir]` | grava o painel em arquivo (`.ronda/dados/situacao.html`) e o abre no navegador; `--sem-abrir` grava e não abre |
+| `painel --ao-vivo [--sem-abrir]` | o painel ao vivo, para acompanhar uma inspeção em andamento ou quando a pessoa pede "ao vivo": um servidor local que sai sozinho |
+| `situacao [--para-enviar] [--abrir [--sem-abrir]]` | grava o painel em arquivo e diz o placar; `--para-enviar` grava também a cópia num arquivo só, para quem não está nesta máquina; `--abrir` abre o arquivo |
+| `atualizar` | a leitura do ar sem IA: o `git fetch`, a correção dos commits com a linha `Ronda: F-NNN` e o painel gravado de novo |
 
 ## Desenvolver
 

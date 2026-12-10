@@ -8,7 +8,8 @@
 //   <projeto>/.ronda/dados/                 fica nesta máquina (o .gitignore do .ronda o deixa fora do git)
 //     achados.json, inspecoes/, cobertura.json, rodada.json, autorizacao.json, contas-de-teste.json (as contas
 //     que o Ronda criou no sistema da pessoa, src/contas.ts), conexoes.json (o que as fontes de fora disseram,
-//     src/conexoes.ts), situacao.html, producao/, travas/,
+//     src/conexoes.ts), o painel em arquivo (situacao.html, situacao-conexoes.html, situacao-fechadas.html e
+//     painel-gravado.json, src/painel/arquivo.ts), producao/, travas/,
 //     agenda.json e agenda/ (a atualização automática, src/agenda.ts)
 //
 // Nada aqui sabe de stack: o Ronda serve a qualquer projeto, com ou sem banco, com ou sem Docker.

@@ -48,7 +48,7 @@ sistema-exemplo com uma cópia limpa do plugin, e o placar só é conferido cont
 
 - **A cópia do plugin** não leva `exemplo/` nem `test/`: o gabarito fica fora do alcance da sessão que inspeciona.
 - **O sistema inspecionado** é uma cópia do `exemplo/`, de pé nas portas 563xx (`npm run exemplo:subir`).
-- **O ambiente da rodada** leva `RONDA_SEM_ABRIR=1` (o painel sobe sem abrir janela na tela de quem roda) e NÃO leva
+- **O ambiente da rodada** leva `RONDA_SEM_ABRIR=1` (o painel é gravado sem abrir janela na tela de quem roda) e NÃO leva
   `RONDA_MANTENEDOR` (com ele, o `rodada fechar` entra no modo mantenedor, e a rodada deixa de ser a de quem
   instala). Por exemplo: `env -u RONDA_MANTENEDOR RONDA_SEM_ABRIR=1 claude -p "/ronda inspeciona tudo"
   --plugin-dir <cópia> --add-dir <cópia>`, rodado na pasta do sistema inspecionado.

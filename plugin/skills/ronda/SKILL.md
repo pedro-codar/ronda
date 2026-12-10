@@ -57,7 +57,7 @@ do comando do Ronda, diga à pessoa numa linha o que aprovar e por quê.
 | `.ronda/negocio.json` | O mapa do negócio: atores, o que cada um pode e não pode, o que vale dinheiro, as regras que nunca podem quebrar e o estado de cada uma. É o centro do Ronda. |
 | `.ronda/partes.json` | As áreas (as telas do sistema, com o nome que a pessoa vê, quem as usa) e as partes do sistema (tabelas, coleções, rotas, funções, filas, buckets). |
 | `.ronda/aprendizado.json` | O que o Ronda aprendeu deste projeto, por data. |
-| `.ronda/dados/` (fora do git) | Os achados, as evidências das comprovações, a cobertura, a rodada aberta, a autorização, as contas de teste que o Ronda criou no sistema (`contas-de-teste.json`), o que as conexões disseram (`conexoes.json`, sem valor de segredo nenhum), as pendências, os briefs de conserto e o painel. |
+| `.ronda/dados/` (fora do git) | Os achados, as evidências das comprovações, a cobertura, a rodada aberta, a autorização, as contas de teste que o Ronda criou no sistema (`contas-de-teste.json`), o que as conexões disseram (`conexoes.json`, sem valor de segredo nenhum), as pendências, os briefs de conserto e o painel em arquivo (`situacao.html` e os arquivos das outras duas abas). |
 
 Os formatos, com exemplos, estão em [`FORMATOS.md`](FORMATOS.md). `.ronda/` vai para o git do projeto (o git
 desfaz qualquer engano); `.ronda/dados/` nunca.
@@ -136,7 +136,9 @@ verdade, cada classe que vale testada, a comprovação ao vivo feita. Rodada lar
    (ou junta áreas pequenas). Diga à pessoa, numa linha, que área vai olhar; não pergunte. Inspecionar uma área é
    testar as regras do negócio que valem nela, com os atores que a usam. Veja também se o sistema está no ar (o
    ambiente local que já está de pé, o endereço publicado que a configuração do projeto mostra): é o que decide a
-   comprovação do passo 7.
+   comprovação do passo 7. Com a pessoa na frente desta máquina, abra o painel ao vivo (`ronda painel --ao-vivo`) e
+   diga numa linha que ela pode acompanhar a inspeção por lá: é só durante a inspeção que ele entra ("O painel",
+   abaixo).
 5. **Percorra o catálogo contra as partes e as regras.** O catálogo está em `${CLAUDE_PLUGIN_ROOT}/catalogo/`
    (comece pelo `_COMO-USAR.md`): cada classe diz onde costuma morar, como provar e como consertar. Para cada
    parte do escopo, pergunte: que regra do negócio passa por aqui, quem não devia conseguir e conseguiria, e que
@@ -527,7 +529,7 @@ O `rodada fechar` lista o que falta. Em toda rodada:
 4. **As conexões:** nada a fazer se o `producao` não avisou. Se nesta rodada alguma parte saiu
    `nao-deu-para-ver`, diga numa linha quantas e a frase que liga a conexão que resolveria (o `rodada fechar`
    traz). Não é vulnerabilidade nem suspeita: é o que o Ronda ainda não consegue ver.
-5. **O painel:** `ronda painel` (sem a pessoa na frente desta máquina, a foto como arquivo: "O painel", abaixo), e diga à pessoa em poucas linhas, em linguagem de negócio, o que achou, o que
+5. **O painel:** `ronda painel`, que grava o arquivo do painel e o abre (sem a pessoa na frente desta máquina, a cópia para enviar: "O painel", abaixo), e diga à pessoa em poucas linhas, em linguagem de negócio, o que achou, o que
    ficou como suspeita e por quê, e o que vem depois. Nunca diga "tudo certo": diga até onde olhou.
    - **As palavras de cada nível**, as mesmas do painel: "comprovada" é só a que tem a requisição gravada;
      "confirmada pelo código" é a que o trecho de código prova sozinho, sem comprovação ao vivo; "suspeita forte" é
@@ -545,12 +547,32 @@ dessa correção: sem ela, o Ronda segue com o que o código mostra.
 
 ## O painel
 
-Para mostrar o painel ("abre o painel do Ronda"), use `ronda painel` e diga numa frase que ele mostra o que está em
-produção e se atualiza enquanto estiver aberto. Ele imprime o endereço: passe-o à pessoa (quem usa o Claude Code em
-outra máquina abre com o redirecionamento de porta que o comando mostra). Se o painel disser que o acesso pede
-login, rode um `git fetch` na pasta do projeto com a pessoa, para o git guardar o acesso.
+O painel é um arquivo: `.ronda/dados/situacao.html`. Para mostrá-lo ("abre o painel do Ronda"), use `ronda painel`:
+ele grava o arquivo de novo e o abre no navegador desta máquina, sem subir servidor nenhum. Diga numa frase que a
+página mostra o que está em produção, diz no topo quando foi atualizada ("Atualizado em 10/12/2026 às 14:32") e se
+recarrega sozinha a cada 5 minutos, na mesma aba: a pessoa pode deixá-la aberta.
 
-O painel tem três abas, no topo, e abre na primeira. Diga à pessoa em qual está o que ela pediu:
+- **Você não regrava o painel à mão.** Todo comando do Ronda que muda o que ele mostra (`achado`, `conexao`,
+  `rodada`, `autorizar`, `conta`, `producao` e os outros) regrava o arquivo no fim, uma vez, e só quando a página
+  sairia diferente. O "Atualizado em" é a hora da última gravação do arquivo.
+- **Se sair o aviso de que o arquivo do painel não foi regravado**, o dado está salvo: siga em frente. O próximo
+  comando tenta de novo, e `ronda situacao` tenta na hora.
+- **A recarga não busca nada.** O que a página mostra do ar é o da última leitura (`ronda producao` ou `ronda
+  atualizar`, que fazem o `git fetch`). Se o painel disser que o acesso pede login, rode um `git fetch` na pasta do
+  projeto com a pessoa, para o git guardar o acesso.
+- **Na recarga, os cartões que a pessoa abriu se fecham**, e a página continua na mesma aba e no mesmo ponto. A
+  própria página diz isso; se ela estranhar, explique numa frase.
+
+**O painel ao vivo** (`ronda painel --ao-vivo`) é um servidor local, que atualiza a página em segundos e busca o que
+está no ar sozinho. Ele só entra em dois casos: durante uma inspeção em andamento (a rodada aberta), com a pessoa na
+frente desta máquina, para ela acompanhar; e quando a pessoa pede "ao vivo", com essas palavras ("abre o painel do
+Ronda ao vivo"). Fora disso, "abre o painel" é sempre o arquivo. O comando imprime o endereço: passe-o à pessoa (quem
+usa o Claude Code em outra máquina abre com o redirecionamento de porta que o comando mostra). Ele sai sozinho
+depois que a página fecha.
+
+O painel tem três abas, no topo, e abre na primeira. No arquivo, cada aba é um arquivo da mesma pasta
+(`situacao.html`, `situacao-conexoes.html` e `situacao-fechadas.html`), gravados juntos: é o que faz a recarga
+voltar para a aba em que a pessoa está. Diga à pessoa em qual está o que ela pediu:
 
 - **Painel:** o placar (que conta todas as vulnerabilidades em aberto, venham de onde vierem), as áreas com as
   regras do negócio e as vulnerabilidades que a inspeção encontrou, cada uma no seu cartão, e uma linha de resumo
@@ -565,15 +587,16 @@ O painel tem três abas, no topo, e abre na primeira. Diga à pessoa em qual est
 A vulnerabilidade que veio de uma conexão não se repete na lista da área: lá fica uma linha ("1 vulnerabilidade
 desta área veio de uma conexão") que leva à aba Conexões, e é de lá que a pessoa pede o conserto. O rótulo da aba
 Conexões diz quantas vulnerabilidades em aberto ela tem, com destaque quando há crítica ou alta; ao contar o placar
-à pessoa, diga também quantas estão lá. As abas funcionam igual no painel ao vivo e na foto, que não tem script.
+à pessoa, diga também quantas estão lá. As abas funcionam igual no arquivo, que não tem script, e no painel ao vivo.
 
-**Quando a pessoa não está na frente desta máquina**, o endereço ao vivo não serve: ele só abre aqui. É o caso de
-quem acompanha a sessão pelo celular ou pelo Remote Control, de uma sessão sem tela (`claude -p`, um servidor, um
-terminal remoto sem navegador) e de toda vez que você não tem como abrir o navegador na tela dela. Aí, em vez do
-painel ao vivo, rode `ronda situacao` e entregue a foto do painel (`.ronda/dados/situacao.html`, o caminho que o
-comando imprime) como arquivo, pela ferramenta de enviar arquivo à pessoa, se houver; senão, diga o caminho. Na
-dúvida, entregue os dois: a foto como arquivo e o endereço. Sem ninguém na tela (um teste, uma rodada automática),
-use `ronda painel --sem-abrir`: o servidor sobe e o endereço é impresso, sem abrir janela.
+**Quando a pessoa não está na frente desta máquina**, abrir o navegador aqui não serve, e o endereço ao vivo
+também não: ele só abre aqui. É o caso de quem acompanha a sessão pelo celular ou pelo Remote Control, de uma sessão
+sem tela (`claude -p`, um servidor, um terminal remoto sem navegador) e de toda vez que você não tem como abrir o
+navegador na tela dela. Aí rode `ronda situacao --para-enviar` e entregue a cópia que ele grava
+(`.ronda/dados/painel-para-enviar.html`, o caminho que o comando imprime) pela ferramenta de enviar arquivo à
+pessoa, se houver; senão, diga o caminho. A cópia é um arquivo só, com as três abas dentro, e não se atualiza
+sozinha: ela diz no topo de quando é. Sem ninguém na tela (um teste, uma rodada automática), use `ronda painel
+--sem-abrir`: o arquivo é gravado e o caminho é impresso, sem abrir janela.
 
 ## O aviso ao abrir a sessão
 

@@ -124,6 +124,7 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
       if (herdadasAgora.length)
         out(`Reinspeção do que mudou no ar: ${plural(herdadasAgora.length, 'parte não mudou', 'partes não mudaram')} desde a última olhada e ${herdadasAgora.length === 1 ? 'fica' : 'ficam'} com o resultado de antes (${herdadasAgora.slice(0, 8).join(', ')}${herdadasAgora.length > 8 ? ', ...' : ''}). Para olhar a área inteira de novo: "rodada abrir --area <área> --tudo".`);
       out('A comprovação ao vivo faz parte desta rodada: com o sistema no ar, a pergunta única (se ainda não foi feita) e as evidências antes do fechar.');
+      out('Com a pessoa na frente desta máquina, ela pode acompanhar a inspeção no painel ao vivo: "painel --ao-vivo". Sem ela na frente, o painel em arquivo já fica em dia sozinho.');
       const dependem = escopo.filter((x) => x.provedor?.trim());
       if (dependem.length) out(`${plural(dependem.length, 'parte desta rodada depende', 'partes desta rodada dependem')} do que está ligado no provedor (${dependem.map((x) => x.id).slice(0, 8).join(', ')}${dependem.length > 8 ? ', ...' : ''}): só ${dependem.length === 1 ? 'sai' : 'saem'} "sem-vulnerabilidade" com "visto_no_ar"; sem como ver, "nao-deu-para-ver" com a conexão que resolveria.`);
       if (c?.origem === 'producao') out(`Leia o código do que está no ar, em ${c.pasta}.`);
@@ -288,7 +289,7 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
           ? `  - as contas de teste: ${plural(daRodada.length, 'conta que o Ronda criou continua', 'contas que o Ronda criou continuam')} no sistema da pessoa (${daRodada.map(contaEmTexto).join('; ')}). Liste-as na mensagem e ofereça apagar: pelo próprio app (entrando como a conta de teste, na tela de excluir a conta) quando houver como; senão, diga em palavras simples como a pessoa apaga. Só com o sim dela, e só estas. Depois: "conta apagada C-NNN --como "..." --por "..."", ou "conta manter C-NNN" se ela quiser guardar.`
           : '  - as contas de teste: nenhuma conta criada nesta área continua no sistema.',
       );
-      out('  - o painel: "painel" (sem ninguém na frente desta máquina, "situacao" e a foto como arquivo).');
+      out('  - o painel: "painel", que grava o arquivo e o abre (sem ninguém na frente desta máquina, "situacao --para-enviar" e a cópia como arquivo).');
       // Só no modo mantenedor (RONDA_MANTENEDOR=1): sem a chave, esta linha não existe.
       if (modoMantenedor())
         out('  - MODO MANTENEDOR: grave uma proposta para cada caso desta área ("proposta-interna grava"): achado ou suspeita que nenhuma entrada do catálogo cobria, comprovação que travou ou não saiu com segurança, erro do próprio Ronda, "sem vulnerabilidade" que virou achado. Só o padrão, nada do projeto.');

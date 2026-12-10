@@ -17,7 +17,14 @@ no repositório, a visão de fora), julgado pelo alcance e mostrado no mesmo pai
 não reconstrói. Desde a 1.18, o painel tem três abas (Painel, Conexões, Fechadas), só com CSS (`:target` e `:has()`,
 sem script na foto e sem afrouxar a CSP); o grupo de cada conexão (a fonte) é dado fixo de `src/conexoes.ts`, não
 um `if` na página. A vulnerabilidade que veio de uma conexão tem o cartão na aba Conexões, uma vez só na página (a
-origem é o que `conexoes.json` já guarda; o achado não muda de formato), e o placar conta todas. O desenho está no documento do dono (link na memória da sessão, não aqui).
+origem é o que `conexoes.json` já guarda; o achado não muda de formato), e o placar conta todas. Desde a 1.19, o
+painel é um arquivo (`src/painel/arquivo.ts`): "abrir o painel" grava `.ronda/dados/situacao.html` e o abre, e o
+servidor ao vivo só entra durante uma inspeção em andamento ou quando a pessoa pede "ao vivo" (`painel --ao-vivo`).
+O arquivo se recarrega sozinho a cada 5 minutos com um `<meta refresh>`, sem script e com a mesma CSP. Cada aba é um
+arquivo (`situacao.html`, `situacao-conexoes.html`, `situacao-fechadas.html`), porque o navegador não recarrega a
+página que tem `#aba` no endereço. Todo comando que muda dado regrava o arquivo no fim, uma vez (o CLI, em
+`MANTEM_O_PAINEL`), só se a página sairia diferente, e a falha ao regravar nunca derruba o comando. O "Atualizado
+em" é a hora da última gravação. O gancho de início de sessão não regrava nada. O desenho está no documento do dono (link na memória da sessão, não aqui).
 
 ## Regras
 

@@ -160,16 +160,18 @@ test('as abas são só CSS: o alvo do endereço abre a aba, sem rádio, sem rót
   const html = paginaDaSituacao(completo().situacao());
   const css = /<style>(.*?)<\/style>/s.exec(html)?.[1] ?? '';
   // A seção aberta é a que é o alvo, ou a que tem o alvo dentro; sem alvo em outra, o Painel.
-  assert.ok(css.includes('.secao-b:target, .secao-b:has(:target), .conteudo:not(:has(.secao-b:target, .secao-b :target)) > #painel { display:flex; }'));
-  // Sem `:has()`, nenhuma seção é escondida: as três aparecem uma abaixo da outra.
+  assert.ok(css.includes('.conteudo:not([data-aba]) > .secao-b:target, .conteudo:not([data-aba]) > .secao-b:has(:target), .conteudo:not([data-aba]):not(:has(.secao-b:target, .secao-b :target)) > #painel { display:flex; }'));
+  // Sem `:has()`, nenhuma seção é escondida: as três aparecem uma abaixo da outra. Fora do `@supports`, só o painel
+  // em arquivo esconde seção, e pelo arquivo (o `data-aba` do conteúdo), não pelo alvo do endereço.
   const semSuporte = css.slice(0, css.indexOf('@supports selector(:has(*))'));
-  assert.ok(css.includes('@supports selector(:has(*)) {\n    .secao { display:none; }'));
-  assert.doesNotMatch(semSuporte, /\.secao[^{]*\{[^}]*display:none/);
+  assert.ok(css.includes('@supports selector(:has(*)) {\n    .conteudo:not([data-aba]) > .secao { display:none; }'));
+  assert.deepEqual([...semSuporte.matchAll(/([^{}]*\.secao[^{]*)\{[^}]*display:none/g)].map((m) => m[1]!.trim()), ['.conteudo[data-aba] > .secao']);
+  assert.doesNotMatch(html, /<div class="conteudo" id="conteudo" data-aba=/);
   // Na impressão, as três seções aparecem.
   assert.match(css, /@media print \{[^@]*\.secao \{ display:flex !important; \}/);
   // A aba que está aberta é marcada no CSS e dita ao leitor de tela (o texto só existe na que está aberta).
   assert.ok(css.includes('.aba-atual { display:none; }'));
-  assert.match(css, /\.conteudo:has\(#conexoes:target, #conexoes :target\) \.aba\[data-aba="conexoes"\] \.aba-atual,/);
+  assert.match(css, /\.conteudo:not\(\[data-aba\]\):has\(#conexoes:target, #conexoes :target\) \.aba\[data-aba="conexoes"\] \.aba-atual,/);
   // O teclado: a aba em foco tem contorno; em tela estreita, as três abas dividem a largura.
   assert.ok(css.includes('.aba:focus-visible { outline:2px solid var(--destaque); outline-offset:-2px; }'));
   assert.match(css, /@media \(max-width:560px\) \{ \.aba \{ flex:1 1 0;/);
