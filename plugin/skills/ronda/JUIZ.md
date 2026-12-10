@@ -77,12 +77,17 @@ e uma `comprovada` só fecha com a evidência refeita, veredito `protegido`, com
 O `sem-vulnerabilidade` de uma parte (`rodada olhei`) é um veredito como os outros, e erra pelos mesmos atalhos.
 Estas regras valem para ele:
 
-13. **A proteção do painel não conta sem prova do ar.** O limite de senha, o captcha, o limite de cadastro, os
-    ganchos do login, o cadastro fechado e afins, que dependem de uma chave no painel do provedor, não valem
-    como "no ar" pelo arquivo de configuração do repositório: ele é o do ambiente local. A prova do ar é uma
-    resposta do sistema publicado (a configuração pública que o provedor mostra, ou a própria resposta ao pedido
-    repetido da regra 8) ou a pessoa dizendo o que vê no painel. Sem ela, a parte que depende da proteção fica
-    `suspeita`, com o motivo e o que a pessoa confere no painel.
+13. **A proteção do painel não conta sem ter sido vista no ar.** O limite de senha, o captcha, o limite de
+    cadastro, os ganchos do login, o cadastro fechado, a proteção de uma tabela e afins, que dependem do que está
+    ligado no painel do provedor, não valem como "no ar" pelo arquivo de configuração do repositório: ele é o do
+    ambiente local. A parte que depende disso leva, no mapa, o campo `provedor` (o que dela só vive no painel), e
+    o Ronda recusa o `sem-vulnerabilidade` dela sem o `visto_no_ar`. Vale como visto no ar: a leitura do provedor
+    pela conexão `provedor` (um conector só de leitura, regra 20), uma resposta do sistema publicado (a
+    configuração pública que o provedor mostra, ou a própria resposta ao pedido repetido da regra 8), ou a pessoa
+    dizendo o que vê no painel. Visto, a parte sai `sem-vulnerabilidade` (com o `visto_no_ar`) ou `vulneravel`.
+    Sem como ver, ela sai `nao-deu-para-ver`, com a nota e a conexão que resolveria: não é limpa, não é suspeita
+    e não é defeito, é só o que o Ronda ainda não consegue ver. `suspeita` fica para quando o próprio código dá
+    motivo para desconfiar (o limite frouxo demais no arquivo, a proteção comentada).
 14. **Quem grava papel, perfil, plano, status ou empresa: o VALOR, não só quem chama.** A função (ou a rota) que
     grava um desses campos só é `sem-vulnerabilidade` depois de conferir QUAIS valores ela aceita: uma lista
     fechada; o papel só da própria empresa, nunca o da equipe da plataforma; ninguém dá a outro, nem a si, um papel
@@ -101,6 +106,47 @@ Estas regras valem para ele:
     empresas de teste, a função ou a rota exposta que dá para chamar só é `sem-vulnerabilidade` depois de chamada
     como a empresa A com os ids da B (a varredura completa do [catálogo](../../catalogo/_COMO-USAR.md), "A
     comprovação"), com o resultado na nota.
+
+### O que vem de fora
+
+O Ronda junta o que as fontes de fora já sabem (os alertas do GitHub, a auditoria do gerenciador de pacotes, o
+histórico do git, o conector do provedor, o sistema visto sem conta) e julga com o que conhece do negócio. Quem
+consulta é você, com o que a pessoa já tem ligado; o `ronda conexao grava` só recebe o que você já julgou. Estas
+regras valem para tudo o que vem de uma conexão:
+
+18. **Alerta não é achado: o alcance decide.** A biblioteca com falha conhecida só vira achado quando a falha
+    alcança o sistema. São quatro perguntas, nesta ordem, e a primeira que responde "não" encerra: a biblioteca vai
+    para produção (não é só de teste, de build ou de desenvolvimento)? A versão que o arquivo de versões travadas
+    instala é uma das que têm a falha? O trecho com a falha é chamado pelo código do sistema (direto, ou por uma
+    biblioteca que o sistema usa de fato)? O valor que chega nele vem de quem não devia controlar (o pedido, o
+    arquivo enviado, o texto de um usuário)? Com os quatro "sim", é achado, na parte do mapa que usa a biblioteca,
+    com a frase de negócio do que alguém consegue. Com um "não", o alerta fica `sem-alcance`, com o porquê, e só é
+    contado. Sem conseguir decidir, `a-avaliar`: também só contado, nunca achado. A gravidade que a fonte dá é a
+    da falha em geral; a do achado é a do que ela alcança neste sistema. Nunca registre a lista de alertas como
+    lista de vulnerabilidades.
+19. **O valor de um segredo nunca é lido para guardar, repetido nem testado.** Do segredo achado ficam o que ele
+    é, o arquivo, o commit, se ainda vale segundo a fonte e onde ele dá acesso; o valor não vai para a conversa,
+    para o arquivo da leitura, para a evidência nem para o achado (peça à fonte que não o mande, e use comandos que
+    mostrem só o commit e o nome do arquivo). Nunca use o segredo para "ver se ainda funciona": a validade é a que
+    a fonte diz, ou `nao-sei`. O conserto é sempre trocar a chave no provedor (quem troca é a pessoa) e só depois
+    tirar do código; apagar do código, ou do histórico, sem trocar não fecha nada. Só não é achado o que nunca
+    valeu (o valor de exemplo, o do ambiente local) ou o que a pessoa já trocou, com o porquê.
+20. **O que foi lido no provedor vale como o trecho de código, e só leitura.** A proteção desligada, a função que
+    só existe no ar ou a configuração aberta, lidas pelo conector do provedor, provam sozinhas como o trecho do
+    repositório prova: o achado é `confirmada pelo código`, com o que foi lido e por onde na prova, e pode subir
+    para `comprovada` pelas regras 1 a 12. Do conector, só as leituras: nada que crie, altere, apague, publique
+    ou rode migration, mesmo que ele deixe; se ele também escreve, diga isso na leitura (`pode_escrever`). O que
+    só existe no ar vira parte do mapa e é inspecionado como qualquer outra. A diferença que não abre porta
+    nenhuma fica contada, com a nota.
+21. **A visão de fora é pouca, pública e sem conta.** Só no sistema da própria pessoa e só com o sim das
+    comprovações gravado. Só leituras (`GET` e `HEAD`) de páginas e arquivos que qualquer visitante pediria, sem
+    conta e sem enviar formulário de login ou de cadastro, no máximo 30 requisições ao todo (o Ronda recusa a
+    leitura que passa disso), contadas e gravadas. Nada de adivinhar caminho em massa, de força bruta, de carga
+    nem de ferramenta de varredura: os caminhos são os que o próprio sistema mostra (os links da página, o
+    arquivo de rotas, o que o repositório diz que é publicado) e os poucos de sempre. Cada coisa exposta é um
+    achado comum, com a evidência (o controle é o pedido à página que é pública de propósito; a tentativa, o
+    pedido ao que não devia responder). O que precisa de conta, de escrita ou de mais pedidos é comprovação
+    comum, pelas regras 1 a 12.
 
 ## Os vereditos
 

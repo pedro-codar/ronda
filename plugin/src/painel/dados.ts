@@ -9,7 +9,8 @@ import { DANGERS, ehSuspeita, estaAberto, loadFindingStates, loadInspections, ni
 import { erroAtual, lerAtualizacao, type ErroDaAtualizacao } from '../atualizacao.ts';
 import { lerAutorizacao } from '../autorizacao.ts';
 import { PASTA_DOS_BRIEFS } from '../brief.ts';
-import { lerCobertura, lerRodada, percentualConferido, proximaArea } from '../cobertura.ts';
+import { lerCobertura, lerRodada, NAO_DEU_PARA_VER, percentualConferido, proximaArea } from '../cobertura.ts';
+import { definicaoDe, lerConexoes, resumoDaLeitura, situacaoDasConexoes, soContados, type SituacaoDaConexao } from '../conexoes.ts';
 import { lerContas, type EstadoDaConta } from '../contas.ts';
 import { estimativaDaArea, minutosDe, tempoEmTexto } from '../estimativa.ts';
 import { lerEvidencias, passoEmTexto, type Evidencia } from '../evidencia.ts';
@@ -26,25 +27,30 @@ import { fichasDoCatalogo } from './catalogo.ts';
  * O estado da área vem da cobertura, não só da data da inspeção: sem nenhuma parte conferida, "Não inspecionada";
  * com parte sem conferir, "Inspeção incompleta"; "Nenhuma vulnerabilidade encontrada" só com todas conferidas.
  */
-export type StatusDaArea = 'vulneravel' | 'suspeitas' | 'limpa' | 'incompleta' | 'em-inspecao' | 'nunca';
+export type StatusDaArea = 'vulneravel' | 'suspeitas' | 'limpa' | 'incompleta' | 'ate-onde-deu' | 'em-inspecao' | 'nunca';
 export const ROTULO_DO_STATUS: Record<StatusDaArea, string> = {
   vulneravel: 'Vulnerável',
   suspeitas: 'Com suspeitas',
   limpa: 'Nenhuma vulnerabilidade encontrada',
   incompleta: 'Inspeção incompleta',
+  'ate-onde-deu': 'Conferida até onde deu para ver',
   'em-inspecao': 'Em inspeção',
   nunca: 'Não inspecionada',
 };
 
 /** O selo da área, com o nível pelo nome (comprovada ao vivo, confirmada pelo código) e a inspeção incompleta. */
-export function seloDaArea(a: Pick<AreaNoPainel, 'status' | 'partes' | 'olhadas' | 'vulnerabilidades'>): string {
-  const incompleta = a.partes > 0 && a.olhadas < a.partes;
+export function seloDaArea(a: Pick<AreaNoPainel, 'status' | 'partes' | 'olhadas' | 'vulnerabilidades'> & { semVer?: readonly unknown[] }): string {
+  const semVer = a.semVer?.length ?? 0;
+  const incompleta = a.partes > 0 && a.olhadas + semVer < a.partes;
+  // A parte que não deu para ver só pelo código não é inspeção incompleta: falta uma conexão, e o selo diz isso.
+  const resto = incompleta ? ' · inspeção incompleta' : semVer ? ` · ${semVer === 1 ? '1 parte não deu para ver' : `${semVer} partes não deu para ver`}` : '';
   if (a.status === 'vulneravel') {
     const nivel = a.vulnerabilidades.some((f) => f.nivel === 'comprovada') ? 'comprovada ao vivo' : 'confirmada pelo código';
-    return `Vulnerável · ${nivel}${incompleta ? ' · inspeção incompleta' : ''}`;
+    return `Vulnerável · ${nivel}${resto}`;
   }
-  if (a.status === 'suspeitas') return `Com suspeitas${incompleta ? ' · inspeção incompleta' : ''}`;
+  if (a.status === 'suspeitas') return `Com suspeitas${resto}`;
   if (a.status === 'incompleta') return `Inspeção incompleta · ${a.olhadas} de ${a.partes}`;
+  if (a.status === 'ate-onde-deu') return `${ROTULO_DO_STATUS['ate-onde-deu']} · ${semVer === 1 ? '1 parte depende' : `${semVer} partes dependem`} de uma conexão`;
   return ROTULO_DO_STATUS[a.status];
 }
 
@@ -145,6 +151,34 @@ export interface AreaNoPainel {
   proxima?: boolean;
   /** Quanto tempo a inspeção leva (a nunca olhada: "média, cerca de 25 min"; a incompleta: "falta cerca de 10 min"). */
   tempo?: string;
+  /**
+   * As partes que não deu para ver só pelo código (a proteção depende do que está ligado fora do repositório), com a
+   * conexão que resolveria e a frase para pedir.
+   */
+  semVer: Array<{ parte: string; nota?: string; conexao?: string; pedido?: string }>;
+}
+
+/** Uma conexão (uma fonte de fora), para o bloco do painel. */
+export interface ConexaoNoPainel {
+  id: string;
+  nome: string;
+  situacao: SituacaoDaConexao;
+  /** O que ela destrava, numa frase de negócio. */
+  destrava: string;
+  /** O que a pessoa faz para ligar. */
+  ligar: string;
+  /** A frase pronta para pedir ao Claude Code. */
+  pedido: string;
+  /** Na desligada e na que não se aplica: por quê. */
+  motivo?: string;
+  /** Quando foi lida pela última vez (ISO). */
+  lidaEm?: string;
+  /** O que a leitura disse, numa frase. */
+  resumo?: string;
+  /** O que ficou só contado, com o porquê (nunca como vulnerabilidade). */
+  contados: string[];
+  /** Na leitura do provedor: o conector da sessão também escreve (o Ronda usou só as leituras). */
+  podeEscrever?: boolean;
 }
 
 /** Uma conta de teste que o Ronda criou no sistema da pessoa, para a lista do painel. */
@@ -177,7 +211,7 @@ export interface Situacao {
    */
   numeros: { vulnerabilidades: number; comprovadas: number; confirmadas: number; suspeitas: number; aguardandoPublicacao: number; porGravidade: Record<Danger, number>; semGravidade: number };
   /** O sistema conferido na versão do ar: `mudaram` são as partes olhadas cujo código mudou no ar depois da olhada. */
-  conferido: { pct: number; conferidas: number; total: number; puladas: number; mudaram: number };
+  conferido: { pct: number; conferidas: number; total: number; puladas: number; mudaram: number; semVer: number };
   areas: AreaNoPainel[];
   atualizacao: AtualizacaoNoPainel;
   rodadaAberta?: { areas: string[]; aberta_em: string };
@@ -187,6 +221,8 @@ export interface Situacao {
   pendencias: number;
   /** As contas de teste que o Ronda criou no sistema da pessoa (as apagadas também, com quando). */
   contasDeTeste: ContaNoPainel[];
+  /** As conexões: cada fonte de fora, ligada ou não, quando foi lida e o que destrava. `verificadas` é false antes da primeira conferência. */
+  conexoes: { verificadas: boolean; lista: ConexaoNoPainel[] };
   /**
    * As vulnerabilidades fechadas (as provadas; a suspeita descartada não entra): `protegidas` são as que deixaram um
    * teste de regressão cujo arquivo ainda existe no projeto.
@@ -228,6 +264,28 @@ const evidenciaNoPainel = (e: Evidencia): AchadoNoPainel['evidencias'][number] =
 export function atualizacaoNoPainel(estado: ReturnType<typeof lerAtualizacao>, codigo: CodigoLido | undefined, geradoEm: string): AtualizacaoNoPainel {
   const erro = erroAtual(estado);
   return { em: codigo?.fetch_ok_em ?? estado?.ultimo_sucesso ?? codigo?.lido_em ?? geradoEm, ...(erro ? { erro } : {}) };
+}
+
+/** As conexões, para o bloco do painel: a ligada com o que disse, a desligada com o que destrava e como ligar. */
+export function conexoesNoPainel(registros: ReturnType<typeof lerConexoes>, agora: Date, commitDoAr?: string): Situacao['conexoes'] {
+  const lista = situacaoDasConexoes(registros, agora, commitDoAr).map((c): ConexaoNoPainel => {
+    const l = c.registro?.leitura;
+    // A leitura só aparece na conexão que segue ligada: a que desligou depois mostra o motivo, não o resumo antigo.
+    const lida = c.situacao === 'ligada' ? l : undefined;
+    return {
+      id: c.def.id,
+      nome: c.def.nome,
+      situacao: c.situacao,
+      destrava: c.def.destrava,
+      ligar: c.def.ligar,
+      pedido: c.def.pedido,
+      ...(c.registro?.motivo && c.situacao !== 'ligada' ? { motivo: c.registro.motivo } : {}),
+      ...(lida ? { lidaEm: lida.em, resumo: resumoDaLeitura(lida) } : {}),
+      contados: lida ? soContados(lida) : [],
+      ...(lida?.tipo === 'ar' && lida.pode_escrever ? { podeEscrever: true } : {}),
+    };
+  });
+  return { verificadas: Object.keys(registros).length > 0, lista };
 }
 
 export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
@@ -337,7 +395,14 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
     const suspeitas = minhas.filter((f) => f.nivel === 'suspeita forte').sort((x, y) => ordemDoPerigo(x.perigo) - ordemDoPerigo(y.perigo));
     const partesDaArea = partes?.partes.filter((x) => x.area === a.nome) ?? [];
     const daArea = (negocio?.regras ?? []).filter((r) => r.areas?.includes(a.nome));
-    const olhadas = partesDaArea.filter((x) => cob.olhadas[x.id] && cob.olhadas[x.id]!.resultado !== 'pulada' && !partesVelhas.has(x.id)).length;
+    const olhadas = partesDaArea.filter((x) => cob.olhadas[x.id] && cob.olhadas[x.id]!.resultado !== 'pulada' && cob.olhadas[x.id]!.resultado !== NAO_DEU_PARA_VER && !partesVelhas.has(x.id)).length;
+    const semVer = partesDaArea
+      .filter((x) => cob.olhadas[x.id]?.resultado === NAO_DEU_PARA_VER)
+      .map((x) => {
+        const o = cob.olhadas[x.id]!;
+        const d = o.conexao ? definicaoDe(o.conexao) : undefined;
+        return { parte: x.id, ...(o.nota ? { nota: o.nota } : {}), ...(d ? { conexao: d.nome, pedido: d.pedido } : {}) };
+      });
     const ultima = [...inspecoes.filter((i) => i.area === a.nome && !i.live).map((i) => i.date), ...(antigas.get(a.nome) ? [antigas.get(a.nome)!.fim] : [])].sort().at(-1);
     const emRodada = rodada?.areas.includes(a.nome) ?? false;
     const mudou = Boolean(desatualizadas.get(a.nome)) || partesDaArea.some((x) => partesVelhas.has(x.id));
@@ -353,13 +418,15 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
           ? 'suspeitas'
           : nuncaOlhada
             ? 'nunca'
-            : semConferir
-              ? 'incompleta'
+            : semConferir && olhadas + semVer.length >= partesDaArea.length
+              ? 'ate-onde-deu'
+              : semConferir
+                ? 'incompleta'
               : ultima
                 ? 'limpa'
                 : 'nunca';
-    const base = { status, partes: partesDaArea.length, olhadas, vulnerabilidades };
-    const faltam = partesDaArea.length - olhadas;
+    const base = { status, partes: partesDaArea.length, olhadas, vulnerabilidades, semVer };
+    const faltam = partesDaArea.length - olhadas - semVer.length;
     const tempo = status === 'nunca' && partesDaArea.length ? estimativaDaArea(partesDaArea.length).frase : faltam > 0 && status !== 'em-inspecao' ? `falta ${tempoEmTexto(minutosDe(faltam))}` : undefined;
     return {
       nome: a.nome,
@@ -379,13 +446,14 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       suspeitas,
       ...(a.fora ? { foraDaLista: true } : {}),
       ...(tempo ? { tempo } : {}),
+      semVer,
     };
   });
   // A próxima do /ronda: a primeira da lista, na ordem do risco, ainda não inspecionada (sem rodada aberta).
   const nomeDaProxima = rodada || !partes ? undefined : proximaArea(partes, inspecoes, [], cob)?.nome;
   const proxima = nomeDaProxima ? areas.find((x) => x.nome === nomeDaProxima) : !partes && !rodada ? areas.find((x) => x.status === 'nunca' && !x.foraDaLista) : undefined;
   if (proxima) proxima.proxima = true;
-  const peso = (a: AreaNoPainel) => ['vulneravel', 'em-inspecao', 'suspeitas', 'incompleta', 'nunca', 'limpa'].indexOf(a.status) * 10 + Math.min(...[...a.vulnerabilidades, ...a.suspeitas].map((f) => ordemDoPerigo(f.perigo)), 9);
+  const peso = (a: AreaNoPainel) => ['vulneravel', 'em-inspecao', 'suspeitas', 'incompleta', 'ate-onde-deu', 'nunca', 'limpa'].indexOf(a.status) * 10 + Math.min(...[...a.vulnerabilidades, ...a.suspeitas].map((f) => ordemDoPerigo(f.perigo)), 9);
   areas.sort((x, y) => peso(x) - peso(y));
 
   // As fechadas: cada uma com o teste de regressão que ficou no projeto, ou sem. O arquivo que sumiu (da pasta de
@@ -442,6 +510,7 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       ...(c.estado === 'apagada' && c.apagada ? { detalhe: c.apagada.como, apagadaEm: c.apagada.em } : {}),
       ...(c.estado === 'mantida' && c.mantida ? { detalhe: c.mantida.motivo } : {}),
     })),
+    conexoes: conexoesNoPainel(tenta('As conexões', () => lerConexoes(arq.conexoes)) ?? {}, opcoes.agora ?? new Date(), codigo?.curto),
     fechadas: { total: listaDeFechadas.length, protegidas: listaDeFechadas.filter((f) => f.teste?.existe).length, lista: listaDeFechadas },
     avisos,
   };

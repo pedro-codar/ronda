@@ -12,13 +12,20 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Inspection } from './achados.ts';
+import { definicaoDe, IDS_DAS_CONEXOES } from './conexoes.ts';
 import { mascarar } from './guard.ts';
 import { estimativaDaArea, minutosDe, tempoEmTexto } from './estimativa.ts';
 import { writeFileAtomic } from './lock.ts';
 import { partesAtivas, type AreaDoSistema, type Partes } from './partes.ts';
 import { lerJsonSe } from './projeto.ts';
 
-export const RESULTADOS = ['sem-vulnerabilidade', 'vulneravel', 'suspeita', 'pulada'] as const;
+/**
+ * `nao-deu-para-ver`: a proteção da parte depende de algo que não está no repositório (a configuração no painel do
+ * provedor) e não houve como vê-lo. Não é "sem vulnerabilidade" nem suspeita: a parte foi olhada até onde o código
+ * mostra, e a olhada diz a conexão que resolveria. Não conta como conferida.
+ */
+export const RESULTADOS = ['sem-vulnerabilidade', 'vulneravel', 'suspeita', 'pulada', 'nao-deu-para-ver'] as const;
+export const NAO_DEU_PARA_VER = 'nao-deu-para-ver';
 export type Resultado = (typeof RESULTADOS)[number];
 
 export interface Olhada {
@@ -29,6 +36,10 @@ export interface Olhada {
   achados?: string[];
   /** A versão do que estava no ar (o commit curto), quando havia. */
   versao?: string;
+  /** No "não deu para ver": a conexão que resolveria (o id de src/conexoes.ts). */
+  conexao?: string;
+  /** Na parte que depende do provedor: como a configuração foi vista no ar (o conector, a resposta pública, a pessoa). */
+  visto_no_ar?: string;
 }
 
 export interface Cobertura {
@@ -77,6 +88,8 @@ export interface ItemOlhado {
   achados?: string[];
   /** O singular também é aceito (um id ou uma lista): vira `achados`. */
   achado?: string | string[];
+  conexao?: string;
+  visto_no_ar?: string;
 }
 
 /** O item do lote como ele chega: `achado` (singular, um id ou uma lista) vira `achados`. */
@@ -114,6 +127,23 @@ export function registrarOlhadas(itens: readonly ItemOlhado[], partes: Pick<Part
       problemas.push(`${onde}: ${it.resultado === 'pulada' ? 'pulada precisa do motivo' : '"sem vulnerabilidade" precisa dizer o que foi olhado'} (nota).`);
       return;
     }
+    if (it.resultado === NAO_DEU_PARA_VER) {
+      if (!it.nota?.trim()) {
+        problemas.push(`${onde}: "nao-deu-para-ver" precisa dizer o que o código mostra e o que não deu para ver (nota).`);
+        return;
+      }
+      if (!it.conexao || !definicaoDe(it.conexao)) {
+        problemas.push(`${onde}: "nao-deu-para-ver" precisa da conexão que resolveria ("conexao": ${IDS_DAS_CONEXOES.join(', ')}).`);
+        return;
+      }
+    }
+    // A parte cuja proteção depende do provedor não sai limpa só pela leitura do código (regra 13 do juiz).
+    if (it.resultado === 'sem-vulnerabilidade' && p.provedor?.trim() && !it.visto_no_ar?.trim()) {
+      problemas.push(
+        `${onde}: a proteção desta parte depende do que está ligado no provedor ("${p.provedor.trim()}"), e o repositório não prova o que está no ar. Para "sem-vulnerabilidade", diga como a configuração foi vista no ar ("visto_no_ar": o conector só de leitura, a resposta pública do sistema publicado, ou o que a pessoa disse ver no painel). Sem como ver: "resultado": "nao-deu-para-ver", com "conexao": "provedor".`,
+      );
+      return;
+    }
     if (it.resultado === 'pulada' && PULADA_SEM_MOTIVO_REAL.test(it.nota ?? '')) {
       problemas.push(`${onde}: "${it.nota!.trim()}" não é motivo para pular. Pulada é só o que está fora do escopo ou não se aplica; o resto se olha nesta área, até o fim.`);
       return;
@@ -130,6 +160,8 @@ export function registrarOlhadas(itens: readonly ItemOlhado[], partes: Pick<Part
         ...(it.nota?.trim() ? { nota: mascarar(it.nota.trim()) } : {}),
         ...(it.achados?.length ? { achados: it.achados } : {}),
         ...(opcoes.versao ? { versao: opcoes.versao } : {}),
+        ...(it.resultado === NAO_DEU_PARA_VER && it.conexao ? { conexao: it.conexao } : {}),
+        ...(it.visto_no_ar?.trim() ? { visto_no_ar: mascarar(it.visto_no_ar.trim()) } : {}),
       },
     ]);
   });
@@ -177,7 +209,8 @@ export function partesHerdadas(
 }
 
 /**
- * A conta do painel: quantas partes têm olhada que ainda vale no ar. A pulada não conta como conferida; a que mudou no
+ * A conta do painel: quantas partes têm olhada que ainda vale no ar. A pulada não conta como conferida, nem a que não
+ * deu para ver só pelo código (`semVer`: falta uma conexão); a que mudou no
  * ar depois da olhada (`mudaram`, de partesDesatualizadas) também não, e volta a contar quando for olhada de novo. As
  * partes das áreas arquivadas saem da conta.
  */
@@ -185,20 +218,22 @@ export function percentualConferido(
   partes: (Pick<Partes, 'partes'> & { areas?: readonly AreaDoSistema[] }) | undefined,
   cobertura: Cobertura,
   mudaram: ReadonlySet<string> = new Set(),
-): { total: number; conferidas: number; puladas: number; mudaram: number; pct: number } {
+): { total: number; conferidas: number; puladas: number; mudaram: number; semVer: number; pct: number } {
   const valem = partes ? partesAtivas(partes) : [];
   const total = valem.length;
   let conferidas = 0;
   let puladas = 0;
   let velhas = 0;
+  let semVer = 0;
   for (const p of valem) {
     const o = cobertura.olhadas[p.id];
     if (!o) continue;
     if (o.resultado === 'pulada') puladas++;
+    else if (o.resultado === NAO_DEU_PARA_VER) semVer++;
     else if (mudaram.has(p.id)) velhas++;
     else conferidas++;
   }
-  return { total, conferidas, puladas, mudaram: velhas, pct: total ? Math.round((conferidas / total) * 100) : 0 };
+  return { total, conferidas, puladas, mudaram: velhas, semVer, pct: total ? Math.round((conferidas / total) * 100) : 0 };
 }
 
 /**

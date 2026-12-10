@@ -137,11 +137,14 @@ e se comprova pelas mesmas regras.
 | [injecao](injecao.md) | O que o usuário escreve vira parte do comando (injeção: SQL, filtro, banco de documentos, comando do sistema) | `leitura`, `diferencial` |
 | [xss-armazenado](xss-armazenado.md) | O que um usuário grava vira código na tela de outra pessoa (XSS armazenado) | `escrita` |
 | [csrf-cors-com-cookie](csrf-cors-com-cookie.md) | Outro site usa o login que está no navegador da pessoa (CSRF e CORS, só com login em cookie) | `leitura`, `escrita` |
-| [componente-vulneravel](componente-vulneravel.md) | A biblioteca de login, token ou criptografia está numa versão antiga com falha conhecida | `leitura` |
+| [componente-vulneravel](componente-vulneravel.md) | Uma biblioteca que o sistema usa tem falha conhecida, e a falha alcança o sistema | `leitura` |
 | [envio-de-arquivo](envio-de-arquivo.md) | O arquivo enviado é aceito pelo que a tela diz (tipo, tamanho, ZIP, XML, SVG) | `escrita` |
 | [arquivo-do-servidor-exposto](arquivo-do-servidor-exposto.md) | Os arquivos do servidor ficam ao alcance de quem pede (pasta pública, backup, travessia de pasta) | `leitura` |
 | [texto-executado](texto-executado.md) | O servidor executa o texto que o cliente mandou (eval, template, desserialização) | `diferencial` |
-| [segredo-no-codigo](segredo-no-codigo.md) | Um segredo ou uma senha padrão está escrita no código do servidor | `leitura` |
+| [segredo-no-codigo](segredo-no-codigo.md) | Um segredo ou uma senha padrão está escrita no código do servidor ou ficou no histórico do repositório | `leitura` |
+| [no-ar-fora-do-repositorio](no-ar-fora-do-repositorio.md) | O que está no ar não é o que o repositório diz (criado ou mudado direto no painel do provedor) | `leitura` |
+| [cabecalhos-de-protecao](cabecalhos-de-protecao.md) | As páginas saem sem os avisos que mandam o navegador proteger quem está logado (cabeçalhos de proteção) | `leitura` |
+| [erro-com-detalhe-interno](erro-com-detalhe-interno.md) | A mensagem de erro entrega o que é de dentro do sistema (a consulta, o caminho, a versão, o modo de depuração) | `leitura` |
 | [atendente-com-ia](atendente-com-ia.md) | O atendente com IA faz o que a pessoa pede, e não o que o negócio permite | `leitura`, `escrita`, `limite` |
 
 O nome do arquivo é o id da classe: o código do Ronda e o `.ronda/` de cada projeto apontam para ele. Por
@@ -350,10 +353,30 @@ conferir a configuração de lá.
 O contrário também vale, e é onde o veredito mais erra: a proteção que depende de uma chave no painel do provedor
 (o limite de tentativas de senha, o captcha, o limite de cadastro, o gancho do login, o cadastro fechado) não vale
 como "no ar" só porque o arquivo de configuração do repositório a liga, porque esse arquivo é o do ambiente local
-(no Supabase, o `config.toml`; no Firebase e na Vercel, o equivalente). Sem prova do que está no ar (uma resposta
-do sistema publicado, ou a configuração publicada lida de onde o provedor a mostra), a parte que depende dela fica
-`suspeita`, com o motivo e o que a pessoa confere no painel ("no painel do provedor, em Autenticação, confira se o
-captcha está ligado"). Nunca `sem-vulnerabilidade` por ela (regra 13 do juiz).
+(no Supabase, o `config.toml`; no Firebase e na Vercel, o equivalente). A parte que depende disso leva, no
+`partes.json`, o campo `provedor` (o que dela só vive no painel), e só sai `sem-vulnerabilidade` com o
+`visto_no_ar`: a leitura do provedor por um conector só de leitura (a conexão `provedor`), uma resposta do sistema
+publicado, ou a pessoa dizendo o que vê no painel. Sem como ver, ela sai `nao-deu-para-ver`, com a nota e a conexão
+que resolveria: o painel mostra a parte como "não deu para ver só pelo código", com a frase que a pessoa usa para
+ligar a conexão. Nunca `sem-vulnerabilidade` só pelo arquivo (regra 13 do juiz).
+
+O que só existe no ar (a função, o gatilho ou a tarefa agendada criada direto no painel, a proteção desligada à
+mão) é a classe [no-ar-fora-do-repositorio](no-ar-fora-do-repositorio.md), e só aparece com a leitura do provedor.
+
+## O que vem de fora
+
+O Ronda não é scanner: ele junta o que as fontes que a pessoa já tem dizem do sistema e julga com o mapa do
+negócio. As fontes são as conexões (`ronda conexao`), e cada uma cai numa classe:
+
+| Conexão | O que traz | Classe |
+|---|---|---|
+| `alertas-de-biblioteca`, `auditoria-de-pacotes` | As bibliotecas com falha conhecida | [componente-vulneravel](componente-vulneravel.md): só o que alcança o sistema vira achado (regra 18 do juiz) |
+| `alertas-de-segredo`, `historico-do-git` | Onde uma chave ou senha foi parar | [segredo-no-codigo](segredo-no-codigo.md): o valor nunca é guardado (regra 19) |
+| `provedor` | O que está no ar e não está no repositório | [no-ar-fora-do-repositorio](no-ar-fora-do-repositorio.md), e a classe da porta que a diferença abre (regra 20) |
+| `visao-de-fora` | O que um desconhecido vê sem conta | [cabecalhos-de-protecao](cabecalhos-de-protecao.md), [arquivo-do-servidor-exposto](arquivo-do-servidor-exposto.md), [segredo-no-navegador](segredo-no-navegador.md), [erro-com-detalhe-interno](erro-com-detalhe-interno.md), [enumeracao-de-contas](enumeracao-de-contas.md) (regra 21) |
+
+Conexão desligada não é defeito nem baixa nota: é só o que o Ronda ainda não consegue ver. O que cada uma lê, e o
+que a pessoa faz para ligar, o `ronda conexao` diz.
 
 ## O catálogo cresce
 

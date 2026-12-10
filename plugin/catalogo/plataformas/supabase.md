@@ -30,8 +30,8 @@ Três coisas valem para tudo o que vem abaixo:
   confirmação de e-mail, por exemplo, nasce desligada no local e ligada no projeto hospedado). O achado que
   depende disso diz que vale conferir a configuração de lá. E o contrário também vale: a proteção que o
   `config.toml` liga (o limite de senha, o captcha, o gancho do login, o cadastro fechado) não conta como "no
-  ar" sem prova do projeto hospedado; sem ela, a parte fica `suspeita`, com o motivo e o que a pessoa confere
-  no painel (regra 13 do juiz). Uma prova sem login: o `GET <projeto>/auth/v1/settings`, só com a chave
+  ar" sem ter sido vista no projeto hospedado; sem como ver, a parte sai `nao-deu-para-ver`, com a conexão
+  `provedor` (regra 13 do juiz). Uma prova sem login: o `GET <projeto>/auth/v1/settings`, só com a chave
   pública, é público e mostra o que o Auth publicado faz de fato: se o cadastro está aberto (`disable_signup`),
   se o e-mail se confirma sozinho (`mailer_autoconfirm`), o login anônimo (`anonymous_users`) e os provedores
   ligados (`external`). Ele não mostra o limite de senha, o captcha nem os ganchos: para esses, a prova do ar é a
@@ -655,6 +655,39 @@ grep -rnE "createServerClient|@supabase/ssr" --include=*.ts --include=*.tsx . 2>
 grep -rnE "Access-Control-Allow-(Origin|Credentials)" supabase/functions --include=*.ts
 ```
 
+### O que está no projeto hospedado e não está nas migrations
+
+Alguém abriu o editor de SQL do painel e criou uma função, um gatilho ou uma tarefa do `pg_cron`, desligou o RLS
+de uma tabela "só para testar", ou mudou o Auth pelo painel. O repositório não sabe, e o ambiente local, que nasce
+das migrations, também não.
+
+**Classe:** [no-ar-fora-do-repositorio](../no-ar-fora-do-repositorio.md)
+
+Só dá para ver com uma leitura do projeto hospedado: o conector do Supabase ligado na sessão do Claude Code
+(a conexão `provedor`). O modo só de leitura do conector (`read_only=true` no endereço dele) e o projeto fixo
+(`project_ref=<id>`) são o jeito mais seguro de ligar; se a sessão tem o conector com escrita, use só as
+ferramentas que leem (`list_tables`, `list_migrations`, `list_edge_functions`, `get_edge_function`,
+`get_advisors`, e o `execute_sql` só com `select`), e nunca `apply_migration` nem nada que publique. O que
+comparar com o repositório, sempre com consultas que só leem:
+
+```sql
+-- o RLS de cada tabela exposta, no ar
+select c.relname, c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace
+ where n.nspname = 'public' and c.relkind = 'r' order by 1;
+-- as funções do ar (compare a lista e o corpo com as migrations)
+select p.proname, p.prosecdef, pg_get_function_identity_arguments(p.oid) from pg_proc p
+  join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' order by 1;
+-- os gatilhos e os agendamentos
+select tgname, tgrelid::regclass from pg_trigger where not tgisinternal order by 1;
+select jobname, schedule, command from cron.job order by 1;
+```
+
+A última migration aplicada no ar (`list_migrations`) diz se o repositório está à frente ou atrás; as Edge
+Functions publicadas (`list_edge_functions`) se comparam com `supabase/functions/`. O que só existe no ar vira
+parte do mapa e é inspecionado pelo corpo que o banco mostra (`pg_get_functiondef`). A consulta que mostraria dado
+de cliente não é feita: só o catálogo do banco. No local, para exercitar, as mesmas consultas rodam no banco do
+ambiente local (o `psql` da seção "Como ler esta página").
+
 ## Os avisos do próprio Supabase
 
 O Supabase tem um conjunto de verificações de segurança, o Security Advisor, que aparece no Studio
@@ -677,6 +710,10 @@ coisa: confere erros nas funções em plpgsql, não a segurança.
 | `foreign_table_in_api` | Foreign table na API (sem RLS) | [rls-ausente-ou-frouxo](../rls-ausente-ou-frouxo.md) |
 | `insecure_queue_exposed_in_api` | Fila exposta sem RLS | [rls-ausente-ou-frouxo](../rls-ausente-ou-frouxo.md) |
 | `extension_in_public` | Extensão instalada no `public` | [sem-autenticacao](../sem-autenticacao.md) |
+
+Com o conector do Supabase ligado na sessão (a conexão `provedor`), os mesmos avisos vêm por `get_advisors`
+(tipo `security`), do projeto hospedado: grave cada um na leitura como `"diferenca": "aviso"`, com a classe na
+nota, e trate como ponto de partida.
 
 O painel do projeto hospedado mostra também avisos do Auth (a proteção contra senha vazada desligada, poucos
 fatores de login, a validade longa do código por e-mail). Eles são configuração do painel, não do código: o

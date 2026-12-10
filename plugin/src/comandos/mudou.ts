@@ -179,7 +179,7 @@ export function mudouDesde(p: Projeto, partes: Partes | undefined, ref: string, 
   return { modo: 'desde', versao: base.slice(0, 7), partes: partes ? ordenar(partes, tocadas) : [], ...foraDoMapa(partes, rodam, ler), arquivos: rodam.length, nuncaOlhadas: [] };
 }
 
-const RESULTADO_EM_TEXTO: Record<string, string> = { 'sem-vulnerabilidade': 'sem vulnerabilidade', vulneravel: 'vulnerável', suspeita: 'suspeita', pulada: 'pulada' };
+const RESULTADO_EM_TEXTO: Record<string, string> = { 'sem-vulnerabilidade': 'sem vulnerabilidade', vulneravel: 'vulnerável', suspeita: 'suspeita', pulada: 'pulada', 'nao-deu-para-ver': 'não deu para ver só pelo código' };
 const dataBr = (iso: string) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
   return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;

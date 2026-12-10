@@ -50,7 +50,7 @@ mostra. Depois de escrever, rode `ronda negocio conferir` e `ronda partes confer
   "partes": [
     { "id": "rota POST /api/compras", "tipo": "rota", "nome": "POST /api/compras", "area": "compras", "onde": ["src/rotas/compras.ts"] },
     { "id": "tabela creditos", "tipo": "tabela", "nome": "creditos", "area": "compras", "onde": ["db/migrations"] },
-    { "id": "tabela notas", "tipo": "tabela", "nome": "notas", "area": "notas" },
+    { "id": "tabela notas", "tipo": "tabela", "nome": "notas", "area": "notas", "provedor": "a proteção por linha da tabela é ligada no painel do provedor" },
     { "id": "cadastro", "tipo": "rota", "nome": "POST /api/cadastro", "area": "projeto-inteiro" },
     { "id": "chaves no navegador", "tipo": "config", "nome": "variáveis públicas do front", "area": "projeto-inteiro", "onde": ["web/.env.example"] }
   ],
@@ -77,7 +77,12 @@ mostra. Depois de escrever, rode `ronda negocio conferir` e `ronda partes confer
 - Toda parte está numa área; o que vale para o sistema todo (as chaves, o que vai ao navegador, o login e o cadastro
   quando não têm tela própria) vai para `projeto-inteiro`. Com tela própria, o cadastro e o login são uma área, no
   topo da lista.
-- Parte que o inventário não enxerga (uma fila, uma integração) também entra, se guarda ou move dado.
+- Parte que o inventário não enxerga (uma fila, uma integração) também entra, se guarda ou move dado. O que só
+  existe no ar (a função ou a tarefa agendada criada direto no painel do provedor, que a leitura do provedor
+  mostrou) também é parte.
+- `provedor` (opcional): o que da proteção desta parte só vive no painel do provedor, numa frase. Com ele, a parte
+  só sai `sem-vulnerabilidade` com o `visto_no_ar`; sem como ver, sai `nao-deu-para-ver` (regra 13 do
+  [juiz](JUIZ.md)).
 
 ## O lote do `rodada olhei --arquivo`
 
@@ -86,17 +91,103 @@ mostra. Depois de escrever, rode `ronda negocio conferir` e `ronda partes confer
   { "parte": "rota POST /api/compras", "resultado": "vulneravel", "achados": ["F-001"] },
   { "parte": "tabela notas", "resultado": "sem-vulnerabilidade", "nota": "A política filtra pelo aluno logado; comprovado com duas contas." },
   { "parte": "tabela creditos", "resultado": "suspeita", "achados": ["F-002"] },
+  { "parte": "limite de tentativas de senha", "resultado": "nao-deu-para-ver", "nota": "O limite é ligado no painel do provedor; o arquivo do repositório é o do ambiente local.", "conexao": "provedor" },
+  { "parte": "cadastro", "resultado": "sem-vulnerabilidade", "nota": "O cadastro é só por convite.", "visto_no_ar": "O conector do provedor, só leitura: o cadastro aberto está desligado." },
   { "parte": "chaves no navegador", "resultado": "pulada", "nota": "O build do front não está no repositório; olhar quando estiver." }
 ]
 ```
 
 `resultado`: `sem-vulnerabilidade` (com a nota do que foi olhado), `vulneravel` e `suspeita` (com a lista
-`achados`; `achado` no singular também vale), `pulada` (com o motivo). A parte pulada não conta como conferida no
-painel. A nota do `sem-vulnerabilidade` diz o que decidiu, não só "olhado": na porta sem login, a classificação (pública
+`achados`; `achado` no singular também vale), `nao-deu-para-ver` (a proteção depende do que está ligado fora do
+repositório e não houve como ver: com a nota e a `conexao` que resolveria, uma das de `ronda conexao`),
+`pulada` (com o motivo). A parte pulada e a que não deu para ver não contam como conferidas no painel; a que não
+deu para ver aparece à parte, com a frase que liga a conexão, e não segura o `rodada fechar`. `visto_no_ar`: na
+parte que tem `provedor` no mapa, como a configuração foi vista no ar (obrigatório para o `sem-vulnerabilidade`
+dela). A nota do `sem-vulnerabilidade` diz o que decidiu, não só "olhado": na porta sem login, a classificação (pública
 de propósito, máquina com segredo); na função que grava papel, plano ou status, os valores que ela aceita; na que só
 o servidor executa, quem a chama e que regra esse chamador aplica; na varredura da cópia local, quantas chamadas e
 quantas recusaram (as regras 13 a 17 do [juiz](JUIZ.md)). O lote só vale com a rodada aberta.
 
+
+## A leitura de uma conexão (`ronda conexao grava <id> --arquivo <json>`)
+
+O que você leu de uma fonte de fora, **já julgado**. O Ronda confere a forma, guarda só os campos abaixo (o campo
+desconhecido é deixado de fora, com aviso) e grava em `.ronda/dados/conexoes.json`. Apague o arquivo depois de
+gravar. `fonte` diz de onde veio, em poucas palavras.
+
+As bibliotecas (`alertas-de-biblioteca`, `auditoria-de-pacotes`):
+
+```json
+{
+  "fonte": "a auditoria do gerenciador de pacotes, só o que vai para produção",
+  "alertas": [
+    { "pacote": "biblioteca-de-imagem", "ecossistema": "npm", "versao": "2.1.0", "id": "GHSA-xxxx-yyyy-zzzz", "gravidade": "high", "escopo": "producao", "alcance": "alcanca", "parte": "rota POST /api/fotos", "achado": "F-004", "porque": "a rota abre a imagem que o aluno manda" },
+    { "pacote": "ferramenta-de-teste", "versao": "9.0.1", "id": "GHSA-aaaa-bbbb-cccc", "escopo": "desenvolvimento", "alcance": "sem-alcance", "porque": "só roda nos testes, não vai para produção" },
+    { "pacote": "leitor-de-planilha", "alcance": "a-avaliar" }
+  ]
+}
+```
+
+- `alcance`: `alcanca` (com o `achado`, que já precisa existir), `sem-alcance` (com o `porque`) ou `a-avaliar`.
+  Só o `alcanca` é vulnerabilidade; os outros ficam contados no painel, numa lista fechada. Sem alerta nenhum,
+  `"alertas": []`.
+- `versao` é a que o arquivo de versões travadas instala; `escopo`, `producao` ou `desenvolvimento`.
+
+Os segredos (`alertas-de-segredo`, `historico-do-git`):
+
+```json
+{
+  "fonte": "git log, só commit e nome de arquivo",
+  "segredos": [
+    { "tipo": "chave secreta do meio de pagamento", "arquivo": "config/pagamento.js", "commit": "1a2b3c4d5e6f", "linha": 12, "valido": "nao-sei", "acesso": "cobra e estorna em nome da escola", "achado": "F-005" },
+    { "tipo": "senha de exemplo na documentação", "arquivo": "docs/instalar.md", "valido": "nao", "porque": "é valor de exemplo, nunca valeu" }
+  ]
+}
+```
+
+- **O valor do segredo nunca entra.** O item com um campo que costuma carregá-lo (`secret`, `valor`, `match`,
+  `token`, `chave`, `trecho`...) é recusado, e também o texto que traz a forma de uma chave. Fica o que ele é
+  (`tipo`), onde está (`arquivo`, `commit`, `linha`), se ainda vale segundo a fonte (`valido`: `sim`, `nao`,
+  `nao-sei`) e onde dá acesso (`acesso`).
+- Cada segredo vai com o `achado`, ou com o `porque` de não ser um (já foi trocado, é de exemplo, é de teste).
+
+O que está no ar (`provedor`):
+
+```json
+{
+  "fonte": "o conector do provedor, só as ferramentas que leem",
+  "pode_escrever": false,
+  "comparado": "9 tabelas, 12 funções, 2 tarefas agendadas e a configuração de cadastro e login",
+  "itens": [
+    { "nome": "fecha-o-mes", "tipo": "tarefa agendada", "diferenca": "so-no-ar", "nota": "Roda toda noite e não está no repositório.", "parte": "tarefa fecha-o-mes" },
+    { "nome": "notas", "tipo": "tabela", "diferenca": "difere", "nota": "A proteção por linha está desligada no ar; a migration liga.", "parte": "tabela notas", "achado": "F-006" },
+    { "nome": "confirmação de e-mail", "tipo": "configuração de cadastro", "diferenca": "so-no-provedor", "nota": "Ligada no painel." }
+  ]
+}
+```
+
+- `diferenca`: `so-no-ar` (existe no ar e não no repositório: precisa da `parte`, que já está no `partes.json`),
+  `difere` (existe nos dois e o ar está diferente), `so-no-provedor` (configuração que só vive no painel) ou
+  `aviso` (aviso de segurança do próprio provedor). Sem diferença nenhuma, `"itens": []`.
+- `pode_escrever`: `true` quando o conector da sessão também escreve. O Ronda usa só as leituras de qualquer
+  jeito, e o painel diz isso.
+
+A visão de fora (`visao-de-fora`; só com o sim das comprovações gravado):
+
+```json
+{
+  "fonte": "leituras de páginas e arquivos públicos, sem conta",
+  "endereco": "https://escola.example",
+  "requisicoes": 14,
+  "itens": [
+    { "nome": "/copia-do-banco.sql", "tipo": "arquivo", "resultado": "exposto", "nota": "Responde 200 com o conteúdo.", "achado": "F-007" },
+    { "nome": "cabeçalhos de proteção do navegador", "tipo": "cabeçalho", "resultado": "ok", "nota": "A página de login manda os quatro." }
+  ]
+}
+```
+
+- `requisicoes`: quantas foram feitas, ao todo. O teto é 30: acima dele, a leitura é recusada inteira.
+- `resultado`: `exposto` (com o `achado`) ou `ok`.
 
 ## A evidência (`ronda evidencia grava --arquivo <json>`)
 
@@ -132,7 +223,8 @@ quantas recusaram (as regras 13 a 17 do [juiz](JUIZ.md)). O lote só vale com a 
   "status": { "200": 30 } }`.
 - `via`: `http`, `sdk`, `sql`, `websocket` ou outra; `endereco` é a rota, o endereço, a coleção ou a função; o
   `status` aceita o resultado da SDK (`"ok"`, `"permission-denied"`).
-- Nada de segredo: os cabeçalhos da resposta só ficam os que ajudam a julgar (tipo, limite, redirecionamento), os
+- Nada de segredo: os cabeçalhos da resposta só ficam os que ajudam a julgar (tipo, limite, redirecionamento, e os
+  de proteção do navegador, que a visão de fora confere), os
   campos com nome de segredo (senha, token, chave, cookie) viram `<apagado>`, e o resto passa pela máscara. O
   corpo grande é cortado. Mesmo assim, não ponha senha nem token no arquivo.
 - `achado`: o achado que a evidência sustenta ou fecha. A tentativa que não achou nada (a parte recusou, o

@@ -56,16 +56,20 @@ Numa rodada, o Claude:
    fechou. Toda vulnerabilidade fechada deixa um **teste de regressão** no projeto (com o sim da pessoa, no framework
    de teste que o projeto já usa, sem instalar nada): ele falha sem o conserto e passa com ele, para a
    vulnerabilidade não voltar calada;
-7. **acompanha** o projeto depois da inspeção: avisa numa linha, ao abrir a sessão, quando há novidade, e revisa só
+7. **junta o que outras fontes já sabem** do sistema, sem virar scanner e sem instalar nada: as bibliotecas com
+   falha conhecida, os segredos que foram parar no repositório, o que está no ar e não está no código, e o que um
+   desconhecido vê de fora ([As conexões](#as-conexões));
+8. **acompanha** o projeto depois da inspeção: avisa numa linha, ao abrir a sessão, quando há novidade, e revisa só
    o que mudou ([O Ronda acompanha](#o-ronda-acompanha));
-8. **aprende** o que é deste projeto e guarda em `.ronda/`, sem nada sair do computador.
+9. **aprende** o que é deste projeto e guarda em `.ronda/`, sem nada sair do computador.
 
 Tudo aparece num **painel** enxuto, em linguagem de negócio e fiel ao que está no ar: no topo, cada nível pelo
 nome (as vulnerabilidades comprovadas ao vivo, as confirmadas pelo código e as suspeitas, cada uma com o motivo) e o
 quanto do sistema foi conferido na versão do ar (a parte que mudou no ar depois de olhada volta a contar como não
 conferida); um aviso só quando há correção no código que ainda não está no ar; e as áreas, cada uma com as regras
 do negócio dela (de pé, quebrada ou ainda não testada) e um selo que segue a cobertura: "Não inspecionada" sem
-nenhuma parte conferida, "Inspeção incompleta · 5 de 10" com parte sem conferir, e "Nenhuma vulnerabilidade
+nenhuma parte conferida, "Inspeção incompleta · 5 de 10" com parte sem conferir, "Conferida até onde deu para ver" quando a proteção de
+alguma parte depende do que está ligado fora do repositório, e "Nenhuma vulnerabilidade
 encontrada" só com todas conferidas. Cada
 vulnerabilidade e cada suspeita traz a frase pronta para pedir ao Claude Code. Quando o Ronda cria contas de teste no
 sistema, o painel mostra "Contas de teste criadas pelo Ronda", com as que continuam lá e as já apagadas. Em "Vulnerabilidades
@@ -115,8 +119,45 @@ Depois, pelo painel ou na conversa:
 - "Ronda, corrija a vulnerabilidade F-001": o conserto no código, do jeito que o projeto trabalha;
 - "Ronda, comprove a suspeita F-002": a comprovação que faltava;
 - "Ronda, revise o que mudou": a revisão só do que mudou desde a inspeção;
+- "Ronda, o que as minhas conexões dizem?": o que as fontes de fora sabem do sistema, julgado pelo negócio;
+- "Ronda, olhe o sistema por fora": o que um desconhecido vê, sem conta;
 - "o atendente pode ver todos os pedidos, é assim mesmo": o Claude ajusta o mapa do negócio. Nada depende disso:
   sem correção, o Ronda segue com o que o código mostra.
+
+## As conexões
+
+O Ronda não é scanner e não quer ser. Muita coisa sobre a segurança do seu sistema já está sendo vista por
+ferramentas que você tem: o GitHub avisa de biblioteca com falha e de chave que foi parar no repositório, o
+gerenciador de pacotes tem auditoria, o provedor sabe o que está de fato no ar. O Ronda **junta** isso num lugar
+só, julga com o que conhece do seu negócio e mostra no mesmo painel. Cada fonte é uma conexão:
+
+| Conexão | O que destrava | Para ligar |
+| --- | --- | --- |
+| **Alertas de biblioteca do GitHub** | Saber quando uma biblioteca que o sistema usa tem falha conhecida, e se ela alcança o sistema | No repositório do GitHub: Settings → Advanced Security → "Enable" em "Dependabot alerts"; e o comando `gh` com a sua conta neste computador |
+| **Auditoria do gerenciador de pacotes** | A mesma resposta, sem depender do GitHub | Quase sempre nada: basta o projeto ter o arquivo de versões travadas do gerenciador |
+| **Alertas de segredo do GitHub** | Saber quando uma chave ou senha foi parar no repositório, onde está e se ainda vale | Settings → Advanced Security → "Enable" em "Secret Protection" (de graça em repositório público) |
+| **Histórico do git** | Achar a chave que saiu do código mas continua no histórico | Nada: basta ser um repositório git |
+| **O que está ligado no provedor** | Ver o que existe no ar e não está no repositório: função, gatilho ou tarefa criada direto no painel, proteção de tabela desligada, configuração de cadastro e login | Ligar no Claude Code o conector do seu provedor, de preferência só de leitura |
+| **O sistema visto de fora** | Saber o que um desconhecido vê sem conta: proteção do navegador que falta, arquivo exposto, chave no código entregue ao navegador, erro que entrega detalhe interno | O sistema no ar e o seu sim para as comprovações |
+
+Como funciona:
+
+- **O alcance decide.** Um projeto comum tem dezenas de alertas de biblioteca, e quase todos não alcançam o
+  sistema. Só vira vulnerabilidade o que alcança (a biblioteca vai para produção, o trecho com a falha é chamado, o
+  valor que chega nele vem de fora), dito em linguagem de negócio, na área certa. O resto fica **contado, com o
+  porquê**, numa lista fechada: nunca uma lista de alertas com cara de vulnerabilidade.
+- **O valor de um segredo nunca é guardado nem mostrado.** Fica o que ele é, o arquivo, o commit, se ainda vale e
+  onde dá acesso. O conserto é sempre **trocar a chave no provedor** (quem troca é você); apagar do código não basta.
+- **Do provedor, só leitura.** Se o conector também escreve, o Ronda usa só as leituras e diz isso no painel. A
+  parte cuja proteção depende de uma configuração do provedor não sai como "sem vulnerabilidade" só pela leitura do
+  código: fica "não deu para ver só pelo código", com a conexão que resolveria.
+- **A visão de fora é pouca e pública:** só no seu sistema, só com o seu sim, só leituras sem conta, no máximo 30
+  requisições, nada de força bruta, de adivinhar caminho em massa nem de carga.
+- **Conexão desligada não é defeito.** Não baixa nota nenhuma (o Ronda não tem nota). O painel só diz o que ela
+  destrava e o que **você** faz para ligar, com a frase pronta ("Ronda, ligue os alertas do GitHub"). O Ronda não
+  cria conta, não aceita termo, não instala nada e não muda configuração do seu repositório.
+- **O Claude descobre sozinho o que está ligado** e não pergunta nada. Uma leitura vale por sete dias: a inspeção
+  seguinte não repete o trabalho.
 
 ## O Ronda acompanha
 
@@ -228,7 +269,24 @@ Tudo num lugar só, para quem quer saber exatamente o que acontece na máquina:
   Desliga com `aviso desligar` (no projeto) ou `RONDA_SEM_AVISO=1` (na máquina). É a única coisa do Ronda que roda
   sem alguém pedir.
 - **Busca:** o `git fetch` da branch de produção no remoto do próprio repositório da pessoa, só para leitura, com as
-  credenciais que o git dela já tem (o Ronda nunca pede nem guarda senha ou chave).
+  credenciais que o git dela já tem (o Ronda nunca pede nem guarda senha ou chave). É a única vez em que o código
+  do Ronda fala com fora da máquina.
+- **As conexões (quem consulta é o Claude, não o código do Ronda):** numa inspeção, ou quando a pessoa pede, o
+  Claude lê as fontes que ela já tem ligadas, só com comandos e ferramentas de leitura, e entrega ao comando
+  `conexao` o que leu já julgado; o comando não usa a rede, só confere, mascara e guarda. Fonte por fonte:
+  - **os alertas de biblioteca e os de segredo do GitHub:** o comando `gh` da pessoa, com a conta dela (os de
+    segredo, pedidos sem o valor). Vai ao GitHub o pedido de leitura do repositório;
+  - **a auditoria do gerenciador de pacotes:** o comando que o gerenciador do projeto já tem (por exemplo,
+    `npm audit`). Ele manda **os nomes e as versões das bibliotecas do projeto** ao registro de pacotes que o
+    projeto já usa. Nada é instalado;
+  - **o histórico do git:** o git desta máquina, sem rede, com comandos que mostram o commit e o arquivo, nunca o
+    valor;
+  - **o provedor:** o conector que a pessoa ligou no Claude Code, só as leituras, sem ler dado de cliente;
+  - **a visão de fora:** no máximo 30 leituras de páginas e arquivos públicos do sistema da própria pessoa, sem
+    conta, e só com o sim das comprovações.
+
+  Conexão desligada não lê nem manda nada. O aviso da abertura da sessão não consulta conexão nenhuma. O Ronda não
+  instala ferramenta, não cria conta, não aceita termo, não faz login por ninguém e não muda configuração.
 - **Envia:** nada sai do código do Ronda para fora da máquina. Na **comprovação**, quem faz as requisições é o Claude,
   e só no sistema da própria pessoa, só depois do sim dela (gravado em `.ronda/dados/`), com contas que ele mesmo
   criar, sem apagar nada e sem tocar em dado de cliente real. As contas de teste ficam registradas em
@@ -248,7 +306,7 @@ O que o Ronda lê, manda e guarda está também na [política de privacidade](PR
 | `.ronda/partes.json` | as áreas e as partes do sistema |
 | `.ronda/aprendizado.json` | o que o Ronda aprendeu deste projeto |
 | `.ronda/producao.json` | de onde sai o que está no ar (só quando a pessoa corrige) |
-| `.ronda/dados/` | fora do git: os achados, as evidências, a cobertura, a autorização, as contas de teste que o Ronda criou no sistema (`contas-de-teste.json`: o e-mail de teste, a data, a área e se já foi apagada, nunca a senha), as pendências, os briefs de conserto, a foto do painel (`situacao.html`), a última leitura do ar (`atualizacao.json`), o que o aviso da abertura da sessão já disse (`aviso.json`: códigos e números, sem texto do projeto) e o endereço do painel ao vivo enquanto ele está aberto (`painel.json`) |
+| `.ronda/dados/` | fora do git: os achados, as evidências, a cobertura, a autorização, as contas de teste que o Ronda criou no sistema (`contas-de-teste.json`: o e-mail de teste, a data, a área e se já foi apagada, nunca a senha), o que as conexões disseram (`conexoes.json`: o estado de cada uma, a data da leitura e o resumo julgado, nunca o valor de um segredo), as pendências, os briefs de conserto, a foto do painel (`situacao.html`), a última leitura do ar (`atualizacao.json`), o que o aviso da abertura da sessão já disse (`aviso.json`: códigos e números, sem texto do projeto) e o endereço do painel ao vivo enquanto ele está aberto (`painel.json`) |
 
 `.ronda/` vai para o git do projeto (o git desfaz qualquer engano). Um `.ronda/` da 0.x continua legível: os achados
 antigos aparecem no painel e as áreas antigas valem até existir o `partes.json`.
@@ -262,9 +320,10 @@ Quem chama é o Claude; a lista completa está em `node "${CLAUDE_PLUGIN_ROOT}/s
 | `producao [ver\|descobrir]` | descobre a branch de produção, faz o `git fetch` e tira o código dela para ler |
 | `negocio conferir\|ver` | confere e mostra o mapa do negócio |
 | `partes conferir\|ver` | confere a lista das partes contra o que o código mostra |
-| `rodada abrir\|olhei\|falta\|fechar\|ver` | uma área por rodada (sem `--area`, a próxima da lista); o `fechar` recusa enquanto faltar parte ou a comprovação, e diz a próxima área |
+| `rodada abrir\|olhei\|falta\|fechar\|ver` | uma área por rodada (sem `--area`, a próxima da lista); o `fechar` recusa enquanto faltar parte ou a comprovação, e diz a próxima área; a parte cuja proteção depende do provedor sai "não deu para ver", com a conexão que resolveria |
 | `evidencia grava\|ver` | a prova gravada de cada comprovação: o controle e a tentativa, sem segredo |
 | `achado novo\|muda\|correcao\|brief\|ver` | os achados: comprovada (com a evidência), confirmada pelo código ou suspeita forte (sempre com o motivo); o brief leva o conserto para outra sessão, e o commit do conserto com a linha `Ronda: F-NNN` no fim da mensagem é ligado sozinho (o `correcao` é para o commit sem ela); `achado muda F-NNN --teste <caminho>` anota o teste de regressão que o conserto deixou (`--sem-teste "<motivo>"` quando não há) |
+| `conexao [ver]\|ligada\|desligada\|nao-se-aplica\|grava` | as conexões: o que cada fonte de fora pede agora, o estado de cada uma (a desligada, com o motivo) e a leitura que o Claude fez, já julgada (cada alerta com o alcance, cada segredo sem o valor, a visão de fora dentro do teto). O comando não usa a rede |
 | `mudou [--desde <ref>]` | o que mudou no ar desde a última olhada, cruzado com o mapa das partes e a cobertura, na ordem do risco; com `--desde`, o que mudou na pasta de trabalho desde uma branch (antes de publicar, ou numa pull request) |
 | `aviso [ver\|desligar\|ligar]` | o aviso de uma linha da abertura da sessão: o que ele diria agora, e desligar ou religar neste projeto |
 | `pendencia nova\|lista\|responder\|resolver` | a decisão de negócio que espera a pessoa, sem parar a rodada |

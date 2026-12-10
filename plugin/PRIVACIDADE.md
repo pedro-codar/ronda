@@ -22,6 +22,8 @@ pessoa pede.
 - **O que ele entrega à sessão:** uma linha de texto fixo e números ("2 partes sensíveis do sistema mudaram no ar
   desde a última inspeção"), ou nada. Nenhum título de vulnerabilidade, nome de arquivo ou texto do projeto entra na
   linha, e a mesma novidade não se repete.
+- **O que ele não consulta:** nenhuma conexão. O aviso não chama o `gh`, o gerenciador de pacotes nem o conector
+  do provedor, e não lê o que as conexões disseram.
 - **Como desligar:** "Ronda, pare de me avisar" (o comando `aviso desligar`, que vale para o projeto), ou a variável
   de ambiente `RONDA_SEM_AVISO=1`, que vale para a máquina.
 
@@ -41,6 +43,31 @@ sob os termos da Claude Code Action.
 - **A lista dos arquivos que mudaram** entre commits que o git daqui já tem, e na pasta de trabalho (`git diff`,
   `git ls-files`), para a revisão do que mudou (`mudou`) e para o aviso da abertura da sessão.
 
+## As conexões: o que cada uma lê, de onde e com a credencial de quem
+
+O Ronda junta o que outras fontes já sabem do sistema. **O código do Ronda não consulta nenhuma delas**: quem
+consulta é o Claude da pessoa, na sessão dela, com o que ela já tem ligado, e só quando ela pede uma inspeção ou
+uma leitura. O comando `conexao` do Ronda não usa a rede: recebe o que o Claude leu, confere, mascara e guarda.
+Nada é instalado, nenhuma conta é criada, nenhum termo é aceito e nenhuma configuração é mudada pelo Ronda.
+
+| Conexão | O que o Claude lê | De onde, e com a credencial de quem | O que sai da máquina | O que fica guardado |
+| --- | --- | --- | --- | --- |
+| Alertas de biblioteca do GitHub | A lista dos alertas de dependência abertos do repositório | A API do GitHub, pelo comando `gh` que a pessoa já instalou e autenticou, com a conta dela | O pedido de leitura ao GitHub (o nome do repositório) | Por alerta: a biblioteca, a versão, o identificador público da falha, se alcança o sistema e o porquê |
+| Auditoria do gerenciador de pacotes | As falhas conhecidas das bibliotecas do projeto | O comando de auditoria do gerenciador que o projeto já usa (por exemplo, `npm audit`), no registro de pacotes que o projeto já usa | **Os nomes e as versões das bibliotecas do projeto**, que o próprio gerenciador manda ao registro para consultar | O mesmo do alerta de biblioteca |
+| Alertas de segredo do GitHub | A lista dos alertas de segredo do repositório, pedida sem o valor | A API do GitHub, pelo `gh`, com a conta da pessoa (que precisa administrar o repositório) | O pedido de leitura ao GitHub | Por segredo: o que é, o arquivo, o commit, se ainda vale segundo o GitHub e onde dá acesso. **Nunca o valor** |
+| Histórico do git | Em que commit e em que arquivo um segredo entrou | O git desta máquina, sem rede | Nada | O mesmo do alerta de segredo. **Nunca o valor** |
+| O que está ligado no provedor | O que existe no ar (funções, gatilhos, tarefas agendadas, a proteção das tabelas, a configuração de cadastro e login, os avisos do provedor) | O conector do provedor que a pessoa ligou no Claude Code, com a conta dela no provedor. O Ronda usa só as leituras, mesmo que o conector também escreva, e não lê dado de cliente | O que o conector já troca com o provedor, sob os termos dele | Por diferença: o nome do que difere, o tipo e uma nota. Nenhuma chave e nenhum dado de cliente |
+| O sistema visto de fora | Poucas páginas e arquivos públicos do sistema da própria pessoa | O endereço que o repositório publica, ou o ambiente local, sem conta nenhuma | No máximo 30 pedidos de leitura (`GET` e `HEAD`) ao sistema da pessoa, e só com o sim das comprovações gravado | O endereço, quantas requisições foram feitas, e o que estava exposto ou certo |
+
+- **Conexão desligada não lê nem manda nada.** O Ronda só guarda que ela está desligada e por quê, e o painel diz o
+  que ela destrava e o que a pessoa faz para ligar. Ligar é com a pessoa.
+- **O valor de um segredo nunca é guardado nem mostrado.** O Claude pede às fontes que não o mandem, o comando
+  `conexao` recusa o arquivo que o traz, e todo texto gravado passa pela máscara.
+- **O Ronda não pede nem guarda chave, token ou senha** de nenhuma dessas fontes: usa o acesso que a pessoa já
+  deu ao `gh`, ao gerenciador de pacotes e ao conector.
+- **De quanto em quanto tempo:** uma leitura vale por sete dias; nesse prazo, a inspeção não consulta a fonte de
+  novo. Fora de uma inspeção ou de um pedido da pessoa, ninguém consulta nada.
+
 ## O que o Ronda manda, e para onde
 
 - **Para o sistema da própria pessoa, e só com o sim dela.** Na comprovação de uma vulnerabilidade, o Claude faz
@@ -49,6 +76,9 @@ sob os termos da Claude Code Action.
   apagadas: o Ronda registra cada uma e, no fim de cada área, as lista e oferece apagar, só com outro sim dela e só
   as que ele mesmo criou.
 - **Para o remoto git da própria pessoa:** só o pedido de leitura do `git fetch`.
+- **Para as fontes das conexões, pelo Claude e com o que a pessoa já tem ligado:** os pedidos de leitura da tabela
+  acima (o GitHub, o registro de pacotes do projeto, o provedor). É o Claude da pessoa que os faz, com as
+  ferramentas dela; o código do Ronda não.
 - **Para mais ninguém.** Nada vai para a Anthropic, para o autor do Ronda nem para terceiros. O código do Ronda não
   fala com a internet fora do `git fetch`.
 
@@ -63,8 +93,9 @@ Tudo fica na pasta `.ronda/` do projeto, no computador da pessoa:
   versionar no git do projeto);
 - em `.ronda/dados/`, fora do git: os achados, as evidências das comprovações, a cobertura, o sim das comprovações,
   o registro das contas de teste que ele criou no sistema da pessoa (o e-mail de teste, a data, a área e se já foi
-  apagada; nunca a senha, e nunca o e-mail de uma pessoa: só domínio de teste), as pendências, a foto do painel e o
-  que o aviso da abertura da sessão já disse (códigos e números).
+  apagada; nunca a senha, e nunca o e-mail de uma pessoa: só domínio de teste), o que as conexões disseram
+  (`conexoes.json`: o estado de cada uma, a data da leitura e o resumo julgado, sem valor de segredo), as
+  pendências, a foto do painel e o que o aviso da abertura da sessão já disse (códigos e números).
 
 O teste de regressão que o conserto deixa (com o sim da pessoa) é um arquivo do projeto dela, junto dos outros
 testes: sem segredo e sem dado real, só com contas de teste ou os dados de exemplo do projeto. O Ronda guarda só o

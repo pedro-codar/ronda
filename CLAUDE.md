@@ -11,7 +11,10 @@ sistema só, e precisa servir para qualquer projeto.
 Versão 1.0 (o núcleo): o negócio no centro, a cobertura agnóstica, a comprovação com um sim só e o aprendizado do
 projeto. Não há mais modos nem níveis. Desde a 1.16, o Ronda acompanha: o aviso de uma linha ao abrir a sessão
 (`plugin/hooks/`, `src/aviso.ts`), a revisão só do que mudou (`ronda mudou`) e o teste de regressão que todo conserto
-deixa. O desenho está no documento do dono (link na memória da sessão, não aqui).
+deixa. Desde a 1.17, o Ronda junta o básico: as conexões (`src/conexoes.ts`, `ronda conexao`) guardam o que as fontes
+de fora que a pessoa já tem dizem do sistema (bibliotecas com falha conhecida, segredos, o que está no ar e não está
+no repositório, a visão de fora), julgado pelo alcance e mostrado no mesmo painel. O Ronda não vira scanner: conecta,
+não reconstrói. O desenho está no documento do dono (link na memória da sessão, não aqui).
 
 ## Regras
 
@@ -19,7 +22,14 @@ deixa. O desenho está no documento do dono (link na memória da sessão, não a
    `test/sem-rastro.test.ts` recusa; ao copiar código de lá, reescreva com exemplos genéricos. Isso vale
    também para as mensagens de commit.
 2. **O código do Ronda só fala com fora da máquina em um caso:** o `git fetch` da branch de produção no remoto do
-   próprio repositório (`src/producao.ts`: só leitura, pelo git e pelas credenciais da pessoa, sem pedir senha). A
+   próprio repositório (`src/producao.ts`: só leitura, pelo git e pelas credenciais da pessoa, sem pedir senha).
+   Quem consulta uma fonte de fora (uma conexão) é o Claude da pessoa, com o que ela já tem ligado (o `gh` já
+   autenticado, o comando de auditoria do gerenciador de pacotes do projeto, um conector só de leitura), e só com
+   leituras: o CLI recebe, confere, mascara, guarda e mostra (`src/conexoes.ts` não importa rede nem processo). O
+   Ronda não instala ferramenta, não cria conta, não aceita termo, não faz login por ninguém e não muda
+   configuração de repositório nem de provedor. O valor de um segredo nunca entra em `.ronda/`, na saída do CLI,
+   no painel nem em commit. A visão de fora é comprovação: só com o sim, só leituras sem conta, no máximo
+   `TETO_DA_VISAO_DE_FORA` requisições. A
    comprovação é do Claude, não do código: só no sistema da própria pessoa, só com contas que ele mesmo criar,
    nada que apague, nunca dado de cliente real, e só com o sim gravado (`autorizar`). Nada do projeto da pessoa sai
    do computador: o aprendizado fica em `.ronda/`. Nunca peça nem guarde chave de produção, e todo texto gravado
@@ -42,7 +52,8 @@ deixa. O desenho está no documento do dono (link na memória da sessão, não a
    trabalho (`src/producao.ts`), e o Claude da pessoa nunca faz pergunta técnica: decide e diz no painel. As únicas
    perguntas são o sim das comprovações e, no conserto, o sim para a correção que muda o comportamento e o sim para
    deixar o teste de regressão no projeto.
-10. **O que roda sozinho é só o aviso, e ele é barato.** O gancho de `SessionStart` não usa a rede, chama o `git` no
+10. **O que roda sozinho é só o aviso, e ele é barato.** O gancho de `SessionStart` não usa a rede, não consulta
+    conexão nenhuma, chama o `git` no
     máximo uma vez (nunca uma vez por achado ou por área), só escreve em `.ronda/dados/aviso.json`, termina sempre com
     sucesso e só diz texto fixo e números. Tudo o que roda sozinho está descrito em `plugin/PRIVACIDADE.md` e no
     README do plugin ("O que o Ronda roda, envia e busca"). O Claude não oferece o Ronda por conta própria.

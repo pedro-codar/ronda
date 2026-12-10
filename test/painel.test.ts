@@ -82,7 +82,7 @@ test('os três cartões, o aviso das correções fora do ar, o status de cada á
   assert.equal(s.projeto, 'Escola On-line');
   assert.deepEqual(s.numeros, { vulnerabilidades: 1, comprovadas: 1, confirmadas: 0, suspeitas: 1, aguardandoPublicacao: 1, porGravidade: { critico: 0, alto: 1, medio: 0, baixo: 0 }, semGravidade: 0 });
   assert.deepEqual(Object.fromEntries(s.areas.map((a) => [a.nome, a.status])), { notas: 'vulneravel', turmas: 'suspeitas', pagamentos: 'vulneravel', mural: 'limpa' });
-  assert.deepEqual(s.conferido, { total: 4, conferidas: 2, puladas: 0, mudaram: 0, pct: 50 });
+  assert.deepEqual(s.conferido, { total: 4, conferidas: 2, puladas: 0, mudaram: 0, semVer: 0, pct: 50 });
   // O selo diz o nível e se a inspeção ficou incompleta (Pagamentos tem a parte sem conferir).
   assert.deepEqual(Object.fromEntries(s.areas.map((a) => [a.nome, a.selo])), {
     notas: 'Vulnerável · comprovada ao vivo',
@@ -255,7 +255,7 @@ test('o painel enxuto: o ar no topo, o sim que falta, os três cartões, as áre
 
   const s = lerSituacao(abrirPasta(p.raiz), { agora, semGit: true });
   // A pulada não conta como conferida, e o texto diz isso sem falar de rodada.
-  assert.deepEqual(s.conferido, { total: 2, conferidas: 1, puladas: 1, mudaram: 0, pct: 50 });
+  assert.deepEqual(s.conferido, { total: 2, conferidas: 1, puladas: 1, mudaram: 0, semVer: 0, pct: 50 });
   assert.equal(s.areas[0]!.olhadas, 1);
   const html = paginaDaSituacao({ ...s, ar: { frase: 'Reflete o que está no ar: a branch main.', codigo: { origem: 'producao' } as never, publicadoEm: '2026-12-03' } });
   assert.match(html, /Reflete o que está no ar \(publicado em 03\/12\/2026\)/);

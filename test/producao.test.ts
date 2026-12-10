@@ -277,7 +277,7 @@ test('o sistema conferido é o do ar: a parte que mudou no ar depois da olhada v
 
   // Antes de a produção andar, tudo o que foi olhado conta.
   let s = lerSituacao(p);
-  assert.deepEqual(s.conferido, { total: 6, conferidas: 5, puladas: 1, mudaram: 0, pct: 83 });
+  assert.deepEqual(s.conferido, { total: 6, conferidas: 5, puladas: 1, mudaram: 0, semVer: 0, pct: 83 });
 
   // Publicaram uma mudança nas contas e uma migration que cita os avisos; os relatórios não mudaram.
   publicar(outra, 'app/contas/lista.ts', "supabase.from('contas').select('id');\n");
@@ -291,14 +291,14 @@ test('o sistema conferido é o do ar: a parte que mudou no ar depois da olhada v
   s = lerSituacao(p);
   // tabela contas: o caminho dela mudou; tabela avisos: o esquema que a cita; tela painel: sem versão, numa área que
   // mudou. tela relatorios (o caminho não mudou) e tela ajuda (sem versão, numa área que não mudou) seguem valendo.
-  assert.deepEqual(s.conferido, { total: 6, conferidas: 2, puladas: 1, mudaram: 3, pct: 33 });
+  assert.deepEqual(s.conferido, { total: 6, conferidas: 2, puladas: 1, mudaram: 3, semVer: 0, pct: 33 });
   assert.deepEqual(Object.fromEntries(s.areas.map((a) => [a.nome, a.olhadas])), { contas: 0, relatorios: 2, avisos: 0 });
   const html = paginaDaSituacao(s);
   assert.match(html, /<span>2 de 6 partes do sistema<\/span><span class="extra">3 mudaram no ar depois de conferidas · 1 ficou de fora, com o motivo anotado<\/span>/);
 
   // Olhada de novo na versão do ar, a parte volta a contar.
   olhou(['tabela contas'], depois.curto);
-  assert.deepEqual(lerSituacao(p).conferido, { total: 6, conferidas: 3, puladas: 1, mudaram: 2, pct: 50 });
+  assert.deepEqual(lerSituacao(p).conferido, { total: 6, conferidas: 3, puladas: 1, mudaram: 2, semVer: 0, pct: 50 });
 });
 
 test('o que toca a área: os caminhos das partes dela e o arquivo de esquema que cita uma parte dela', () => {

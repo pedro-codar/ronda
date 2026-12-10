@@ -51,6 +51,13 @@ export interface Parte {
   /** Os arquivos ou pastas onde a parte está (relativos à raiz): ligam a mudança no ar à área. */
   onde?: string[];
   nota?: string;
+  /**
+   * O que da proteção desta parte só existe no painel do provedor, fora do repositório (a confirmação de e-mail, o
+   * limite de tentativas, o captcha, a tarefa agendada criada direto lá). Com isto, a parte não sai "sem
+   * vulnerabilidade" só pela leitura do código: a olhada diz como a configuração foi vista no ar, ou fica "não deu
+   * para ver", com a conexão que resolveria (src/cobertura.ts).
+   */
+  provedor?: string;
 }
 
 export interface Fora {
@@ -110,6 +117,7 @@ export function conferirPartes(raw: unknown, opcoes: { atores?: readonly string[
     if (!texto(x.nome)) p.push(`${onde}: falta "nome" (como está no código).`);
     if (!texto(x.area) || !areas.has(x.area)) p.push(`${onde}: "area" precisa ser uma das "areas".`);
     if (x.onde !== undefined && (!Array.isArray(x.onde) || x.onde.some((o) => typeof o !== 'string'))) p.push(`${onde}: "onde" é uma lista de caminhos.`);
+    if (x.provedor !== undefined && !texto(x.provedor)) p.push(`${onde}: "provedor" é uma frase: o que da proteção desta parte só existe no painel do provedor.`);
   });
   if (r.fora !== undefined && (!Array.isArray(r.fora) || (r.fora as Array<Record<string, unknown>>).some((f) => !texto(f.nome) || !texto(f.motivo)))) {
     p.push('"fora" é uma lista de { nome, motivo }: o motivo é obrigatório.');

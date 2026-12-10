@@ -18,6 +18,7 @@ import { areasDesatualizadas, bancoTalvezAParte, fraseDoAr, gitDe, gravarBanco, 
 import type { Partes } from '../partes.ts';
 import { lerPartesSe } from '../partes.ts';
 import { arquivosDoEstado, projetoDe, UsageError, type Saida } from './comum.ts';
+import { linhaDasConexoes } from './conexao.ts';
 
 export interface OpcoesDaProducao {
   agora?: Date;
@@ -133,5 +134,8 @@ export function runProducao(pasta: string | undefined, sub: string | undefined, 
       for (const [nome, arquivos] of velhas) out(`  ${partes.areas.find((a) => a.nome === nome)?.titulo ?? nome} [${nome}]: ${arquivos.slice(0, 6).join(', ')}${arquivos.length > 6 ? ', ...' : ''}`);
     }
   }
+  // As conexões: uma linha, e só quando alguma pede algo (nunca verificada, leitura vencida). Em dia, nada.
+  const conexoes = linhaDasConexoes(p, opcoes.agora);
+  if (conexoes) out(conexoes);
   return 0;
 }

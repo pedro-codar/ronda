@@ -37,8 +37,8 @@ Três casos que costumam escapar:
 
 E o limite que mora no painel do provedor (o de senha, o de cadastro, o captcha do login) não conta como "no
 ar" só porque o `config.toml` (ou o equivalente) do repositório tem o valor: esse arquivo é o do ambiente local.
-Sem prova do que está no ar, a parte fica `suspeita`, com o motivo e o que a pessoa confere no painel (regra 13
-do juiz).
+Sem ter visto o que está no ar (a leitura do provedor, a resposta do sistema publicado, ou a pessoa olhando o
+painel), a parte sai `nao-deu-para-ver`, com a conexão que resolveria (regra 13 do juiz).
 
 ### A regra de negócio que ela costuma quebrar
 
