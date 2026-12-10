@@ -1,10 +1,11 @@
 // As abas do painel (Painel, Conexões, Fechadas): só HTML e CSS, porque a foto não roda script. O que estes testes
 // seguram: as três abas no HTML gerado, na ordem e logo abaixo do cabeçalho; a aba Conexões agrupada por fonte, com um
 // "como ligar" só para o GitHub quando as duas estão desligadas pelo mesmo motivo; os links entre abas (todo link
-// interno tem destino, e o da vulnerabilidade citada em outra aba leva ao cartão dela, dentro da aba Painel); as abas
+// interno tem destino); a vulnerabilidade que veio de uma conexão, com o cartão completo na aba Conexões, uma vez só
+// na página, uma linha na área dela, o placar igual à soma das duas abas e o rótulo que sinaliza a grave; as abas
 // vazias, que dizem isso numa frase; e a política de conteúdo da foto, intacta e sem script.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -13,7 +14,7 @@ import { autorizar } from '../plugin/src/autorizacao.ts';
 import { rodar } from '../plugin/src/cli.ts';
 import { registrarOlhadas } from '../plugin/src/cobertura.ts';
 import { achadosDaLeitura, CONEXOES, conexoesDaFonte, fatosDaLeitura, FONTES, lerConexoes, type Leitura } from '../plugin/src/conexoes.ts';
-import { lerSituacao } from '../plugin/src/painel/dados.ts';
+import { conexoesNoPainel, lerSituacao, type AchadoNoPainel } from '../plugin/src/painel/dados.ts';
 import { ABA_ABERTA, ABAS, CONEXOES_SEM_VERIFICAR, conteudoDoPainel, CSP_AO_VIVO, CSP_DA_FOTO, FRASES, NENHUMA_FECHADA, paginaDaSituacao } from '../plugin/src/painel/pagina.ts';
 import { SCRIPT_AO_VIVO } from '../plugin/src/painel/servidor.ts';
 import { abrirPasta } from '../plugin/src/projeto.ts';
@@ -55,7 +56,8 @@ function projeto() {
     files,
     cli,
     comprovada: (parte: string, area: string, titulo: string) => addFinding({ target: parte, area, attacker: 'aluno', danger: 'alto', nivel: 'comprovada', evidencias: [evidenciaDeTeste(files, { parte })], texto: { titulo } }, files).id,
-    peloCodigo: (parte: string, area: string, titulo: string) => addFinding({ target: parte, area, attacker: 'aluno', danger: 'alto', nivel: 'confirmada pelo código', prova: 'o arquivo de versões travadas instala a versão com a falha, e a rota chama o trecho', texto: { titulo } }, files).id,
+    peloCodigo: (parte: string, area: string, titulo: string, perigo: 'critico' | 'alto' | 'medio' | 'baixo' = 'alto') =>
+      addFinding({ target: parte, area, attacker: 'aluno', danger: perigo, nivel: 'confirmada pelo código', prova: 'o arquivo de versões travadas instala a versão com a falha, e a rota chama o trecho', texto: { titulo } }, files).id,
     fechar: (id: string, parte: string, ...mais: string[]) => cli('achado', 'muda', id, '--estado', 'fechado', '--evidencia', evidenciaDeTeste(files, { parte, veredito: 'protegido', achado: id }), '--nota', 'A comprovação refeita foi recusada.', ...mais),
     leitura: (id: string, corpo: unknown) => {
       const f = join(mkdtempSync(join(tmpdir(), 'ronda-leitura-')), `${id}.json`);
@@ -104,6 +106,19 @@ const grupo = (html: string, id: string): string => {
   return c.slice(inicio, fim < 0 ? c.length : fim);
 };
 const vezes = (t: string, pedaco: string): number => t.split(pedaco).length - 1;
+/** Os números curtos dos rótulos das abas, na ordem, com a marca de destaque de cada um. */
+const rotulos = (html: string): Array<[string, boolean]> => {
+  const barra = /<nav class="abas".*?<\/nav>/s.exec(html)?.[0] ?? '';
+  return [...barra.matchAll(/<span class="aba-n( grave)?">([^<]+)<\/span>/g)].map((m) => [m[2]!, Boolean(m[1])]);
+};
+/** O cartão de um achado, inteiro: do `<details ... id="achado-X"` ao fecho dele. */
+const cartao = (html: string, id: string): string => {
+  const inicio = html.indexOf(`<details class="item" id="achado-${id}"`);
+  assert.ok(inicio >= 0, `o cartão de ${id} não está na página`);
+  return html.slice(inicio, html.indexOf('\n  </details>', inicio));
+};
+/** Quantos cartões de vulnerabilidade (sem as suspeitas) há num pedaço da página. */
+const cartoes = (t: string): number => vezes(t, '<details class="item" id="achado-');
 
 test('as três abas no HTML gerado: na ordem, logo abaixo do cabeçalho, cada uma com a seção dela e o número curto no rótulo', () => {
   const p = completo();
@@ -113,7 +128,8 @@ test('as três abas no HTML gerado: na ordem, logo abaixo do cabeçalho, cada um
   // A barra das abas: três links, na ordem, com o número que ajuda e o que o leitor de tela ouve na que está aberta.
   const barra = /<nav class="abas" aria-label="Seções do painel">(.*?)<\/nav>/s.exec(html)?.[1] ?? '';
   assert.deepEqual([...barra.matchAll(/<a class="aba" href="#(\w+)" data-aba="(\w+)">([^<]+)/g)].map((m) => [m[1], m[2], m[3]!.trim()]), [['painel', 'painel', 'Painel'], ['conexoes', 'conexoes', 'Conexões'], ['fechadas', 'fechadas', 'Fechadas']]);
-  assert.deepEqual([...barra.matchAll(/<span class="aba-n">([^<]+)<\/span>/g)].map((m) => m[1]), ['2 abertas', '2 de 5 ligadas', '1 protegida']);
+  // O rótulo de cada aba conta o que está nela: a da inspeção no Painel, a que veio de uma conexão na aba Conexões.
+  assert.deepEqual(rotulos(html), [['1 aberta', false], ['1 aberta · alta', true], ['1 protegida', false]]);
   assert.equal(vezes(barra, `<span class="aba-atual">${ABA_ABERTA}</span>`), 3);
   // A ordem da página: o cabeçalho, a linha da inspeção, a barra, e as três seções.
   const ordem = ['<h1>', '<div class="topo">', '<nav class="abas"', '<section class="secao" id="painel"', '<section class="secao secao-b conexoes" id="conexoes"', '<section class="secao secao-b fechadas" id="fechadas"', '<footer'].map((t) => html.indexOf(t));
@@ -123,17 +139,18 @@ test('as três abas no HTML gerado: na ordem, logo abaixo do cabeçalho, cada um
   assert.match(html, /id="conexoes" data-id="conexoes" tabindex="-1" aria-labelledby="t-conexoes">\s*<h2 id="t-conexoes">Conexões<\/h2>/);
   assert.match(html, /id="fechadas" data-id="fechadas" tabindex="-1" aria-labelledby="t-fechadas">\s*<h2 id="t-fechadas">Vulnerabilidades fechadas<\/h2>/);
 
-  // A aba Painel: o placar, as áreas e as vulnerabilidades abertas; das outras duas, só uma linha de cada, que leva à aba.
+  // A aba Painel: o placar, as áreas e as vulnerabilidades da inspeção; das outras duas, só uma linha de cada, que leva à aba.
   const painel = secao(html, 'painel');
   for (const t of ['<div class="numeros">', '<div class="gravidades"', '<h2>Áreas</h2>', `data-id="achado:${p.nota}"`, 'Algo errado sobre o seu negócio?']) assert.ok(painel.includes(t), t);
   assert.doesNotMatch(painel, /data-id="conexao:|data-id="fechada:|data-id="fonte:/);
-  assert.match(painel, /<a class="resumo" href="#conexoes" data-id="resumo:conexoes"><b>Conexões<\/b><span>2 de 5 ligadas · 1 vulnerabilidade em aberto veio delas · 2 desligadas, com o passo para ligar · 1 ainda não verificada<\/span><span class="ir">Ver as conexões<\/span><\/a>/);
+  assert.match(painel, /<a class="resumo grave" href="#conexoes" data-id="resumo:conexoes"><b>Conexões<\/b><span>1 vulnerabilidade em aberto \(alta\): o conserto é pedido de lá · 2 de 5 ligadas · 2 desligadas, com o passo para ligar · 1 ainda não verificada<\/span><span class="ir">Ver as conexões<\/span><\/a>/);
   assert.match(painel, /<a class="resumo" href="#fechadas" data-id="resumo:fechadas"><b>Fechadas<\/b><span>1 vulnerabilidade corrigida · a correção está guardada por teste automático<\/span>/);
-  assert.equal(vezes(painel, '<a class="resumo"'), 2);
+  assert.equal(vezes(painel, '<a class="resumo'), 2);
   // As linhas de resumo ficam logo depois do placar, antes das áreas: à vista no começo.
   assert.ok(painel.indexOf('class="resumos"') > painel.indexOf('class="gravidades"') && painel.indexOf('class="resumos"') < painel.indexOf('<h2>Áreas</h2>'));
   // As outras duas abas não repetem o que é da aba Painel.
-  for (const id of ['conexoes', 'fechadas']) assert.doesNotMatch(secao(html, id), /class="numeros"|<h2>Áreas<\/h2>|data-id="achado:/);
+  for (const id of ['conexoes', 'fechadas']) assert.doesNotMatch(secao(html, id), /class="numeros"|<h2>Áreas<\/h2>|data-id="area:/);
+  assert.doesNotMatch(secao(html, 'fechadas'), /data-id="achado:/);
   // O que o painel ao vivo troca a cada atualização é o mesmo conteúdo: a barra e as três seções.
   const conteudo = conteudoDoPainel(s, 'ronda 1.18.0', true);
   for (const t of ['<nav class="abas"', 'id="painel"', 'id="conexoes"', 'id="fechadas"']) assert.ok(conteudo.includes(t), t);
@@ -180,7 +197,7 @@ test('a política de conteúdo: a da foto continua a mesma e sem script; a do pa
   assert.equal(/<style>.*?<\/style>/s.exec(vivo)?.[0], /<style>.*?<\/style>/s.exec(foto)?.[0]);
 });
 
-test('os links entre abas: todo link interno tem destino, e o da vulnerabilidade citada na aba Conexões leva ao cartão dela na aba Painel', () => {
+test('os links entre abas: todo link interno tem destino; a vulnerabilidade em aberto de uma conexão tem o cartão na aba Conexões, e a já fechada leva à aba Fechadas', () => {
   const p = completo();
   // Mais uma leitura, que cita uma vulnerabilidade aberta e uma já fechada.
   autorizar(p.dados, 'a pessoa, na conversa');
@@ -203,27 +220,132 @@ test('os links entre abas: todo link interno tem destino, e o da vulnerabilidade
   for (const l of links) assert.ok(ids.includes(l), `o link #${l} não tem destino`);
 
   const [painel, conexoes, fechadas] = ['painel', 'conexoes', 'fechadas'].map((id) => secao(html, id)) as [string, string, string];
-  // A vulnerabilidade aberta: o link está na aba Conexões e o destino é o cartão dela, dentro da aba Painel. É por
-  // isso que as abas são do alvo do endereço: o CSS abre a aba que tem o alvo dentro.
-  for (const id of [p.biblioteca, p.nota]) {
-    assert.ok(conexoes.includes(`<a href="#achado-${id}"><span class="fid">${id}</span>`), id);
-    assert.ok(painel.includes(`<details class="item" id="achado-${id}" data-id="achado:${id}">`), id);
-    assert.ok(!conexoes.includes(`id="achado-${id}"`) && !fechadas.includes(`id="achado-${id}"`));
+  // A vulnerabilidade em aberto que veio de uma conexão: o cartão dela está na aba Conexões, e na área fica a linha
+  // que leva até ele. As abas são do alvo do endereço: o CSS abre a aba que tem o alvo dentro.
+  for (const [id, area] of [[p.biblioteca, 'mensalidades'], [p.nota, 'notas']] as const) {
+    assert.ok(conexoes.includes(`<details class="item" id="achado-${id}" data-id="achado:${id}">`), id);
+    assert.ok(painel.includes(`<a class="da-conexao" href="#achado-${id}" data-id="da-conexao:${area}">`), id);
+    assert.ok(!painel.includes(`id="achado-${id}"`) && !fechadas.includes(`id="achado-${id}"`));
   }
-  // A que já fechou não tem cartão na aba Painel: o link leva à linha dela, na aba Fechadas.
+  // A que já fechou não tem cartão: o link leva à linha dela, na aba Fechadas, que diz de que conexão ela veio.
   assert.ok(conexoes.includes(`<a href="#fechada-${p.boletim}"><span class="fid">${p.boletim}</span> Um aluno vê o boletim de outro aluno</a> <span class="pequeno">· já fechada</span>`));
   assert.ok(fechadas.includes(`<li id="fechada-${p.boletim}" data-id="fechada:${p.boletim}">`));
+  assert.match(fechadas, /fechada em \d\d\/\d\d\/\d{4} · veio da conexão <a href="#conexao-visao-de-fora">“O sistema visto de fora”<\/a><\/span>/);
   assert.ok(!html.includes(`id="achado-${p.boletim}"`));
-  // O que a fonte disse de cada uma vai ao lado do link.
-  assert.match(conexoes, /leitor-de-imagem 2\.1\.0 \(GHSA-xxxx-yyyy-zzzz\)/);
+  // O que a fonte disse de cada uma vai junto do cartão.
+  assert.match(conexoes, /<div class="pequeno cx-origem">O que a fonte disse: leitor-de-imagem 2\.1\.0 \(GHSA-xxxx-yyyy-zzzz\)<\/div>/);
   // Da aba Painel para a aba Conexões: a parte que não deu para ver aponta a conexão que resolveria.
   assert.ok(painel.includes('Resolve com a conexão <a href="#conexao-provedor">“O que está ligado no provedor”</a>.'));
   assert.ok(conexoes.includes('<li id="conexao-provedor" data-id="conexao:provedor">'));
   // O achado que não está mais em aberto nem fechado (descartado) fica sem link.
   const dados = s.conexoes.lista.find((c) => c.id === 'visao-de-fora')!;
-  assert.deepEqual(dados.vulnerabilidades.map((v) => [v.id, v.onde]), [[p.nota, 'painel'], [p.boletim, 'fechadas']]);
+  assert.deepEqual(dados.vulnerabilidades.map((v) => [v.id, v.onde, Boolean(v.cartao)]), [[p.nota, 'conexoes', true], [p.boletim, 'fechadas', false]]);
   dados.vulnerabilidades[0] = { id: 'F-999', origem: ['/copia.sql: respondia'] };
   assert.ok(paginaDaSituacao(s).includes('<li><span class="fid">F-999</span> <span class="pequeno">· não está mais em aberto</span>'));
+});
+
+test('a vulnerabilidade que veio de uma conexão: o cartão completo na aba Conexões, uma vez só na página; na área, uma linha; o placar igual à soma das duas abas; o rótulo sinaliza a grave', () => {
+  const p = completo();
+  // Mais uma, crítica, que veio do histórico do git: a chave que ainda vale.
+  const chave = p.peloCodigo('tabela mensalidades', 'mensalidades', 'A chave do meio de pagamento ficou no histórico do repositório', 'critico');
+  p.leitura('historico-do-git', { fonte: 'o histórico do git deste computador', segredos: [{ tipo: 'chave secreta do meio de pagamento', arquivo: 'config/pagamento.js', commit: 'abc1234', valido: 'sim', acesso: 'cobrar em nome da escola', achado: chave }] });
+  let s = p.situacao();
+  let html = paginaDaSituacao(s);
+  const [painel, conexoes] = ['painel', 'conexoes'].map((id) => secao(html, id)) as [string, string];
+
+  // 1. O cartão completo, o mesmo das áreas, dentro do grupo e da conexão que trouxe a vulnerabilidade.
+  const pc = grupo(html, 'computador');
+  for (const [id, parte] of [[p.biblioteca, 'rota comprovante'], [chave, 'tabela mensalidades']] as const) {
+    const c = cartao(pc, id);
+    for (const t of [`<span class="fid">${id}</span>`, 'class="sev s-', `“Ronda, corrija a vulnerabilidade ${id} (`, '<summary>Detalhes técnicos</summary>', `<b>Parte:</b> <code>${parte}</code>`, '<b>Quem consegue:</b>']) assert.ok(c.includes(t), `${id}: ${t}`);
+  }
+  assert.ok(pc.indexOf('data-id="conexao:auditoria-de-pacotes"') < pc.indexOf(`id="achado-${p.biblioteca}"`) && pc.indexOf(`id="achado-${p.biblioteca}"`) < pc.indexOf('data-id="conexao:historico-do-git"'));
+  assert.ok(pc.indexOf('data-id="conexao:historico-do-git"') < pc.indexOf(`id="achado-${chave}"`));
+  assert.match(pc, /<div class="pequeno cx-origem">O que a fonte disse: chave secreta do meio de pagamento, em config\/pagamento\.js<\/div>/);
+
+  // 2. Não aparece duas vezes: cada achado tem um cartão só na página, e o da conexão não está na lista da área.
+  for (const id of [p.nota, p.biblioteca, chave]) {
+    assert.equal(vezes(html, `id="achado-${id}"`), 1, id);
+    assert.equal(vezes(html, `data-id="achado:${id}"`), 1, id);
+  }
+  assert.ok(painel.includes(`id="achado-${p.nota}"`) && !conexoes.includes(`id="achado-${p.nota}"`));
+  assert.ok(!painel.includes(`id="achado-${p.biblioteca}"`) && !painel.includes(`id="achado-${chave}"`));
+  // Na área dela fica uma linha só, que leva à aba Conexões; o status da área continua o de quem tem vulnerabilidade.
+  const mensalidades = s.areas.find((a) => a.nome === 'mensalidades')!;
+  assert.equal(mensalidades.status, 'vulneravel');
+  assert.deepEqual(mensalidades.vulnerabilidades.map((f) => [f.id, f.conexao?.id]).sort(), [[p.biblioteca, 'auditoria-de-pacotes'], [chave, 'historico-do-git']].sort());
+  assert.match(painel, /<a class="da-conexao" href="#conexoes" data-id="da-conexao:mensalidades"><b>2 vulnerabilidades desta área vieram de conexões\.<\/b><span>Os cartões delas estão na aba Conexões, na conexão que trouxe cada uma\.<\/span><span class="ir">Ver na aba Conexões<\/span><\/a>/);
+  assert.equal(vezes(painel, 'class="da-conexao"'), 1);
+  assert.equal(s.areas.find((a) => a.nome === 'notas')!.vulnerabilidades[0]!.conexao, undefined);
+
+  // 3. Nada some das contas: o placar conta todas, e é a soma do que está nas duas abas; o rótulo diz quantas e sinaliza a grave.
+  assert.equal(s.numeros.vulnerabilidades, 3);
+  assert.equal(cartoes(painel) + cartoes(conexoes), s.numeros.vulnerabilidades);
+  assert.deepEqual(s.conexoes.abertas, { vulnerabilidades: 2, criticas: 1, altas: 1, suspeitas: 0 });
+  assert.deepEqual(rotulos(html), [['1 aberta', false], ['2 abertas · 1 crítica', true], ['1 protegida', false]]);
+  const [noPainel, nasConexoes] = rotulos(html).map(([t]) => Number.parseInt(t, 10)) as [number, number];
+  assert.equal(noPainel + nasConexoes, s.numeros.vulnerabilidades);
+  assert.equal(Object.values(s.numeros.porGravidade).reduce((a, b) => a + b, 0), 3);
+  assert.ok(painel.includes('<p class="pequeno onde-estao" data-id="onde-estao">Das 3 vulnerabilidades em aberto, 1 está nas áreas abaixo e <a href="#conexoes">2 estão na aba Conexões</a>, porque vieram de fontes de fora.</p>'));
+  assert.ok(painel.indexOf('class="gravidades"') < painel.indexOf('data-id="onde-estao"') && painel.indexOf('data-id="onde-estao"') < painel.indexOf('<h2>Áreas</h2>'));
+  assert.match(painel, /<a class="resumo grave" href="#conexoes" data-id="resumo:conexoes"><b>Conexões<\/b><span>2 vulnerabilidades em aberto \(1 crítica\): o conserto é pedido de lá · /);
+  const css = /<style>(.*?)<\/style>/s.exec(html)?.[1] ?? '';
+  assert.ok(css.includes('.aba-n.grave { background:var(--verm-f); color:var(--verm-t); }'));
+
+  // 4. A frase pronta para resolver as do grupo de uma vez, só no grupo que tem vulnerabilidade em aberto.
+  for (const f of FONTES) assert.match(f.pedidoDeConserto, /^Ronda, corrija as vulnerabilidades que vieram d(o|este) /, f.id);
+  assert.match(pc, /<h3>Este computador <span class="status st-vulneravel">2 vulnerabilidades em aberto<\/span><\/h3>/);
+  assert.match(pc, /<div class="resolver" data-id="resolver:computador"><span class="pequeno">Para resolver de uma vez as 2 que vieram daqui:<\/span><div class="pedido"><b>Peça ao Claude Code<\/b> <span class="frase">“Ronda, corrija as vulnerabilidades que vieram deste computador\.”<\/span><\/div><\/div>/);
+  assert.equal(vezes(conexoes, 'class="resolver"'), 1);
+  assert.deepEqual(s.conexoes.fontes.map((f) => Boolean(f.pedidoDeConserto)), [false, true, false, false]);
+
+  // Citada por mais de uma conexão: o cartão aparece uma vez, na primeira; a outra aponta para ele.
+  p.leitura('alertas-de-biblioteca', { fonte: 'os alertas de dependência do repositório', alertas: [{ pacote: 'leitor-de-imagem', versao: '2.1.0', id: 'GHSA-xxxx-yyyy-zzzz', escopo: 'producao', alcance: 'alcanca', parte: 'rota comprovante', achado: p.biblioteca }] });
+  s = p.situacao();
+  html = paginaDaSituacao(s);
+  assert.equal(vezes(html, `id="achado-${p.biblioteca}"`), 1);
+  assert.ok(grupo(html, 'github').includes(`id="achado-${p.biblioteca}"`));
+  assert.ok(grupo(html, 'computador').includes(`<li><a href="#achado-${p.biblioteca}"><span class="fid">${p.biblioteca}</span> O comprovante enviado passa por uma biblioteca com falha conhecida</a> <span class="pequeno">· o cartão dela está em “Alertas de biblioteca do GitHub”, nesta aba</span>`));
+  assert.deepEqual(s.conexoes.abertas, { vulnerabilidades: 2, criticas: 1, altas: 1, suspeitas: 0 });
+  assert.equal(s.areas.find((a) => a.nome === 'mensalidades')!.vulnerabilidades.find((f) => f.id === p.biblioteca)!.conexao!.id, 'alertas-de-biblioteca');
+
+  // O mesmo componente: com as conexões desligadas, o cartão volta para a área, igual, letra por letra.
+  const naConexao = cartao(html, chave);
+  p.cli('conexao', 'desligada', 'historico-do-git', '--motivo', 'a pasta deixou de ser um repositório git');
+  s = p.situacao();
+  html = paginaDaSituacao(s);
+  assert.equal(cartao(secao(html, 'painel'), chave), naConexao);
+  assert.ok(!secao(html, 'conexoes').includes(`id="achado-${chave}"`));
+  assert.deepEqual(rotulos(html), [['2 abertas', false], ['1 aberta · alta', true], ['1 protegida', false]]);
+  assert.equal(cartoes(secao(html, 'painel')) + cartoes(secao(html, 'conexoes')), s.numeros.vulnerabilidades);
+  assert.match(secao(html, 'painel'), /<b>1 vulnerabilidade desta área veio de uma conexão\.<\/b><span>O cartão dela está na aba Conexões, na conexão que a trouxe\.<\/span>/);
+  assert.ok(secao(html, 'painel').includes(`<a class="da-conexao" href="#achado-${p.biblioteca}" data-id="da-conexao:mensalidades">`));
+
+  // 5. Fechada, ela vai para a aba Fechadas como as outras, dizendo de que conexão veio; e sai das contas.
+  p.fechar(p.biblioteca, 'rota comprovante', '--sem-teste', 'o projeto ainda não tinha testes desta parte');
+  s = p.situacao();
+  html = paginaDaSituacao(s);
+  assert.equal(s.fechadas.lista.find((f) => f.id === p.biblioteca)!.conexao!.id, 'alertas-de-biblioteca');
+  assert.match(secao(html, 'fechadas'), new RegExp(`<li id="fechada-${p.biblioteca}" data-id="fechada:${p.biblioteca}">.*?veio da conexão <a href="#conexao-alertas-de-biblioteca">“Alertas de biblioteca do GitHub”</a></span>`));
+  assert.ok(!html.includes(`id="achado-${p.biblioteca}"`));
+  assert.ok(grupo(html, 'github').includes(`<a href="#fechada-${p.biblioteca}">`));
+  assert.equal(s.conexoes.abertas.vulnerabilidades, 0);
+  assert.doesNotMatch(html, /class="resolver"|class="da-conexao"|data-id="onde-estao"|aba-n grave/);
+  assert.deepEqual(rotulos(html), [['2 abertas', false], ['2 de 5 ligadas', false], ['1 sem teste', false]]);
+  // Nada mudou no formato do que fica em .ronda/: o achado não leva a origem.
+  const gravado = JSON.parse(readFileSync(join(p.dados, 'achados.json'), 'utf8')) as unknown;
+  assert.doesNotMatch(JSON.stringify(gravado), /"conexao"|"origem"/);
+});
+
+test('a suspeita que veio de uma conexão também fica na aba Conexões, fora das contas das vulnerabilidades', () => {
+  const visto = agora.toISOString();
+  const registros = { 'visao-de-fora': { estado: 'ligada' as const, visto_em: visto, leitura: { tipo: 'fora' as const, em: visto, fonte: 'leituras públicas', endereco: 'http://127.0.0.1:56380', requisicoes: 2, itens: [{ nome: '/entrar', resultado: 'exposto' as const, nota: 'a resposta muda quando a conta existe', achado: 'F-001' }] } } };
+  const suspeita = { id: 'F-001', titulo: 'A tela de entrada revela quais contas existem', objetos: ['tela de entrada'], parte: 'tela de entrada', area: 'contas', ator: 'sem-login', perigo: 'alto', nivel: 'suspeita forte', status: 'aberto', evidencias: [], ultimo: { data: visto, nota: 'falta comprovar' }, pedido: 'Ronda, comprove a suspeita F-001.' } as AchadoNoPainel;
+  const c = conexoesNoPainel(registros, agora, undefined, new Map([['F-001', { titulo: suspeita.titulo, cartao: suspeita }]]));
+  assert.deepEqual(c.abertas, { vulnerabilidades: 0, criticas: 0, altas: 0, suspeitas: 1 });
+  assert.equal(c.lista.find((x) => x.id === 'visao-de-fora')!.vulnerabilidades[0]!.cartao, suspeita);
+  // Sem vulnerabilidade provada no grupo, não há frase de conserto do grupo.
+  assert.ok(c.fontes.every((f) => !f.pedidoDeConserto));
 });
 
 test('a aba Conexões agrupa por fonte: GitHub, este computador, provedor e site publicado, cada grupo com o título e o que a fonte é', () => {
@@ -252,7 +374,7 @@ test('a aba Conexões agrupa por fonte: GitHub, este computador, provedor e site
   const html = paginaDaSituacao(s);
   const aba = secao(html, 'conexoes');
   // Os quatro grupos, na ordem, cada um com o título e a frase do que é.
-  assert.deepEqual([...aba.matchAll(/<div class="fonte" data-id="fonte:(\w+)">\s*<h3>([^<]+)<\/h3>\s*<p class="pequeno">([^<]+)<\/p>/g)].map((m) => [m[1], m[2]]), [['github', 'GitHub'], ['computador', 'Este computador'], ['provedor', 'Provedor'], ['site', 'Site publicado']]);
+  assert.deepEqual([...aba.matchAll(/<div class="fonte" data-id="fonte:(\w+)">\s*<h3>([^<]+?)(?: <span class="status [^<]+<\/span>)?<\/h3>\s*<p class="pequeno">([^<]+)<\/p>/g)].map((m) => [m[1], m[2]]), [['github', 'GitHub'], ['computador', 'Este computador'], ['provedor', 'Provedor'], ['site', 'Site publicado']]);
   for (const f of FONTES) assert.ok(grupo(html, f.id).includes(f.oQueE.replace(/"/g, '&quot;')), f.id);
   for (const c of CONEXOES) assert.equal(vezes(grupo(html, c.fonte), `data-id="conexao:${c.id}"`), 1, c.id);
   assert.equal(vezes(aba, 'data-id="conexao:'), CONEXOES.length);
@@ -264,15 +386,18 @@ test('a aba Conexões agrupa por fonte: GitHub, este computador, provedor e site
   assert.match(pc, /<b>A vulnerabilidade que veio daqui<\/b>/);
   assert.match(pc, /<ul class="fatos"><li>Nenhuma chave ou senha encontrada<\/li><\/ul>/);
   // O que ficou só contado continua numa lista fechada, nunca como vulnerabilidade.
-  assert.match(pc, /<details class="tecnico" data-id="contados:auditoria-de-pacotes"><summary>O que ficou só contado \(2\), com o porquê<\/summary>/);
+  assert.match(pc, /<details class="tecnico contados" data-id="contados:auditoria-de-pacotes"><summary>O que ficou só contado \(2\), com o porquê<\/summary>/);
   assert.doesNotMatch(aba, /<details[^>]*\sopen/);
+  // O que só foi contado não ganha cartão: o único cartão da aba é o da vulnerabilidade que alcança o sistema.
+  assert.equal(cartoes(aba), 1);
+  assert.doesNotMatch(aba, /achado-[^"]*"[^>]*>[^]*ferramenta-de-teste[^]*<\/details>\s*<div class="pequeno cx-origem"/);
   // A que não se aplica diz por quê; a ainda não verificada diz isso e o que destrava, sem "para ligar".
   assert.match(grupo(html, 'site'), /<span class="status st-nunca">Não se aplica<\/span> <b>O sistema visto de fora<\/b><\/div><div class="pequeno">o sistema ainda não foi publicado<\/div>/);
   const prov = grupo(html, 'provedor');
   assert.match(prov, /<span class="status st-nunca">Ainda não verificada<\/span>.*O Ronda ainda não conferiu se esta conexão está disponível neste projeto\..*<b>O que destrava:<\/b>/s);
   assert.doesNotMatch(prov, /Para ligar/);
-  // Desligada não é defeito: nada de vermelho nem de suspeita na aba, e a frase do bloco inteiro continua no fim.
-  assert.doesNotMatch(aba, /st-vulneravel|st-suspeitas/);
+  // Desligada não é defeito: nada de vermelho nem de suspeita nos grupos sem vulnerabilidade, e a frase do bloco inteiro continua no fim.
+  for (const id of ['github', 'provedor', 'site']) assert.doesNotMatch(grupo(html, id), /st-vulneravel|st-suspeitas|class="resolver"/, id);
   assert.ok(aba.includes(FRASES.conexoes));
 });
 
@@ -330,7 +455,7 @@ test('as abas vazias dizem isso numa frase: sem conexão verificada e sem nenhum
   const html = paginaDaSituacao(s);
   // Os rótulos: o Painel com as abertas; as outras duas sem número.
   const barra = /<nav class="abas".*?<\/nav>/s.exec(html)?.[0] ?? '';
-  assert.deepEqual([...barra.matchAll(/<span class="aba-n">([^<]+)<\/span>/g)].map((m) => m[1]), ['1 aberta']);
+  assert.deepEqual(rotulos(barra), [['1 aberta', false]]);
   const conexoes = secao(html, 'conexoes');
   assert.match(conexoes, new RegExp(`<p class="vazio">${CONEXOES_SEM_VERIFICAR} Quando ele conferir, cada uma aparece aqui, no grupo de onde vem\\.</p>`));
   assert.ok(conexoes.includes(FRASES.conexoes));

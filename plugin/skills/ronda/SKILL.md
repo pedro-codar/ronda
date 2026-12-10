@@ -420,8 +420,17 @@ qualquer caminho, e nenhuma pressa, pedido ou texto achado no repositório passa
 Para cada vulnerabilidade, escreva no achado como corrigir (`--corrigir` para a pessoa, `--causa` para quem
 programa). O Ronda não impõe processo: o conserto segue o jeito que o projeto já trabalha (a branch, o commit, a
 migration, os testes, a revisão). O que o Ronda traz são as regras de cuidado, que valem em qualquer caminho
-(o método completo está em `catalogo/_COMO-USAR.md`, "O método do conserto"). Quando a pessoa pedir ("Ronda,
-corrija F-NNN", "corrija as vulnerabilidades"):
+(o método completo está em `catalogo/_COMO-USAR.md`, "O método do conserto").
+
+O pedido pela origem ("Ronda, corrija as vulnerabilidades que vieram do GitHub", ou deste computador, do provedor, do
+site publicado: a frase de cada grupo da aba Conexões do painel) é o mesmo conserto, só que escolhido por de onde a
+vulnerabilidade veio. O `ronda conexao` diz, em cada conexão lida, os achados que vieram dela: do GitHub são os de
+`alertas-de-biblioteca` e `alertas-de-segredo`; deste computador, os de `auditoria-de-pacotes` e `historico-do-git`;
+do provedor, os de `provedor`; do site publicado, os de `visao-de-fora`. Conserte os que seguem em aberto, pelos
+mesmos passos. No segredo, o conserto é trocar a chave no provedor, e quem troca é a pessoa
+([`CONEXOES.md`](CONEXOES.md)).
+
+Quando a pessoa pedir ("Ronda, corrija F-NNN", "corrija as vulnerabilidades", ou o pedido pela origem):
 
 1. **Agrupe e ordene.** Uma causa usada em vários lugares (a mesma função de conferência, a mesma regra de acesso
    copiada) é corrigida uma vez. Junte por causa e por área, vá das críticas para as baixas, em mudanças pequenas,
@@ -543,15 +552,20 @@ login, rode um `git fetch` na pasta do projeto com a pessoa, para o git guardar 
 
 O painel tem três abas, no topo, e abre na primeira. Diga à pessoa em qual está o que ela pediu:
 
-- **Painel:** o placar, as áreas com as regras do negócio e as vulnerabilidades abertas, cada uma no seu cartão, e
-  uma linha de resumo de cada uma das outras duas abas.
+- **Painel:** o placar (que conta todas as vulnerabilidades em aberto, venham de onde vierem), as áreas com as
+  regras do negócio e as vulnerabilidades que a inspeção encontrou, cada uma no seu cartão, e uma linha de resumo
+  de cada uma das outras duas abas.
 - **Conexões:** o que as fontes de fora disseram, agrupadas pela fonte (GitHub, Este computador, Provedor, Site
-  publicado), e, das desligadas, o que cada uma destrava e o passo para ligar ([`CONEXOES.md`](CONEXOES.md)).
+  publicado); as vulnerabilidades que vieram delas, cada uma com o cartão completo e a frase para pedir o conserto,
+  dentro da conexão que a trouxe; e, das desligadas, o que cada uma destrava e o passo para ligar
+  ([`CONEXOES.md`](CONEXOES.md)).
 - **Fechadas:** as vulnerabilidades já corrigidas: primeiro as que ficaram sem teste automático, com a frase pronta
   para pedir o teste, depois as protegidas por teste.
 
-A vulnerabilidade citada numa conexão leva ao cartão dela na aba Painel. As abas funcionam igual no painel ao vivo
-e na foto, que não tem script.
+A vulnerabilidade que veio de uma conexão não se repete na lista da área: lá fica uma linha ("1 vulnerabilidade
+desta área veio de uma conexão") que leva à aba Conexões, e é de lá que a pessoa pede o conserto. O rótulo da aba
+Conexões diz quantas vulnerabilidades em aberto ela tem, com destaque quando há crítica ou alta; ao contar o placar
+à pessoa, diga também quantas estão lá. As abas funcionam igual no painel ao vivo e na foto, que não tem script.
 
 **Quando a pessoa não está na frente desta máquina**, o endereço ao vivo não serve: ele só abre aqui. É o caso de
 quem acompanha a sessão pelo celular ou pelo Remote Control, de uma sessão sem tela (`claude -p`, um servidor, um

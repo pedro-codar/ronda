@@ -74,10 +74,13 @@ alguma parte depende do que está ligado fora do repositório, e "Nenhuma vulner
 encontrada" só com todas conferidas. Cada
 vulnerabilidade e cada suspeita traz a frase pronta para pedir ao Claude Code. Quando o Ronda cria contas de teste no
 sistema, o painel mostra "Contas de teste criadas pelo Ronda", com as que continuam lá e as já apagadas. A aba
-**Conexões** mostra o que as fontes de fora disseram do sistema, agrupadas pela fonte ([As conexões](#as-conexões)). A aba **Fechadas** responde quais correções estão guardadas por um teste
+**Conexões** mostra o que as fontes de fora disseram do sistema, agrupadas pela fonte ([As conexões](#as-conexões)),
+e as vulnerabilidades que vieram delas, cada uma com o cartão completo: é dali que você pede o conserto. A aba **Fechadas** responde quais correções estão guardadas por um teste
 automático no projeto e quais podem ser desfeitas sem ninguém perceber: primeiro as que ficaram sem teste, com a
 frase pronta para pedir o teste, depois as protegidas. Na aba Painel, cada uma das outras duas tem uma linha de
-resumo que leva até ela, e a vulnerabilidade citada numa conexão leva ao cartão dela. As abas não dependem de
+resumo que leva até ela. A vulnerabilidade que veio de uma conexão não se repete na lista da área (lá fica uma
+linha que leva à aba Conexões), o placar do topo conta todas e diz quantas estão lá, e o rótulo da aba Conexões
+ganha destaque quando há crítica ou alta. As abas não dependem de
 script: funcionam igual no painel ao vivo e na foto guardada em arquivo. O mapa do negócio e o aprendizado
 ficam em `.ronda/`, fora da página: o que estiver errado no negócio, a pessoa diz ao Claude. O painel é uma página
 local, sem nada da internet, que mostra o que está no ar e se atualiza enquanto estiver aberta.
@@ -122,6 +125,8 @@ sim para deixar um teste de regressão no projeto (uma vez só).
 Depois, pelo painel ou na conversa:
 
 - "Ronda, corrija a vulnerabilidade F-001": o conserto no código, do jeito que o projeto trabalha;
+- "Ronda, corrija as vulnerabilidades que vieram do GitHub" (ou deste computador, do provedor, do site publicado):
+  o conserto das que uma fonte de fora trouxe, a frase de cada grupo da aba Conexões;
 - "Ronda, comprove a suspeita F-002": a comprovação que faltava;
 - "Ronda, revise o que mudou": a revisão só do que mudou desde a inspeção;
 - "Ronda, o que as minhas conexões dizem?": o que as fontes de fora sabem do sistema, julgado pelo negócio;
@@ -164,8 +169,11 @@ Como funciona:
 - **No painel, a aba Conexões agrupa pela fonte:** GitHub (os alertas de biblioteca e os de segredo), Este
   computador (o histórico do git e a auditoria do gerenciador de pacotes, que funcionam sem conta nenhuma), Provedor
   e Site publicado (a visão de fora). De cada conexão: a situação (lida, desligada, não se aplica, ainda não
-  verificada), a data da última leitura, o que ela disse e as vulnerabilidades que vieram dela, com o link para o
-  cartão de cada uma. O Ronda não
+  verificada), a data da última leitura, o que ela disse e as vulnerabilidades que vieram dela, cada uma com o
+  cartão completo (gravidade, risco, como corrigir e a frase pronta) e, por grupo, a frase para pedir o conserto
+  de todas de uma vez ("Ronda, corrija as vulnerabilidades que vieram do GitHub"). Fechada, a vulnerabilidade vai
+  para a aba Fechadas, que diz de que conexão ela veio. O que a conexão só contou segue contado, numa lista
+  fechada. O Ronda não
   cria conta, não aceita termo, não instala nada e não muda configuração do seu repositório.
 - **O Claude descobre sozinho o que está ligado** e não pergunta nada. Uma leitura vale por sete dias: a inspeção
   seguinte não repete o trabalho.

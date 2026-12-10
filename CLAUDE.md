@@ -16,7 +16,8 @@ de fora que a pessoa já tem dizem do sistema (bibliotecas com falha conhecida, 
 no repositório, a visão de fora), julgado pelo alcance e mostrado no mesmo painel. O Ronda não vira scanner: conecta,
 não reconstrói. Desde a 1.18, o painel tem três abas (Painel, Conexões, Fechadas), só com CSS (`:target` e `:has()`,
 sem script na foto e sem afrouxar a CSP); o grupo de cada conexão (a fonte) é dado fixo de `src/conexoes.ts`, não
-um `if` na página. O desenho está no documento do dono (link na memória da sessão, não aqui).
+um `if` na página. A vulnerabilidade que veio de uma conexão tem o cartão na aba Conexões, uma vez só na página (a
+origem é o que `conexoes.json` já guarda; o achado não muda de formato), e o placar conta todas. O desenho está no documento do dono (link na memória da sessão, não aqui).
 
 ## Regras
 

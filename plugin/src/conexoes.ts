@@ -36,6 +36,8 @@ export interface DefinicaoDaFonte {
    * pronta, em vez de repetir o passo em cada uma.
    */
   ligarJunto?: { ligar: string; pedido: string };
+  /** A frase pronta para pedir o conserto de todas as vulnerabilidades em aberto que vieram desta fonte. */
+  pedidoDeConserto: string;
 }
 
 /** As fontes, na ordem em que o painel as mostra. A fonte de cada conexão está na definição dela (`fonte`). */
@@ -49,21 +51,25 @@ export const FONTES: readonly DefinicaoDaFonte[] = [
         'As duas se ligam no mesmo lugar. No GitHub, abra o repositório do sistema, entre em Settings e depois em "Advanced Security" (na parte "Security and quality" do menu). Clique em "Enable" ao lado de "Dependabot alerts" e ao lado de "Secret Protection" (de graça em repositório público; em repositório privado, depende do plano do GitHub). Quem faz isso é quem administra o repositório. Neste computador, o comando `gh` precisa estar instalado e com a sua conta. O Ronda não muda configuração do repositório nem entra em conta por ninguém.',
       pedido: 'Ronda, ligue os alertas do GitHub.',
     },
+    pedidoDeConserto: 'Ronda, corrija as vulnerabilidades que vieram do GitHub.',
   },
   {
     id: 'computador',
     nome: 'Este computador',
     oQueE: 'O que dá para ver daqui mesmo, no projeto que está neste computador. Funcionam sem conta nenhuma.',
+    pedidoDeConserto: 'Ronda, corrija as vulnerabilidades que vieram deste computador.',
   },
   {
     id: 'provedor',
     nome: 'Provedor',
     oQueE: 'O serviço onde o sistema roda de verdade (o banco, a hospedagem, o login). Mostra o que existe no ar e não está no código.',
+    pedidoDeConserto: 'Ronda, corrija as vulnerabilidades que vieram do provedor.',
   },
   {
     id: 'site',
     nome: 'Site publicado',
     oQueE: 'O sistema como um desconhecido o vê pela internet, sem conta. É uma comprovação: só acontece com o seu sim.',
+    pedidoDeConserto: 'Ronda, corrija as vulnerabilidades que vieram do site publicado.',
   },
 ];
 
@@ -726,6 +732,20 @@ export function situacaoDasConexoes(conexoes: Record<string, RegistroDaConexao>,
     const vencida = def.id === 'historico-do-git' && daParaComparar ? !mesmoCommit(commitDoAr!, registro.leitura.commit!) : dias >= DIAS_DA_LEITURA;
     return { def, registro, situacao: 'ligada', dias, ...(vencida ? { aFazer: 'ler-de-novo' as const } : {}) };
   });
+}
+
+/**
+ * De que conexão veio cada achado: a primeira, na ordem das conexões, que segue ligada e cuja leitura o cita. É o que
+ * o `conexoes.json` já guarda (o item da leitura que cita o achado); o achado não leva a origem. A conexão que
+ * desligou depois, ou cuja leitura nova não cita mais o achado, deixa de ser a origem dele.
+ */
+export function origemDosAchados(s: readonly ConexaoEmDia[]): Map<string, DefinicaoDaConexao> {
+  const origem = new Map<string, DefinicaoDaConexao>();
+  for (const c of s) {
+    if (c.situacao !== 'ligada' || !c.registro?.leitura) continue;
+    for (const { achado } of achadosDaLeitura(c.registro.leitura)) if (!origem.has(achado)) origem.set(achado, c.def);
+  }
+  return origem;
 }
 
 /** As conexões que pedem algo agora. */

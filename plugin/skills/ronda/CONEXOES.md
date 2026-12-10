@@ -117,7 +117,12 @@ e Site publicado (a visão de fora).
   quantos alcançam o sistema e viraram vulnerabilidade, quantos ficaram só contados) e, de cada desligada, o que ela
   destrava. Abra o painel e diga que isso está na aba "Conexões": de cada conexão, a situação (lida, desligada, não
   se aplica, ainda não verificada), a data da última leitura, o que ela disse e as vulnerabilidades que vieram dela,
-  com o link para o cartão de cada uma na aba "Painel".
+  cada uma com o cartão completo e a frase para pedir o conserto ali mesmo. Elas não se repetem na lista das áreas
+  da aba "Painel" (a área guarda uma linha que leva até lá), e o placar do topo continua contando todas.
+- **"Ronda, corrija as vulnerabilidades que vieram do GitHub"** (ou deste computador, do provedor, do site
+  publicado: a frase de cada grupo da aba Conexões): o conserto de sempre (o `SKILL.md`, "O conserto"), só das
+  vulnerabilidades em aberto que as conexões daquele grupo trouxeram. O `ronda conexao` mostra os achados de cada
+  conexão lida.
 - **"Ronda, ligue os alertas do GitHub"** (ou os de segredo, ou "confira o que está ligado no provedor" sem
   conector): você não liga nada. Diga, em passos curtos e sem termo técnico, o que **ela** faz (o `ronda conexao`
   e a aba Conexões do painel trazem o texto de cada conexão em "Para ligar"; as duas do GitHub, quando desligadas
