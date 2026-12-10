@@ -98,7 +98,7 @@ Tudo fica na pasta `.ronda/` do projeto, no computador da pessoa:
   o registro das contas de teste que ele criou no sistema da pessoa (o e-mail de teste, a data, a área e se já foi
   apagada; nunca a senha, e nunca o e-mail de uma pessoa: só domínio de teste), o que as conexões disseram
   (`conexoes.json`: o estado de cada uma, a data da leitura e o resumo julgado, sem valor de segredo), as
-  pendências, a foto do painel e o que o aviso da abertura da sessão já disse (códigos e números).
+  pendências, o painel em arquivo e o que o aviso da abertura da sessão já disse (códigos e números).
 
 O teste de regressão que o conserto deixa (com o sim da pessoa) é um arquivo do projeto dela, junto dos outros
 testes: sem segredo e sem dado real, só com contas de teste ou os dados de exemplo do projeto. O Ronda guarda só o
@@ -116,8 +116,15 @@ computador.
 
 ## O painel
 
-O painel ao vivo é um servidor local do Node que escuta só em `127.0.0.1` (não aparece na rede), com uma chave
-aleatória no endereço. Ele só lê o projeto, só escreve em `.ronda/dados/` e sai sozinho quando a página fecha.
+O painel é um arquivo em `.ronda/dados/` (`situacao.html` e os arquivos das outras duas abas), aberto direto do
+disco. Ele não tem script, e a política da página proíbe carregar qualquer coisa de fora: abrir o painel não fala
+com ninguém. A página se recarrega sozinha a cada 5 minutos, do próprio disco. O Ronda regrava o arquivo no fim de
+cada comando que muda o que ele mostra, sem usar a rede; nada fica rodando nem agendado para isso, e o gancho da
+abertura da sessão não regrava o painel.
+
+O painel ao vivo só entra durante uma inspeção em andamento ou quando a pessoa pede "ao vivo". É um servidor local
+do Node que escuta só em `127.0.0.1` (não aparece na rede), com uma chave aleatória no endereço. Ele só lê o
+projeto, só escreve em `.ronda/dados/` e sai sozinho quando a página fecha.
 
 ## Dúvidas
 
