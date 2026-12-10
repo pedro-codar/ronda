@@ -40,6 +40,6 @@ export function runSituacao(pasta: string | undefined, o: OpcoesDaSituacao, out:
     o.abridor?.(p.arquivos.situacao);
     out('Abri o painel no navegador desta máquina.');
   }
-  out(`Pode deixar a aba aberta: a página se recarrega sozinha a cada ${minutos} minutos, e o Ronda regrava o arquivo no fim de cada comando que muda o que ela mostra. Para acompanhar uma inspeção ao vivo: painel --ao-vivo.`);
+  out(`${o.semAbrir ? 'Quem abrir o arquivo pode deixar a aba aberta' : 'Pode deixar a aba aberta'}: a página se recarrega sozinha a cada ${minutos} minutos, e o Ronda regrava o arquivo no fim de cada comando que muda o que ela mostra. Para acompanhar uma inspeção ao vivo: painel --ao-vivo.`);
   return 0;
 }

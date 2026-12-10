@@ -264,8 +264,9 @@ Peça ao Claude "abre o painel do Ronda". O painel é um arquivo do seu computad
   É o que o Claude entrega quando você acompanha pelo celular, pelo Remote Control ou numa sessão sem tela.
 - **Sem abrir janela:** `ronda painel --sem-abrir` (ou `RONDA_SEM_ABRIR=1`) grava o arquivo e imprime o caminho: é o
   que os testes usam.
-- **O custo:** conferir se o painel está em dia são alguns milésimos de segundo por comando; regravar, perto de um
-  décimo de segundo num projeto com dezenas de vulnerabilidades. É uma vez por comando, no fim, nunca dentro de laço.
+- **O custo:** conferir se o painel está em dia são alguns milésimos de segundo por comando. Regravar custa de
+  alguns centésimos de segundo (um projeto pequeno) a dois décimos (dezenas de vulnerabilidades), e perto de um
+  segundo num projeto com milhares de partes. É uma vez por comando, no fim, nunca dentro de laço.
 
 ### O painel ao vivo
 
