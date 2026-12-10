@@ -266,8 +266,9 @@ das partes que a mudança tocou.
 **O que esta revisão cobre:** a parte que já foi inspecionada e cujo código mudou. Ela parte da olhada de antes e
 confere a mudança. **O que continua pedindo a inspeção da parte inteira:**
 
-- a parte nunca olhada e a parte nova (o `mudou` lista as duas; a nova entra no `partes.json`, e o `rodada abrir`
-  cobra);
+- a parte nunca olhada e a parte nova (o `mudou` lista as duas). A nova entra no `partes.json` antes do `rodada
+  abrir`, que já a põe no escopo: inspecione-a inteira nesta mesma rodada, como qualquer parte (ler, chamar,
+  comprovar), e não só pelo diff;
 - a mudança que troca o jeito de a parte decidir quem pode (a política reescrita, o middleware trocado, a função de
   conferência nova): o diff sozinho engana, leia a parte inteira (com várias assim, `ronda rodada abrir --area <área>
   --tudo`);

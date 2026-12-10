@@ -211,7 +211,7 @@ export function linhasDaMudanca(m: Mudanca, partes: Partes | undefined, ref?: st
     }
   }
   if (m.novas.length) {
-    out.push(`PARTES NOVAS (${m.novas.length}): o código que mudou mostra o que o mapa ainda não tem. A revisão do que mudou não basta para elas: cada uma entra no partes.json e é inspecionada inteira.`);
+    out.push(`PARTES NOVAS (${m.novas.length}): o código que mudou mostra o que o mapa ainda não tem. O diff não basta para elas: cada uma entra no partes.json antes do rodada abrir e é inspecionada inteira, nesta mesma rodada.`);
     for (const c of m.novas.slice(0, 20)) out.push(`  ${c.tipo}: ${c.nome}   (${c.arquivo})`);
     if (m.novas.length > 20) out.push(`  ... e mais ${m.novas.length - 20}`);
   }
