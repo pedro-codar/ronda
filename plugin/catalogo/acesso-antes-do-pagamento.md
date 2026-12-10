@@ -81,6 +81,16 @@ Numa API própria, o caminho é a rota que a tela chama (`POST '/api/checkout'`,
 O que mais vale, em ordem: o checkout que grava antes; a troca de plano direta; a volta do navegador tratada como
 prova; o cancelamento que não tira o acesso.
 
+**Quando o servidor reconsulta o provedor.** O aviso de pagamento bem feito não acredita no corpo que chegou: com o
+id do pagamento, o servidor pergunta ao provedor se foi pago mesmo, e só então liga o plano. Na cópia local não há
+provedor de verdade, e isso não encerra a comprovação: procure no projeto o simulador do provedor (a variável de
+ambiente do modo de teste ou da sandbox, as chaves de teste do arquivo de exemplo do ambiente, o provedor de mentira
+dos testes, o servidor local que o imita, o endereço do provedor que o código deixa trocar). Com ele, o controle é o
+pagamento confirmado pelo simulador ligando o plano da A, e a tentativa é o checkout abandonado, o aviso forjado ou
+o id de um pagamento que não é da A. Sem simulador, não forje a resposta do provedor nem pule a reconsulta: a regra
+fica registrada como lida no código, com o trecho que reconsulta e confere de quem é o pagamento, e a nota da parte
+diz que faltou o simulador (o método está em [`_COMO-USAR.md`](_COMO-USAR.md), "A comprovação").
+
 Armadilhas: a resposta do checkout traz o link do provedor e parece normal, então quem decide é a leitura do
 plano depois; o recurso pode ter cache no front, então leia pelo servidor; e a conta de teste não pode ter um
 pagamento de verdade aprovado no provedor (se o ambiente local fala com o modo de teste do provedor, não use

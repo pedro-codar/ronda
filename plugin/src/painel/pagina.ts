@@ -52,6 +52,7 @@ export const FRASES = {
   inspecionar: 'Ronda, inspecione a segurança do meu sistema.',
   pendencias: 'Ronda, me mostre as decisões que esperam por mim.',
   contas: 'Ronda, apague as contas de teste que você criou no meu sistema.',
+  testes: 'Ronda, escreva o teste de regressão das vulnerabilidades fechadas que ficaram sem teste.',
 };
 
 const VEREDITO: Record<string, string> = { vazou: 'conseguiu', protegido: 'foi recusada', inconclusivo: 'inconclusiva' };
@@ -91,6 +92,7 @@ function vulnerabilidade(a: AchadoNoPainel): string {
         <div><b>Quem consegue:</b> ${texto(a.atorNome ?? a.ator)}${a.regra ? ` · quebra a regra ${esc(a.regra)}` : ''}${a.classe ? ` · ${a.classeTitulo ? `${texto(a.classeTitulo)} (<code>${esc(a.classe)}</code>, do catálogo)` : `classe ${esc(a.classe)} do catálogo`}` : ''}</div>
         ${a.causa ? `<div><b>Causa:</b> ${texto(a.causa)}</div>` : ''}
         ${provaGravada(a)}
+        ${a.teste ? `<div><b>Teste de regressão:</b> <code>${texto(a.teste)}</code></div>` : ''}
         <div class="pequeno">Última anotação (${esc(dia(a.ultimo.data))}): ${texto(a.ultimo.nota)}</div>
       </div></details>
     </div>
@@ -176,6 +178,32 @@ function contasDeTeste(contas: Situacao['contasDeTeste']): string {
     } O Ronda só apaga as que ele mesmo criou, e só com o seu sim.</p>
     <ul class="lista">${contas.map((c) => `<li><code>${texto(c.conta)}</code> · ${texto(c.area)} · criada em ${esc(dia(c.criada))} · ${estado(c)}</li>`).join('')}</ul>
     ${noSistema ? pedido(FRASES.contas) : ''}
+  </section>`;
+}
+
+/** O título da lista das vulnerabilidades fechadas no painel, e as duas etiquetas dela. */
+export const TITULO_DAS_FECHADAS = 'Vulnerabilidades fechadas';
+export const PROTEGIDA_POR_TESTE = 'Protegida por teste';
+export const SEM_TESTE = 'Sem teste';
+
+/**
+ * As vulnerabilidades que já foram fechadas, cada uma dizendo se ficou um teste de regressão no projeto: com ele, o
+ * próprio projeto avisa se ela voltar; sem ele, só a próxima inspeção. Só aparece quando alguma já fechou.
+ */
+function vulnerabilidadesFechadas(f: Situacao['fechadas'] | undefined): string {
+  if (!f?.lista.length) return '';
+  const semTeste = f.total - f.protegidas;
+  const estado = (x: Situacao['fechadas']['lista'][number]) =>
+    x.teste?.existe
+      ? `<span class="status st-limpa">${esc(PROTEGIDA_POR_TESTE)}</span> <code>${texto(x.teste.caminho)}</code>`
+      : x.teste
+        ? `<span class="status st-nunca">${esc(SEM_TESTE)}</span> <span class="pequeno">o arquivo do teste (<code>${texto(x.teste.caminho)}</code>) não está mais no projeto</span>`
+        : `<span class="status st-nunca">${esc(SEM_TESTE)}</span>${x.semTeste ? ` <span class="pequeno">${texto(x.semTeste)}</span>` : ''}`;
+  return `<section class="fechadas" data-id="fechadas">
+    <h2>${esc(TITULO_DAS_FECHADAS)}</h2>
+    <p class="pequeno">${f.total === 1 ? '1 vulnerabilidade já foi fechada' : `${f.total} vulnerabilidades já foram fechadas`}: ${f.protegidas === 1 ? '1 está protegida' : `${f.protegidas} estão protegidas`} por um teste de regressão nos testes do seu projeto${semTeste ? ` e ${semTeste === 1 ? '1 ficou' : `${semTeste} ficaram`} sem teste` : ''}. O teste repete a comprovação e falha se a vulnerabilidade voltar; sem ele, só a próxima inspeção percebe.</p>
+    <ul class="lista">${f.lista.map((x) => `<li data-id="fechada:${esc(x.id)}"><span class="fid">${esc(x.id)}</span> ${texto(x.titulo)} <span class="pequeno">· ${texto(x.area)} · fechada em ${esc(dia(x.fechadaEm))}</span> · ${estado(x)}</li>`).join('')}</ul>
+    ${semTeste ? pedido(FRASES.testes) : ''}
   </section>`;
 }
 
@@ -327,7 +355,7 @@ const CSS = `
   .tecnico-corpo { display:grid; gap:6px; font-size:13px; }
   .prova { border-left:3px solid var(--borda); padding-left:8px; display:grid; gap:2px; }
   .arquivadas { margin-top:8px; font-size:14px; color:var(--cinza-t); }
-  .contas { margin-top:20px; } .contas ul.lista { display:grid; gap:4px; font-size:14px; }
+  .contas, .fechadas { margin-top:20px; } .contas ul.lista, .fechadas ul.lista { display:grid; gap:4px; font-size:14px; } .fechadas .pedido { margin-top:8px; }
   ul.lista { margin:2px 0 0; padding-left:18px; }
   ul.regras { list-style:none; padding:0; margin:0; display:grid; gap:6px; } ul.regras li { display:flex; gap:10px; align-items:flex-start; }
   .marca { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:999px; font-size:12px; font-weight:800; flex:none; margin-top:1px; }
@@ -390,6 +418,7 @@ export function conteudoDoPainel(s: Situacao, versao = '', aoVivo = false): stri
         : ''
     }
   </section>
+  ${vulnerabilidadesFechadas(s.fechadas)}
   ${contasDeTeste(s.contasDeTeste ?? [])}
   <p class="pequeno negocio">Algo errado sobre o seu negócio? É só dizer ao Claude.</p>
   <footer class="pequeno"><p class="limite">${esc(AVISO_DO_LIMITE)}</p>Gerado pelo Ronda${versao ? ` ${esc(versao.replace(/^ronda /, ''))}` : ''} em ${esc(dataBr(s.geradoEm))}. Esta página fica só nesta máquina.</footer>`;

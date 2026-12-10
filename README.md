@@ -14,7 +14,7 @@ claude plugin install ronda@ronda
 
 | Onde | O quê |
 | --- | --- |
-| `plugin/` | o plugin, e só ele: é o que se instala (`.claude-plugin/plugin.json`, `skills/`, `src/`, `catalogo/`, `assets/`, README, licença, privacidade) |
+| `plugin/` | o plugin, e só ele: é o que se instala (`.claude-plugin/plugin.json`, `skills/`, `src/`, `catalogo/`, `hooks/` (o aviso da abertura da sessão, a única coisa que roda sozinha), `modelos/` (o modelo de workflow para pull requests, que ninguém executa aqui), `assets/`, README, licença, privacidade) |
 | `.claude-plugin/marketplace.json` | o marketplace `ronda`, que aponta para `./plugin` |
 | `docs/` | a página do link da bio (`index.html` e o ícone), servida pelo GitHub Pages (branch `main`, pasta `/docs`) |
 | `test/` | os testes (`node --test`) e os gabaritos dos exemplos |

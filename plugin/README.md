@@ -53,8 +53,12 @@ Numa rodada, o Claude:
 6. propõe o **conserto** no código, do jeito que o projeto já trabalha: agrupa por causa, das críticas para as
    baixas, faz o plano antes de mexer (o que muda, quem pode ser afetado, o risco), testa numa cópia antes de
    publicar, diz como desfazer, nunca aplica em produção sem a pessoa e, depois de publicado, comprova de novo que
-   fechou;
-7. **aprende** o que é deste projeto e guarda em `.ronda/`, sem nada sair do computador.
+   fechou. Toda vulnerabilidade fechada deixa um **teste de regressão** no projeto (com o sim da pessoa, no framework
+   de teste que o projeto já usa, sem instalar nada): ele falha sem o conserto e passa com ele, para a
+   vulnerabilidade não voltar calada;
+7. **acompanha** o projeto depois da inspeção: avisa numa linha, ao abrir a sessão, quando há novidade, e revisa só
+   o que mudou ([O Ronda acompanha](#o-ronda-acompanha));
+8. **aprende** o que é deste projeto e guarda em `.ronda/`, sem nada sair do computador.
 
 Tudo aparece num **painel** enxuto, em linguagem de negócio e fiel ao que está no ar: no topo, cada nível pelo
 nome (as vulnerabilidades comprovadas ao vivo, as confirmadas pelo código e as suspeitas, cada uma com o motivo) e o
@@ -64,7 +68,8 @@ do negócio dela (de pé, quebrada ou ainda não testada) e um selo que segue a 
 nenhuma parte conferida, "Inspeção incompleta · 5 de 10" com parte sem conferir, e "Nenhuma vulnerabilidade
 encontrada" só com todas conferidas. Cada
 vulnerabilidade e cada suspeita traz a frase pronta para pedir ao Claude Code. Quando o Ronda cria contas de teste no
-sistema, o painel mostra "Contas de teste criadas pelo Ronda", com as que continuam lá e as já apagadas. O mapa do negócio e o aprendizado
+sistema, o painel mostra "Contas de teste criadas pelo Ronda", com as que continuam lá e as já apagadas. Em "Vulnerabilidades
+fechadas", ele mostra quais estão protegidas por teste e quais ficaram sem. O mapa do negócio e o aprendizado
 ficam em `.ronda/`, fora da página: o que estiver errado no negócio, a pessoa diz ao Claude. O painel é uma página
 local, sem nada da internet, que mostra o que está no ar e se atualiza enquanto estiver aberta.
 
@@ -102,14 +107,74 @@ retomando a área de onde parou. "Ronda, inspeciona a área X" escolhe a área. 
 pergunta técnica: decide e diz, em palavras simples, o que considerou. As únicas perguntas são o sim para as
 comprovações (uma vez só: "Este sistema é seu, ou você tem autorização do dono para testá-lo? Se for, posso fazer
 requisições nele, com contas que eu mesmo criar, para comprovar o que encontrei?"), o sim para apagar as contas de teste que ele criou (no fim de cada área) e, no conserto, o sim
-para a correção que muda o que alguém com direito faz ou pode quebrar algo (sempre com a recomendação do Claude).
+para a correção que muda o que alguém com direito faz ou pode quebrar algo (sempre com a recomendação do Claude) e o
+sim para deixar um teste de regressão no projeto (uma vez só).
 
 Depois, pelo painel ou na conversa:
 
 - "Ronda, corrija a vulnerabilidade F-001": o conserto no código, do jeito que o projeto trabalha;
 - "Ronda, comprove a suspeita F-002": a comprovação que faltava;
+- "Ronda, revise o que mudou": a revisão só do que mudou desde a inspeção;
 - "o atendente pode ver todos os pedidos, é assim mesmo": o Claude ajusta o mapa do negócio. Nada depende disso:
   sem correção, o Ronda segue com o que o código mostra.
+
+## O Ronda acompanha
+
+Depois da inspeção, o sistema continua mudando. O Ronda acompanha de três jeitos, e nenhum deles inspeciona, chama a
+IA ou usa a rede por conta própria.
+
+### O aviso ao abrir a sessão
+
+Num projeto que já tem `.ronda/`, ao abrir uma sessão do Claude Code o Ronda pode mostrar **uma linha**, e só quando
+há novidade desde o último aviso:
+
+```text
+Ronda: 2 partes sensíveis do sistema mudaram no ar desde a última inspeção. Para ver, diga: "Ronda, revise o que mudou". Para não receber este aviso: "Ronda, pare de me avisar".
+```
+
+- **O que conta como novidade:** parte sensível (das áreas de maior risco) que mudou no ar desde a inspeção; correção
+  de vulnerabilidade que chegou ao ar e espera a conferência de que fechou; vulnerabilidade grave aberta há mais de 7
+  dias; correção feita há mais de 3 dias que ainda não apareceu no ar.
+- **A linha só leva texto fixo e números.** Nenhum título de vulnerabilidade, nome de arquivo ou texto do projeto
+  entra nela.
+- **Não repete:** o mesmo aviso não aparece de novo. Sem novidade, sem `.ronda/`, sem Node 24 ou com qualquer erro,
+  ele não diz nada e a sessão abre como sempre.
+- **Rápido e sem rede:** ele vê o que o git desta máquina já sabe (não faz `git fetch`) e chama o `git` no máximo uma
+  vez. Num projeto grande, de 4.200 partes, a sessão sem novidade espera cerca de 70 ms, e a que tem novidade, cerca
+  de 185 ms.
+- **Desligar:** diga "Ronda, pare de me avisar" (o Claude roda `aviso desligar`; `aviso ligar` religa). Vale para o
+  projeto. Para a máquina inteira, a variável de ambiente `RONDA_SEM_AVISO=1`.
+
+### A revisão do que mudou
+
+"Ronda, revise o que mudou" não inspeciona a área de novo: o comando `mudou` cruza os arquivos que mudaram no ar com
+o mapa das partes e a cobertura, e o Claude lê só o diff das partes tocadas, na ordem do risco, com o que foi olhado
+antes do lado, o catálogo e o juiz. O que achar vira achado e cobertura, do jeito normal. Ela cobre a parte já
+inspecionada cujo código mudou; a parte nova, a nunca olhada e a mudança que troca o jeito de decidir quem pode
+continuam pedindo a inspeção da parte inteira, e o Ronda diz quais são. Antes de publicar, "Ronda, revise esta branch"
+faz o mesmo com a pasta de trabalho (`mudou --desde origin/main`), sem mexer na cobertura nem no painel.
+
+### A revisão em toda pull request
+
+O plugin traz um **modelo** de workflow do GitHub, em [`modelos/revisao-de-pr.yml`](modelos/revisao-de-pr.yml), que
+roda a revisão do que mudou a cada pull request, com a [Claude Code Action](https://code.claude.com/docs/en/github-actions)
+oficial, e comenta na PR o que achou. O Ronda **não cria workflow no projeto de ninguém**: quem liga é você, copiando
+o arquivo para `.github/workflows/` do seu projeto (ou pedindo ao Claude: "Ronda, quero a revisão em toda PR"). O que
+você configura, fora do Ronda:
+
+1. **O app do Claude no GitHub** instalado no repositório (no Claude Code, `/install-github-app` instala o app e cria
+   o segredo). É com ele que a Action comenta na PR.
+2. **Um segredo do repositório** (Settings › Secrets and variables › Actions) com a sua conta da Anthropic:
+   `ANTHROPIC_API_KEY` (a chave da API) ou `CLAUDE_CODE_OAUTH_TOKEN` (o token da assinatura, gerado com
+   `claude setup-token`). Use um só. Cada revisão gasta dessa conta, e o código da PR vai para a Anthropic como em
+   qualquer sessão do Claude Code.
+3. **As permissões** já estão no modelo, e são as que a Action pede: `contents: read`, `pull-requests: write` e
+   `id-token: write` (com que ela se identifica como o app do Claude). Não aumente.
+
+O `.ronda/partes.json` precisa estar no git do projeto (é o mapa que a revisão cruza). Na PR, a revisão só lê o
+código: não faz requisição ao sistema, não comprova ao vivo, não registra achado nem muda a cobertura. O gatilho é
+`pull_request` (nunca `pull_request_target`), e PR vinda de fork não roda. O modelo não foi criado no repositório do
+próprio Ronda, e aqui ele é só um arquivo: nada o executa.
 
 ## O painel ao vivo
 
@@ -146,10 +211,21 @@ Tudo num lugar só, para quem quer saber exatamente o que acontece na máquina:
 
 - **Roda:** só o `node` com a linha de comando do próprio plugin (`node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts"`), que é
   quem guarda os achados, a cobertura e o painel. É código TypeScript legível, que o Node 24 roda direto: nada é
-  compilado, baixado ou instalado (sem `npm install`, sem `npx`, sem dependência). O plugin não tem hook, não tem
-  servidor MCP e não muda as permissões do Claude Code. Além do Node, o código chama o `git` do projeto (ler a branch
+  compilado, baixado ou instalado (sem `npm install`, sem `npx`, sem dependência). O plugin não tem servidor MCP e
+  não muda as permissões do Claude Code. Além do Node, o código chama o `git` do projeto (ler a branch
   de produção, o `git fetch`, o `git log` local que acha o commit do conserto pela linha `Ronda: F-NNN` e o nome de
   quem registra o achado) e o comando do sistema que abre o navegador no painel.
+- **Roda sozinho, ao abrir a sessão:** um único gancho (`hooks/hooks.json`, no evento `SessionStart`, ao iniciar e
+  ao retomar a sessão), que é o aviso de uma linha. Ele roda `node "${CLAUDE_PLUGIN_ROOT}/hooks/aviso.mjs"`, que sai
+  na hora se a pasta não tem `.ronda/dados/`. Quando tem, ele **lê** os arquivos do `.ronda/` (os achados, as partes, a
+  cobertura, a última leitura do ar) e a referência da branch de produção dentro do `.git`, e chama o `git` **no
+  máximo uma vez** (um `git diff-tree` local, só quando algo mudou desde a última sessão). Ele **não usa a rede** (nem
+  o `git fetch`), não chama a IA, não lê o código do projeto e **só escreve** em `.ronda/dados/aviso.json` (os códigos
+  do que já avisou e os números, sem texto do projeto) e na pasta de dados do próprio plugin (o cache do Node, que
+  guarda o código do Ronda já preparado, para abrir mais rápido). O que ele entrega à sessão é uma linha de texto
+  fixo e números, ou nada. Tem limite de 10 segundos e termina sempre com sucesso: nunca segura nem quebra a sessão.
+  Desliga com `aviso desligar` (no projeto) ou `RONDA_SEM_AVISO=1` (na máquina). É a única coisa do Ronda que roda
+  sem alguém pedir.
 - **Busca:** o `git fetch` da branch de produção no remoto do próprio repositório da pessoa, só para leitura, com as
   credenciais que o git dela já tem (o Ronda nunca pede nem guarda senha ou chave).
 - **Envia:** nada sai do código do Ronda para fora da máquina. Na **comprovação**, quem faz as requisições é o Claude,
@@ -171,7 +247,7 @@ O que o Ronda lê, manda e guarda está também na [política de privacidade](PR
 | `.ronda/partes.json` | as áreas e as partes do sistema |
 | `.ronda/aprendizado.json` | o que o Ronda aprendeu deste projeto |
 | `.ronda/producao.json` | de onde sai o que está no ar (só quando a pessoa corrige) |
-| `.ronda/dados/` | fora do git: os achados, as evidências, a cobertura, a autorização, as contas de teste que o Ronda criou no sistema (`contas-de-teste.json`: o e-mail de teste, a data, a área e se já foi apagada, nunca a senha), as pendências, os briefs de conserto, a foto do painel (`situacao.html`), a última leitura do ar (`atualizacao.json`) e o endereço do painel ao vivo enquanto ele está aberto (`painel.json`) |
+| `.ronda/dados/` | fora do git: os achados, as evidências, a cobertura, a autorização, as contas de teste que o Ronda criou no sistema (`contas-de-teste.json`: o e-mail de teste, a data, a área e se já foi apagada, nunca a senha), as pendências, os briefs de conserto, a foto do painel (`situacao.html`), a última leitura do ar (`atualizacao.json`), o que o aviso da abertura da sessão já disse (`aviso.json`: códigos e números, sem texto do projeto) e o endereço do painel ao vivo enquanto ele está aberto (`painel.json`) |
 
 `.ronda/` vai para o git do projeto (o git desfaz qualquer engano). Um `.ronda/` da 0.x continua legível: os achados
 antigos aparecem no painel e as áreas antigas valem até existir o `partes.json`.
@@ -187,7 +263,9 @@ Quem chama é o Claude; a lista completa está em `node "${CLAUDE_PLUGIN_ROOT}/s
 | `partes conferir\|ver` | confere a lista das partes contra o que o código mostra |
 | `rodada abrir\|olhei\|falta\|fechar\|ver` | uma área por rodada (sem `--area`, a próxima da lista); o `fechar` recusa enquanto faltar parte ou a comprovação, e diz a próxima área |
 | `evidencia grava\|ver` | a prova gravada de cada comprovação: o controle e a tentativa, sem segredo |
-| `achado novo\|muda\|correcao\|brief\|ver` | os achados: comprovada (com a evidência), confirmada pelo código ou suspeita forte (sempre com o motivo); o brief leva o conserto para outra sessão, e o commit do conserto com a linha `Ronda: F-NNN` no fim da mensagem é ligado sozinho (o `correcao` é para o commit sem ela) |
+| `achado novo\|muda\|correcao\|brief\|ver` | os achados: comprovada (com a evidência), confirmada pelo código ou suspeita forte (sempre com o motivo); o brief leva o conserto para outra sessão, e o commit do conserto com a linha `Ronda: F-NNN` no fim da mensagem é ligado sozinho (o `correcao` é para o commit sem ela); `achado muda F-NNN --teste <caminho>` anota o teste de regressão que o conserto deixou (`--sem-teste "<motivo>"` quando não há) |
+| `mudou [--desde <ref>]` | o que mudou no ar desde a última olhada, cruzado com o mapa das partes e a cobertura, na ordem do risco; com `--desde`, o que mudou na pasta de trabalho desde uma branch (antes de publicar, ou numa pull request) |
+| `aviso [ver\|desligar\|ligar]` | o aviso de uma linha da abertura da sessão: o que ele diria agora, e desligar ou religar neste projeto |
 | `pendencia nova\|lista\|responder\|resolver` | a decisão de negócio que espera a pessoa, sem parar a rodada |
 | `autorizar [--nao\|ver\|retirar]` | a resposta única à pergunta das comprovações (o não também fica gravado) |
 | `conta nova\|lista\|apagada\|manter` | as contas de teste que o Claude criou no sistema: registradas logo que nascem, listadas no fim da área e apagadas só com o sim da pessoa |

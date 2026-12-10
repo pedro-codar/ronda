@@ -3,7 +3,7 @@
 // O painel reflete o que está no ar: a versão vem de src/producao.ts, um conserto só conta como publicado quando
 // o commit dele chega à branch de produção, e uma parte só conta como conferida se a olhada dela ainda vale para o
 // código do ar. Nada aqui grava; arquivo estragado vira aviso, nunca erro.
-import { statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { DANGERS, ehSuspeita, estaAberto, loadFindingStates, loadInspections, nivelDe, type Danger, type FindingState, type Nivel } from '../achados.ts';
 import { erroAtual, lerAtualizacao, type ErroDaAtualizacao } from '../atualizacao.ts';
@@ -94,10 +94,26 @@ export interface AchadoNoPainel {
    * alguém conferir (o commit sem a marca "Ronda: F-NNN", ou o conserto que parou).
    */
   consertoEmAndamento?: { briefEm: string };
+  /** O teste de regressão que o conserto deixou no projeto (o caminho). */
+  teste?: string;
   /** A última linha do histórico. */
   ultimo: { data: string; nota: string };
   /** A frase pronta para pedir ao Claude Code. */
   pedido: string;
+}
+
+/** Uma vulnerabilidade fechada, para a lista do painel: está protegida por um teste de regressão ou não. */
+export interface FechadaNoPainel {
+  id: string;
+  titulo: string;
+  /** O título da área. */
+  area: string;
+  /** Quando fechou (AAAA-MM-DD). */
+  fechadaEm: string;
+  /** O teste de regressão: o caminho, e se o arquivo ainda existe no projeto. */
+  teste?: { caminho: string; existe: boolean };
+  /** Por que ficou sem teste (o projeto não tem framework de teste, a pessoa não quis). */
+  semTeste?: string;
 }
 
 export interface AreaNoPainel {
@@ -171,6 +187,11 @@ export interface Situacao {
   pendencias: number;
   /** As contas de teste que o Ronda criou no sistema da pessoa (as apagadas também, com quando). */
   contasDeTeste: ContaNoPainel[];
+  /**
+   * As vulnerabilidades fechadas (as provadas; a suspeita descartada não entra): `protegidas` são as que deixaram um
+   * teste de regressão cujo arquivo ainda existe no projeto.
+   */
+  fechadas: { total: number; protegidas: number; lista: FechadaNoPainel[] };
   avisos: string[];
 }
 
@@ -291,6 +312,7 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       ...(f.fechamento ? { fechamento: f.fechamento } : {}),
       ...(pub ? { publicacao: pub } : {}),
       ...(andamento ? { consertoEmAndamento: andamento } : {}),
+      ...(f.teste ? { teste: f.teste.caminho } : {}),
       ultimo: { data: ult.date, nota: ult.note },
       pedido: ehSuspeita(f) ? PEDIDO_SUSP(base) : PEDIDO_VULN(base),
     };
@@ -366,6 +388,22 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
   const peso = (a: AreaNoPainel) => ['vulneravel', 'em-inspecao', 'suspeitas', 'incompleta', 'nunca', 'limpa'].indexOf(a.status) * 10 + Math.min(...[...a.vulnerabilidades, ...a.suspeitas].map((f) => ordemDoPerigo(f.perigo)), 9);
   areas.sort((x, y) => peso(x) - peso(y));
 
+  // As fechadas: cada uma com o teste de regressão que ficou no projeto, ou sem. O arquivo que sumiu (da pasta de
+  // trabalho e do que está no ar) não protege mais.
+  const tituloDaArea = new Map((partes?.areas ?? []).map((a) => [a.nome, a.titulo]));
+  const existeNoProjeto = (caminho: string) => [p.raiz, ...(codigo?.origem === 'producao' ? [codigo.pasta] : [])].some((pasta) => existsSync(join(pasta, ...caminho.split('/'))));
+  const listaDeFechadas: FechadaNoPainel[] = achados
+    .filter((f) => f.status === 'fechado' && !ehSuspeita(f))
+    .map((f) => ({
+      id: f.id,
+      titulo: f.texto?.titulo ?? f.target,
+      area: tituloDaArea.get(areaDe(f)) ?? areaDe(f),
+      fechadaEm: f.history.findLast((h) => h.status === 'fechado')?.date ?? f.history.at(-1)!.date,
+      ...(f.teste ? { teste: { caminho: f.teste.caminho, existe: existeNoProjeto(f.teste.caminho) } } : {}),
+      ...(f.semTeste && !f.teste ? { semTeste: f.semTeste.motivo } : {}),
+    }))
+    .sort((x, y) => y.fechadaEm.localeCompare(x.fechadaEm) || x.id.localeCompare(y.id));
+
   const vulns = abertos.filter((f) => f.nivel !== 'suspeita forte');
   // Vulnerabilidade aberta: provada e sem conserto. A corrigida que espera a publicação tem o número dela.
   const emAberto = vulns.filter((f) => f.status === 'aberto');
@@ -404,6 +442,7 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       ...(c.estado === 'apagada' && c.apagada ? { detalhe: c.apagada.como, apagadaEm: c.apagada.em } : {}),
       ...(c.estado === 'mantida' && c.mantida ? { detalhe: c.mantida.motivo } : {}),
     })),
+    fechadas: { total: listaDeFechadas.length, protegidas: listaDeFechadas.filter((f) => f.teste?.existe).length, lista: listaDeFechadas },
     avisos,
   };
 }

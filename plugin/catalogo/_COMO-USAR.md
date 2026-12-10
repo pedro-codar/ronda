@@ -51,6 +51,16 @@ Toda comprovação segue as mesmas regras, em toda classe (a [skill](../skills/r
 - **Com o sim da pessoa, uma vez só** (`ronda autorizar`). Sem ele, fica suspeita forte com o motivo.
 - **Controle e tentativa, os dois gravados** (`ronda evidencia grava`). Só conta o que tem as duas partes: quem tem
   direito consegue (o controle) e quem não tem também consegue (a tentativa). As regras 11 e 12 do juiz.
+- **Quando a regra depende de um provedor de fora** (o pagamento que o servidor reconsulta antes de liberar, a nota
+  fiscal, o envio, o SMS), a cópia local não tem o provedor de verdade. Antes de desistir da comprovação ao vivo,
+  procure no próprio projeto o simulador do provedor: a variável de ambiente que liga o modo de teste ou a sandbox,
+  as chaves de teste do arquivo de exemplo do ambiente, o provedor de mentira que os testes do projeto usam, o
+  servidor local que o imita, o endereço do provedor que o código deixa trocar. Com ele, a comprovação percorre o
+  caminho inteiro (o pedido, a resposta do provedor, o que o sistema libera). Sem ele, nada de inventar a resposta,
+  de mudar o código para pular a reconsulta ou de chamar o provedor de verdade: a regra fica registrada como lida
+  no código. A nota da parte traz o trecho que aplica a regra, diz que ela foi lida e não exercitada e o que faltou
+  ("o projeto não tem simulador do provedor"); o que o trecho prova sozinho é `confirmada pelo código`, o que
+  depende de como o provedor responde é `suspeita`, e a regra do mapa do negócio fica `nao-testada`.
 
 ### A varredura completa entre empresas
 
@@ -300,12 +310,29 @@ que o projeto já trabalha (a branch, os testes, a revisão); estas são as regr
    `pg_trigger_depth()`, o nível de aninhamento, ou quem é o chamador) deixa passar o ataque que, vindo da API,
    ela recusaria; ou recusa o que a API deixaria passar. Faça cada tentativa como a API faz: um comando direto
    da sessão com o papel de quem ataca, não de dentro de uma função auxiliar.
-8. **Publicar é da pessoa.** Nada vai ao ar, nenhuma migração roda no banco do ar e nenhuma configuração do ar
+8. **O teste de regressão.** Toda vulnerabilidade fechada deixa um teste no projeto, para não voltar calada: o
+   conserto leva junto, no mesmo commit, um teste que reproduz a comprovação (a mesma tentativa de quem não devia,
+   esperando a recusa, e o controle ainda conseguindo).
+   - **Com o sim da pessoa**, perguntado uma vez só, em palavras simples. Com o não, o achado guarda o motivo
+     (`ronda achado muda F-NNN --sem-teste "a pessoa não quis" --nota "..."`).
+   - **No framework de teste que o projeto já usa**, na pasta e do jeito dos testes que já existem. O projeto sem
+     framework de teste fica sem o teste: o Claude diz isso numa frase e segue, sem instalar nada (`--sem-teste "o
+     projeto não tem framework de teste"`).
+   - **Falha sem o conserto e passa com ele.** O teste é rodado antes do conserto (tem de falhar, pelo motivo da
+     vulnerabilidade e não por erro dele) e depois (tem de passar). O que passa sem o conserto não protege nada.
+   - **Sem segredo e sem dado real:** nenhuma chave, senha ou token no arquivo; só as contas de teste do Ronda ou
+     os dados de exemplo que o projeto já tem (as fixtures, o seed). O teste que precisa do sistema de pé diz isso
+     do jeito que os testes do projeto já dizem, para não quebrar a rodada de quem não tem o ambiente.
+   - **Anotado no achado:** `ronda achado muda F-NNN --teste <caminho do arquivo> --nota "..."`. O painel mostra as
+     vulnerabilidades fechadas protegidas por teste e as que ficaram sem. O que não cabe num teste do projeto (a
+     configuração no painel do provedor) fica com `--sem-teste` e o motivo.
+9. **Publicar é da pessoa.** Nada vai ao ar, nenhuma migração roda no banco do ar e nenhuma configuração do ar
    muda sem ela. O commit do conserto termina a mensagem com a linha `Ronda: F-NNN` (com mais de um achado,
    `Ronda: F-012, F-015`): o `atualizar` e o `producao` acham o commit e ligam a correção sozinhos. Commit sem
    ela: `ronda achado correcao F-NNN --commit <hash>`.
-9. **Provar que fechou, depois de publicado**, pela página da classe: a mesma comprovação recusada, o controle
-   ainda passando, e cada caminho do passo 2 ainda funcionando para quem tem direito. Quando a comprovação
+10. **Provar que fechou, depois de publicado**, pela página da classe: a mesma comprovação recusada, o controle
+   ainda passando, e cada caminho do passo 2 ainda funcionando para quem tem direito (o teste de regressão do
+   passo 8 roda aqui também). Quando a comprovação
    original foi sem login, ou quando o conserto tira o acesso de quem não fez login, o reteste é feito também com
    uma conta LOGADA sem direito ao dado: a de outra empresa (`empresa-b`) e, se o projeto tiver, a de um papel
    externo (o cliente final, como o `paciente-a`). O conserto que só fecha a porta para quem não fez login costuma

@@ -9,6 +9,7 @@ import { runAchado } from './comandos/achado.ts';
 import { runAtualizar } from './comandos/atualizar.ts';
 import { runAprendi } from './comandos/aprendizado.ts';
 import { runAutorizar } from './comandos/autorizacao.ts';
+import { runAviso } from './comandos/aviso.ts';
 import { runConta } from './comandos/conta.ts';
 import { runEvidencia } from './comandos/evidencia.ts';
 import { runPendencia } from './comandos/pendencia.ts';
@@ -16,6 +17,7 @@ import { AJUDA_DO_MANTENEDOR, runPropostaInterna } from './comandos/proposta.ts'
 import { EvidenciaInvalida } from './evidencia.ts';
 import { projetoDe, UsageError, type Saida } from './comandos/comum.ts';
 import { runNegocio, runPartes } from './comandos/mapa.ts';
+import { runMudou } from './comandos/mudou.ts';
 import { runProducao } from './comandos/producao.ts';
 import { runRodada } from './comandos/rodada.ts';
 import { runSituacao } from './comandos/situacao.ts';
@@ -71,6 +73,9 @@ git dele) e em <projeto>/.ronda/dados/ (o que é desta máquina, fora do git).
         [--classe <c>] [--area] [--descricao --risco --corrigir --causa --objeto]
   achado muda F-NNN --nota "..." [--estado aberto|fechado|aceito|descartado] [--nivel] [--evidencia] [--prova]
         [--motivo] [...]   (fechar uma comprovada: --estado fechado --evidencia <a refeita, "protegido">)
+  achado muda F-NNN --nota "..." (--teste <caminho> | --sem-teste "<motivo>")
+        o teste de regressão que o conserto deixou no projeto (o arquivo precisa existir), ou por que não ficou
+        nenhum. O painel mostra as vulnerabilidades fechadas protegidas por teste e as sem teste
   achado correcao F-NNN --commit <hash>   |   achado brief F-NNN   |   achado ver [F-NNN ...]
         o brief: o texto para outra sessão consertar sem conhecer o Ronda (.ronda/dados/briefs/). O commit do
         conserto que termina a mensagem com a linha "Ronda: F-NNN" é ligado sozinho (atualizar, producao); o
@@ -99,6 +104,17 @@ git dele) e em <projeto>/.ronda/dados/ (o que é desta máquina, fora do git).
         o painel acompanhando o ar, sem IA: o git fetch da branch de produção e a foto de novo (áreas e partes que
         mudaram, correções que chegaram ao ar, sistema conferido). Liga a correção do commit com a linha
         "Ronda: F-NNN" e diz o que ligou; fora isso, calado quando dá certo. O painel ao vivo o usa
+  mudou [--desde <ref>]
+        a revisão do que mudou: as partes do mapa que o código mudado toca, na ordem do risco, cada uma com o que
+        foi olhado antes, os arquivos que mudaram e o diff a ler; e o que o código mudado mostra e o mapa não tem.
+        Sem --desde: o que mudou no ar desde a última olhada (o que a "rodada abrir --area" reabre). Com --desde
+        (origin/main, a base de uma PR): o que mudou na pasta de trabalho desde que ela saiu dali, antes de
+        publicar ou no CI; não muda a cobertura
+  aviso [ver] | aviso desligar | aviso ligar
+        o aviso de uma linha ao abrir a sessão do Claude Code (o gancho do plugin): só fala em projeto que já tem
+        .ronda/ e só quando há novidade desde o último aviso (parte sensível que mudou no ar, correção esperando a
+        conferência, vulnerabilidade grave aberta há dias). Sem rede, no máximo um processo do git. ver mostra o que
+        ele diria agora, sem gravar; desligar cala o aviso neste projeto, e ligar o traz de volta
   versao | ajuda
 `;
 
@@ -122,6 +138,8 @@ export const COMANDOS: Readonly<Record<string, readonly string[]>> = {
   situacao: [],
   painel: ['servir'],
   atualizar: [],
+  aviso: ['ver', 'desligar', 'ligar'],
+  mudou: [],
   'proposta-interna': ['grava', 'lista', 'trata'],
 };
 
@@ -167,6 +185,9 @@ export const OPCOES = {
   tudo: { type: 'boolean' },
   caminho: { type: 'string', multiple: true },
   branch: { type: 'string' },
+  desde: { type: 'string' },
+  teste: { type: 'string' },
+  'sem-teste': { type: 'string' },
 } as const;
 
 /**
@@ -206,7 +227,7 @@ export function rodar(argv: string[], out: Saida = console.log, err: Saida = con
       case 'rodada':
         return runRodada(projeto, sub, { ...(v.area ? { area: v.area } : {}), ...(v.por ? { por: v.por } : {}), ...(v.arquivo ? { arquivo: v.arquivo } : {}), ...(v.parte ? { parte: v.parte } : {}), ...(v.resultado ? { resultado: v.resultado } : {}), ...(v.nota ? { nota: v.nota } : {}), ...(v.achado ? { achados: v.achado } : {}), ...(v['sem-comprovar'] ? { semComprovar: v['sem-comprovar'] } : {}), ...(v.tudo ? { tudo: true } : {}) }, out);
       case 'achado': {
-        const { projeto: _p, abrir: _a, 'sem-abrir': _sa, nao: _n, 'sem-comprovar': _sc, achado: _x, por: _por, texto: _t, tipo: _tp, arquivo: _ar, resultado: _r, opcao: _o, resposta: _rs, detalhe: _d, padrao: _pd, todas: _td, email: _em, onde: _on, como: _co, tudo: _tu, caminho: _ca, branch: _br, ...o } = v;
+        const { projeto: _p, abrir: _a, 'sem-abrir': _sa, nao: _n, 'sem-comprovar': _sc, achado: _x, por: _por, texto: _t, tipo: _tp, arquivo: _ar, resultado: _r, opcao: _o, resposta: _rs, detalhe: _d, padrao: _pd, todas: _td, email: _em, onde: _on, como: _co, tudo: _tu, caminho: _ca, branch: _br, desde: _de, ...o } = v;
         return runAchado(projeto, sub, args, { ...o, catalogo: join(RONDA_DIR, 'catalogo') }, out);
       }
       case 'evidencia':
@@ -266,6 +287,11 @@ export function rodar(argv: string[], out: Saida = console.log, err: Saida = con
       }
       case 'atualizar':
         return runAtualizar(projeto, { versao: versao() }, out, err);
+      case 'aviso':
+        return runAviso(projeto, sub, out);
+      case 'mudou':
+        if (sub !== undefined) throw new UsageError('use: mudou [--desde <ref>].');
+        return runMudou(projeto, { ...(v.desde !== undefined ? { desde: v.desde } : {}) }, out);
       default:
         err(`Comando desconhecido: ${comando}. Veja "ajuda".`);
         return SAIDA.uso;

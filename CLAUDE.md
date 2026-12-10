@@ -9,7 +9,9 @@ sistema só, e precisa servir para qualquer projeto.
 ## Onde estamos
 
 Versão 1.0 (o núcleo): o negócio no centro, a cobertura agnóstica, a comprovação com um sim só e o aprendizado do
-projeto. Não há mais modos nem níveis. O desenho está no documento do dono (link na memória da sessão, não aqui).
+projeto. Não há mais modos nem níveis. Desde a 1.16, o Ronda acompanha: o aviso de uma linha ao abrir a sessão
+(`plugin/hooks/`, `src/aviso.ts`), a revisão só do que mudou (`ronda mudou`) e o teste de regressão que todo conserto
+deixa. O desenho está no documento do dono (link na memória da sessão, não aqui).
 
 ## Regras
 
@@ -38,4 +40,9 @@ projeto. Não há mais modos nem níveis. O desenho está no documento do dono (
    funcionalidade nova. O plugin é instalado pelo GitHub, e o `claude plugin update` só entrega versão nova.
 9. **O painel reflete o que está no ar.** A inspeção lê o código de `<remoto>/<branch de produção>`, nunca a pasta de
    trabalho (`src/producao.ts`), e o Claude da pessoa nunca faz pergunta técnica: decide e diz no painel. As únicas
-   perguntas são o sim das comprovações e, no conserto, o sim para a correção que muda o comportamento.
+   perguntas são o sim das comprovações e, no conserto, o sim para a correção que muda o comportamento e o sim para
+   deixar o teste de regressão no projeto.
+10. **O que roda sozinho é só o aviso, e ele é barato.** O gancho de `SessionStart` não usa a rede, chama o `git` no
+    máximo uma vez (nunca uma vez por achado ou por área), só escreve em `.ronda/dados/aviso.json`, termina sempre com
+    sucesso e só diz texto fixo e números. Tudo o que roda sozinho está descrito em `plugin/PRIVACIDADE.md` e no
+    README do plugin ("O que o Ronda roda, envia e busca"). O Claude não oferece o Ronda por conta própria.

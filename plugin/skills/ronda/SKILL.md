@@ -1,6 +1,6 @@
 ---
 name: ronda
-description: O Ronda inspeciona a segurança de qualquer projeto (qualquer stack, com ou sem banco, com ou sem Docker). Aprende o negócio do sistema (quem usa, o que cada um pode, o que vale dinheiro, as regras que nunca podem quebrar), percorre cada parte do sistema com o catálogo de vulnerabilidades, comprova o que achou com o sim da pessoa, propõe o conserto e mostra tudo num painel em linguagem de negócio. Use quando pedirem "/ronda", "o meu projeto está seguro?", "inspeciona a segurança", "inspeciona a área X", "o Ronda acha vulnerabilidade nisto?", "Ronda, corrija F-NNN", "Ronda, comprove a suspeita F-NNN", "consertaram o F-NNN", "o painel do Ronda", "está errado no meu negócio", "versão do Ronda", "o que o Ronda faz".
+description: O Ronda inspeciona a segurança de qualquer projeto (qualquer stack, com ou sem banco, com ou sem Docker). Aprende o negócio do sistema (quem usa, o que cada um pode, o que vale dinheiro, as regras que nunca podem quebrar), percorre cada parte do sistema com o catálogo de vulnerabilidades, comprova o que achou com o sim da pessoa, propõe o conserto e mostra tudo num painel em linguagem de negócio. Use quando pedirem "/ronda", "o meu projeto está seguro?", "inspeciona a segurança", "inspeciona a área X", "o Ronda acha vulnerabilidade nisto?", "Ronda, corrija F-NNN", "Ronda, comprove a suspeita F-NNN", "consertaram o F-NNN", "Ronda, revise o que mudou", "Ronda, confira as correções", "Ronda, o que há de novo?", "revise esta PR com o Ronda", "Ronda, pare de me avisar", "o painel do Ronda", "está errado no meu negócio", "versão do Ronda", "o que o Ronda faz".
 allowed-tools:
   - Bash(node --version)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" *)
@@ -26,7 +26,10 @@ do comando do Ronda, diga à pessoa numa linha o que aprovar e por quê.
   perguntas do Ronda são o sim das comprovações (uma vez só), o sim para apagar as contas de teste que ele criou (no
   fim da área), o pedido de duas empresas de teste quando o sistema não tem como criá-las (abaixo, no passo 7) e, no
   conserto, o sim para a correção que muda o que alguém com direito faz ou pode quebrar algo (em
-  linguagem de negócio, sempre com a sua recomendação).
+  linguagem de negócio, sempre com a sua recomendação) e o sim para deixar um teste de regressão no projeto dela (uma
+  vez só).
+- **Você não oferece o Ronda por conta própria.** Quem convida é o painel e, ao abrir a sessão, o aviso de uma linha
+  do próprio plugin ("O aviso ao abrir a sessão", abaixo). Você age quando a pessoa pede.
 - **Escolha o caminho mais simples** que dá uma resposta confiável: o código que já está aqui, o ambiente que já
   está de pé, o sistema publicado da própria pessoa. Não monte infraestrutura para inspecionar.
 - **Use o que você já sabe do projeto.** O que você leu nesta conversa, o CLAUDE.md, o `.ronda/` das rodadas
@@ -90,7 +93,8 @@ verdade, cada classe que vale testada, a comprovação ao vivo feita. Rodada lar
 - **No fim de cada área**, o resumo e a próxima: "Próxima: Pagamentos. Digite /ronda para seguir, ou peça outra
   área." (o `rodada fechar` diz qual é).
 
-1. **O que está no ar:** `ronda producao`. Se ele listar ÁREAS DESATUALIZADAS, diga numa linha e olhe de novo. Se
+1. **O que está no ar:** `ronda producao`. Se ele listar ÁREAS DESATUALIZADAS, diga numa linha e olhe de novo (só o
+   que mudou: "A revisão do que mudou", abaixo). Se
    disser RODADA ABERTA, retome aquela área (acima).
 2. **O mapa do negócio.** Monte `.ronda/negocio.json` lendo o código, sem perguntar nada: quem se cadastra e como,
    os papéis e permissões (no banco, no middleware, nas telas e menus), quem paga e por quê, o que custa dinheiro
@@ -208,6 +212,19 @@ verdade, cada classe que vale testada, a comprovação ao vivo feita. Rodada lar
         empresa de teste: só o administrador cria, e o projeto não tem dados de exemplo"). Não é suspeita: o código
         prova; só a comprovação ao vivo ficou para quando houver as duas empresas. Grave o que aprendeu
         (`ronda aprendi --tipo sistema`), para a próxima rodada começar pelo caminho certo.
+   - **Quando a regra depende de um provedor de fora.** Na cobrança, o servidor quase sempre reconsulta o provedor
+     de pagamento antes de liberar (o mesmo vale para a nota fiscal, o envio, o SMS). Na cópia local não há provedor
+     de verdade, e isso não é motivo para desistir da comprovação ao vivo: procure primeiro, no próprio projeto, o
+     simulador do provedor. Ele costuma estar numa variável de ambiente que liga o modo de teste ou a sandbox, nas
+     chaves de teste do arquivo de exemplo do ambiente, no provedor de mentira que os testes do projeto usam, num
+     servidor local que imita o provedor, ou num endereço do provedor que o código deixa trocar. Com ele de pé,
+     comprove o caminho inteiro (o pedido, o aviso do provedor, o acesso liberado). Sem simulador nenhum, não invente
+     pagamento, não troque o código para pular a reconsulta e nunca chame o provedor de verdade: a regra fica
+     registrada como lida no código. A nota da parte diz o trecho que aplica a regra, que ela foi lida e não
+     exercitada, e o que faltou ("o projeto não tem simulador do provedor de pagamento"); a regra do mapa fica
+     `nao-testada` (de pé é só a que foi testada); o que o trecho prova sozinho é `confirmada pelo código`, e o que
+     depende de como o provedor responde é `suspeita`, com esse motivo. Grave o que aprendeu (`ronda aprendi --tipo
+     sistema`), para a próxima rodada começar pelo simulador ou saber que ele não existe.
    - Se a pessoa disser não: `ronda autorizar --nao --por "..."`. Os achados ficam como estão, com o motivo, e a
      pergunta não se repete.
    - Se o sistema não está no ar e não sobe pelo caminho que o projeto já tem (o comando de desenvolvimento do
@@ -226,6 +243,54 @@ que prova sozinho>" | --motivo "<por que ainda é suspeita>" [--regra R-N] [--cl
 Escreva título, descrição, risco e como corrigir para quem não é técnico; a causa e os objetos, para quem é. Nunca
 edite `.ronda/dados/achados.json` à mão. Quando um achado quebra uma regra, marque a regra `quebrada` no mapa, com
 o achado.
+
+## A revisão do que mudou
+
+Entre uma inspeção e outra, o código muda. Quando a pessoa disser "Ronda, revise o que mudou" (é o que o aviso da
+abertura da sessão sugere) ou "o que mudou desde a inspeção?", não inspecione a área inteira de novo: olhe só o diff
+das partes que a mudança tocou.
+
+1. `ronda producao` (busca o que está no ar) e, em seguida, `ronda mudou`. Ele lista as partes do mapa cujo código
+   mudou no ar desde a última olhada, na ordem do risco, cada uma com o que foi olhado antes (a data, a versão, o
+   resultado e a nota), os arquivos que mudaram e o `git diff` a ler. Lista também as PARTES NOVAS (o que o código
+   mudado mostra e o mapa ainda não tem) e os arquivos FORA DO MAPA.
+2. Abra a rodada das áreas tocadas, como ele diz: `ronda rodada abrir --area a,b`. A área que mudou reabre só com as
+   partes que mudaram; as outras ficam com a olhada de antes.
+3. Para cada parte, leia o diff dela (o `git diff` que o `mudou` escreveu, só leitura) com a nota da olhada de antes
+   do lado e as fichas do catálogo que valem para a parte. Pergunte o que a mudança abriu: a conferência que saiu ou
+   mudou de lugar, o campo novo que o cliente manda, a rota ou a função nova sem a regra das vizinhas, a política
+   afrouxada, o segredo novo. O que achar passa pelo [juiz](JUIZ.md), como qualquer achado.
+4. Registre do jeito normal: `ronda achado novo`, `ronda rodada olhei` (a nota diz o que mudou e o que você conferiu
+   no diff), a comprovação ao vivo do que achou (passo 7) e `ronda rodada fechar`.
+
+**O que esta revisão cobre:** a parte que já foi inspecionada e cujo código mudou. Ela parte da olhada de antes e
+confere a mudança. **O que continua pedindo a inspeção da parte inteira:**
+
+- a parte nunca olhada e a parte nova (o `mudou` lista as duas; a nova entra no `partes.json`, e o `rodada abrir`
+  cobra);
+- a mudança que troca o jeito de a parte decidir quem pode (a política reescrita, o middleware trocado, a função de
+  conferência nova): o diff sozinho engana, leia a parte inteira (com várias assim, `ronda rodada abrir --area <área>
+  --tudo`);
+- a parte cuja olhada de antes foi `suspeita` ou `pulada`: resolva-a por inteiro;
+- o que não está no código (a configuração do provedor, a permissão no painel dele).
+
+No fim, diga à pessoa numa linha o que foi revisado pelo diff e o que ficou para a inspeção da área.
+
+**Antes de publicar** ("Ronda, revise esta branch", "revise o que eu fiz hoje"): `ronda mudou --desde <ref>`, com a
+branch de destino (`origin/main`) ou o que está no ar. Ele lista o que mudou na pasta de trabalho desde que ela saiu
+dali (os commits, o que ainda não tem commit e os arquivos novos), cruzado com o mapa do mesmo jeito. A revisão é a
+mesma, lendo o código da pasta de trabalho, mas nada vai para a cobertura nem para o painel, que refletem o que está
+no ar: diga o que achou com o arquivo e a linha, em linguagem de negócio, e conserte antes de publicar. Depois de
+publicado, a revisão do que mudou no ar registra.
+
+**Em toda pull request** (quem liga é a pessoa): o plugin traz um modelo de workflow do GitHub, em
+`${CLAUDE_PLUGIN_ROOT}/modelos/revisao-de-pr.yml`, que roda esta revisão a cada pull request com a Claude Code Action
+oficial e comenta na PR o que achou. O Ronda nunca cria workflow no projeto de ninguém por conta própria. Se a pessoa
+pedir ("Ronda, quero a revisão em toda PR"), copie o modelo para `.github/workflows/` do projeto dela e diga, em
+palavras simples, o que ela configura fora do Ronda (o segredo da conta dela e as permissões do workflow: o README do
+plugin, "A revisão em toda pull request"). Dentro do workflow, você é quem revisa: siga o que o modelo pede (o
+`mudou --desde`, o diff, o catálogo e o juiz) e comente só o que tem prova no código, sem requisição nenhuma ao
+sistema.
 
 ## O juiz
 
@@ -340,9 +405,34 @@ corrija F-NNN", "corrija as vulnerabilidades"):
    papel e a identidade de quem ataca: nunca por uma função auxiliar de teste, porque a trava que olha a pilha de
    chamadas deixa passar o que vem de dentro de outra função (o catálogo, "O método do conserto", passo 7). Se não
    houver como testar antes, diga isso claramente à pessoa: o risco, e o que conferir logo depois de publicar.
-4. **Diga como desfazer.** Toda correção leva o caminho de volta (a migration inversa, o commit a reverter, a
+4. **Toda vulnerabilidade fechada deixa um teste.** Junto do conserto, escreva no projeto um teste de regressão que
+   reproduz a comprovação: a mesma tentativa de quem não devia, esperando a recusa, e o controle (quem tem direito)
+   ainda conseguindo. Sem ele, a vulnerabilidade pode voltar calada na próxima mudança.
+   - **Com o sim da pessoa, uma vez só:** "Posso deixar um teste para cada vulnerabilidade que eu consertar? Ele
+     entra nos testes do seu projeto e avisa se ela voltar." A resposta vale para os consertos seguintes: não
+     pergunte de novo. Com o não: `ronda achado muda F-NNN --sem-teste "a pessoa não quis" --nota "..."`.
+   - **No framework de teste que o projeto já usa.** Ache-o pelos testes que já existem e pelo comando de teste do
+     projeto, e escreva o teste na pasta e do jeito dos outros. **Sem framework de teste, diga isso numa frase e
+     siga:** não instale nada, não crie configuração de teste. `ronda achado muda F-NNN --sem-teste "o projeto não
+     tem framework de teste" --nota "..."`.
+   - **Falha sem o conserto e passa com ele.** Escreva o teste antes de consertar e rode: ele tem de falhar, e pelo
+     motivo da vulnerabilidade (quem não devia conseguiu), não por erro do próprio teste. Com o conserto, passa. O
+     teste que passa sem o conserto não protege nada. Para o conserto que já está feito, desfaça-o por um instante
+     na cópia local, sem commit, veja o teste falhar e refaça; se não der, diga na nota que ele não foi visto
+     falhando.
+   - **Sem segredo e sem dado real.** Nenhuma chave, senha ou token no arquivo, nenhum dado de cliente. O teste usa
+     as contas de teste do Ronda ou os dados de exemplo que o projeto já tem (as fixtures, o seed), que ele mesmo
+     cria e apaga quando der. Se ele precisa do sistema de pé, diga isso do jeito que os testes do projeto já dizem
+     (a marca de teste de integração, a variável que os liga), para não quebrar a rodada de testes de quem não tem
+     o ambiente.
+   - **No mesmo commit do conserto**, e anotado no achado: `ronda achado muda F-NNN --teste <caminho do arquivo>
+     --nota "..."` (o arquivo precisa existir). O painel mostra, nas vulnerabilidades fechadas, quais estão
+     protegidas por teste e quais ficaram sem.
+   - O que não cabe num teste do projeto (a configuração no painel do provedor, o arquivo público por engano)
+     fica com `--sem-teste` e o motivo.
+5. **Diga como desfazer.** Toda correção leva o caminho de volta (a migration inversa, o commit a reverter, a
    configuração anterior), caso algo dê errado depois de publicada.
-5. **Nunca aplique em produção sem a pessoa:** nada de publicar, rodar migração no banco do ar ou mudar
+6. **Nunca aplique em produção sem a pessoa:** nada de publicar, rodar migração no banco do ar ou mudar
    configuração do ar por conta própria. **O commit do conserto termina a mensagem com a linha `Ronda: F-NNN`**,
    sozinha no último parágrafo, junto dos outros trailers (com mais de um achado: `Ronda: F-012, F-015`). O
    `ronda atualizar` (que o painel ao vivo roda) e o `ronda producao` acham o commit em qualquer branch que o git
@@ -353,8 +443,8 @@ corrija F-NNN", "corrija as vulnerabilidades"):
 
 Quando o conserto vai ser feito em outra sessão (um card, um colega, a PR de outra pessoa): `ronda achado brief
 F-NNN` escreve, em `.ronda/dados/briefs/F-NNN.md`, um texto que qualquer sessão do Claude Code executa sem conhecer
-o Ronda: a vulnerabilidade, a prova gravada, quem precisa continuar conseguindo, o conserto da classe, a linha
-`Ronda: F-NNN` que o commit leva e como provar que fechou. A outra sessão não precisa do `.ronda/dados/`: a linha no
+o Ronda: a vulnerabilidade, a prova gravada, quem precisa continuar conseguindo, o conserto da classe, o teste de
+regressão que o conserto deixa, a linha `Ronda: F-NNN` que o commit leva e como provar que fechou. A outra sessão não precisa do `.ronda/dados/`: a linha no
 commit basta para o painel saber.
 
 Quando a pessoa disser "consertaram o F-NNN" (ou o painel perguntar "conserto em andamento?", que aparece quando o
@@ -362,11 +452,16 @@ brief saiu há dias e nenhuma correção foi ligada): rode `ronda atualizar`. Se
 conserto no git (a branch da PR, a de produção; `git fetch` da branch, se for preciso) e ligue com `ronda achado
 correcao F-NNN --commit <hash>`. Sem commit nenhum, diga à pessoa que o conserto ainda não está no código.
 
+Quando a pessoa pedir o teste de uma vulnerabilidade que já fechou ("Ronda, escreva o teste de regressão das
+vulnerabilidades fechadas que ficaram sem teste", a frase do painel): é o passo 4 acima para cada uma (`ronda achado
+ver` mostra as fechadas e a evidência de cada), no framework que o projeto já usa, e `ronda achado muda F-NNN --teste
+<caminho> --nota "..."`.
+
 ## O que espera a pessoa
 
-Só três coisas esperam a pessoa: o sim das comprovações, o sim para apagar as contas de teste e, no conserto que ela pediu, o sim para a
+Só quatro coisas esperam a pessoa: o sim das comprovações, o sim para apagar as contas de teste e, no conserto que ela pediu, o sim para a
 correção que muda o comportamento ou pode quebrar algo (sempre com a sua recomendação; "segue a tua recomendação"
-basta). Na inspeção, uma decisão de negócio que só ela pode tomar (fechar a vulnerabilidade muda o que alguém com
+basta) e o sim para deixar o teste de regressão no projeto (uma vez só). Na inspeção, uma decisão de negócio que só ela pode tomar (fechar a vulnerabilidade muda o que alguém com
 direito faz; uma tela some para um papel) não para a rodada: guarde na caixa, numa frase de negócio, com as opções
 e a sua recomendação, e siga.
 `ronda pendencia nova --tipo decisao --titulo "..." --opcao "..." --opcao "..." [--achado F-NNN]`. Na rodada
@@ -414,6 +509,29 @@ painel ao vivo, rode `ronda situacao` e entregue a foto do painel (`.ronda/dados
 comando imprime) como arquivo, pela ferramenta de enviar arquivo à pessoa, se houver; senão, diga o caminho. Na
 dúvida, entregue os dois: a foto como arquivo e o endereço. Sem ninguém na tela (um teste, uma rodada automática),
 use `ronda painel --sem-abrir`: o servidor sobe e o endereço é impresso, sem abrir janela.
+
+## O aviso ao abrir a sessão
+
+O plugin tem um gancho que roda quando a pessoa abre uma sessão do Claude Code. Num projeto que já tem `.ronda/`, e
+só quando há novidade desde o último aviso, ele mostra **uma linha**: quantas partes sensíveis mudaram no ar desde a
+inspeção, quantas correções esperam a conferência de que fecharam, quantas vulnerabilidades graves seguem abertas há
+dias, quantas correções ainda não apareceram no ar. A linha só tem texto fixo e números (nada do projeto entra nela),
+termina com o que pedir, e a mesma novidade não se repete. Ele não usa a rede: vê o que o git desta máquina já sabe.
+
+- **Você não repete o aviso, não o comenta e não começa nada por causa dele.** A pessoa já viu a linha. Só aja se
+  ela pedir.
+- O que cada pedido do aviso quer:
+  - "Ronda, revise o que mudou": a revisão do que mudou (acima).
+  - "Ronda, confira as correções": `ronda producao`; para cada vulnerabilidade corrigida que já está no ar, refaça a
+    comprovação e feche (o juiz, "Fechado"); a que deixou teste de regressão, rode o teste também.
+  - "Ronda, corrija as vulnerabilidades graves": o conserto, das críticas para as altas.
+  - "Ronda, o que falta publicar?": `ronda atualizar` e `ronda situacao`; diga, em linguagem de negócio, quais
+    correções estão prontas no código e ainda não chegaram ao ar. Publicar é da pessoa.
+  - "Ronda, o que há de novo?": `ronda producao`, `ronda mudou` e `ronda situacao`; diga em poucas linhas o que há,
+    do mais grave para o menos, com a frase de cada pedido.
+- **"Ronda, pare de me avisar"** (ou "desliga esse aviso"): `ronda aviso desligar`, e diga numa linha que o painel
+  segue igual e como religar. **"Volte a me avisar":** `ronda aviso ligar`. `ronda aviso` mostra o que ele diria
+  agora, sem gastar o aviso.
 
 ## Modo mantenedor (só quando o CLI disser "MODO MANTENEDOR")
 
