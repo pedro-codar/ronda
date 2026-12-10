@@ -53,8 +53,8 @@ arquivo é de teste, a troca e a remoção mexem só nele, e o que subiu sai no 
 que a pasta aceita (`.pdf`, `.png`); o serviço confere o tipo declarado, não o conteúdo.
 
 - **Prova:** `leitura` com um arquivo canário na pasta da empresa A (regras 1 a 4 do juiz); `escrita` para
-  gravar, trocar ou apagar na pasta da A (regra 9). Escreve: sim (o canário sobe antes; o `cenario apagar`
-  ou um `DELETE` pelo `req` o tira no fim).
+  gravar, trocar ou apagar na pasta da A (regra 9). Escreve: sim (o canário sobe antes; um `DELETE` pelo `req`, com a
+  conta dona, o tira no fim e vai no `desfazer` da evidência).
 - **Vazou quando:** o arquivo canário da A chega à empresa B (ou sem login), e a A recebe pelo mesmo
   caminho; ou a B grava, troca ou apaga na pasta da A, e a A lê a mudança.
 

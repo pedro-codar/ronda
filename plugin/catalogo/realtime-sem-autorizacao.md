@@ -49,53 +49,64 @@ empresa B, e faz a dona provocar uma mudança no próprio dado marcado no meio d
 B também, vazou. A provocação é uma alteração na linha do canário da A (não sobra linha nova), e o aviso
 mandado não fica guardado.
 
-O `canal` é o `req` do tempo real: abre a conexão local como cada conta de `--como` (repita a opção: a dona e
-a outra), assina, e grava UMA evidência por conta, com a entrada (sem o token), tudo o que chegou e os
-canários. A provocação vai no mesmo comando, depois que todos entraram: `--provocar-como <conta>` com
-`<MÉTODO> <caminho>` (vai pelo `req`, numa evidência própria que as do canal apontam) ou com `--presenca
-<json>`. Na rodada, `control` é a evidência da dona e `attack` a da outra conta, do MESMO comando; o `fechar`
-recusa controle e comprovação de janelas diferentes, e o controle que não recebeu nada.
+O Ronda não tem comando de tempo real: a escuta é um cliente pequeno que o Claude escreve na hora, na cópia
+local, com o que o projeto já usa (a SDK do provedor, como `@supabase/supabase-js` no Node, ou um cliente
+WebSocket que fala o protocolo do canal). As regras desse cliente:
 
-- **Prova:** `leitura` (regras 1 a 4 do juiz), pelo `canal`: a dona e a outra conta ouvem JUNTAS o mesmo
-  canal, e a dona provoca a mudança no meio da janela. Escreve: não pela assinatura; sim quando a outra
-  conta fala no canal da A (`escrita`, abaixo).
+- **As duas contas na mesma janela.** Uma conexão por conta (a dona e a outra), cada uma com o token da própria
+  conta de teste, abertas ao mesmo tempo. A provocação só sai depois que as duas confirmaram a entrada (e, na
+  mudança de registro, a assinatura); depois dela, espere uma janela fixa (uns 8 segundos) e feche tudo.
+- **A provocação vai no mesmo script**, entre a entrada e o fim da janela: a alteração na linha do canário da
+  dona (pela API, como a tela faz), o aviso mandado no canal ou a presença publicada. Fora do script, o controle
+  e a tentativa seriam de janelas diferentes, e isso não prova nada.
+- **Tudo o que chegou fica registrado**, por conta: a entrada (aceita ou o erro, sem o token), cada mensagem
+  recebida e se o canário estava nela.
+- **Uma evidência só** (`ronda evidencia grava`): `controle` é o que a dona recebeu, `tentativa` o que a outra
+  conta recebeu (ou mandou, na escrita), e a provocação vai descrita na observação, com a via `websocket` (ou `sdk`).
+
+- **Prova:** `leitura` (regras 1 a 4 do juiz): a dona e a outra conta ouvem JUNTAS o mesmo canal, e a dona
+  provoca a mudança no meio da janela. Escreve: não pela assinatura; sim quando a outra conta fala no canal da
+  A (a escrita, abaixo).
 - **Vazou quando:** a assinatura da dona (o controle) recebe o próprio evento e a da outra conta, na mesma
   janela, recebe o mesmo (o canário, ou um id marcado da A, no que chegou); ou, na escrita, a dona recebe no
   canal dela o recado ou a presença que a outra conta mandou.
 
+As quatro provas, na ordem (cada uma é uma janela do script, com as duas conexões abertas):
+
+1. **Mudança de registro:** as duas contas assinam as mudanças da tabela com o filtro da tela
+   (`clinica_id=eq.{{empresa_a}}`); a dona altera a linha marcada dela. Quem recebe?
+2. **Canal de avisos privado:** as duas entram no canal `clinica:{{empresa_a}}` como privado; a dona manda um
+   aviso com o canário. A B, que só sabe o nome, ouve?
+3. **Presença:** a dona entra na sala e publica a presença com o canário. A B vê quem está online e o que a tela
+   publica?
+4. **Escrita:** só a dona ouve o canal dela; a B manda um aviso nele. A dona recebe?
+
+As provocações, na notação dos exemplos (cada uma sai de dentro do script, com as escutas abertas):
+
 ```sh
-# 1. mudança de registro: a dona muda a linha marcada dela; quem recebe?
-canal --area <área> --como empresa-a --como empresa-b --tabela consultas --filtro 'clinica_id=eq.{{empresa_a}}' \
-  --provocar-como empresa-a PATCH '/rest/v1/consultas?id=eq.{{consulta_a}}' --body '{"observacao":"{{canario_a}}"}'
-
-# 2. canal de avisos privado: a dona manda o recado no canal dela; a B, que só sabe o nome, ouve?
-canal --area <área> --como empresa-a --como empresa-b --topico 'clinica:{{empresa_a}}' --privado \
-  --provocar-como empresa-a POST /realtime/v1/api/broadcast \
+# 1. a dona altera a linha marcada dela
+req --area <área> --como empresa-a PATCH '/rest/v1/consultas?id=eq.{{consulta_a}}' --body '{"observacao":"{{canario_a}}"}'
+# 2. a dona manda o aviso no canal privado dela
+req --area <área> --como empresa-a POST /realtime/v1/api/broadcast \
   --body '{"messages":[{"topic":"clinica:{{empresa_a}}","event":"aviso","payload":{"texto":"{{canario_a}}"},"private":true}]}'
-
-# 3. presença: a dona entra na sala; a B vê quem está online e o que a tela publica?
-canal --area <área> --como empresa-a --como empresa-b --topico 'clinica:{{empresa_a}}' --privado \
-  --provocar-como empresa-a --presenca '{"nome":"{{canario_a}}"}'
-
-# 4. escrita: a B fala no canal privado da A; a dona recebe? (control = a evidência da dona; attack = a da
-#    provocação, que o canal aponta)
-canal --area <área> --como empresa-a --topico 'clinica:{{empresa_a}}' --privado \
-  --provocar-como empresa-b POST /realtime/v1/api/broadcast \
+# 4. a B manda o aviso no canal privado da A
+req --area <área> --como empresa-b POST /realtime/v1/api/broadcast \
   --body '{"messages":[{"topic":"clinica:{{empresa_a}}","event":"aviso","payload":{"texto":"recado da B"},"private":true}]}'
 ```
 
-- **O nome do canal** é o que a tela monta (em `supabase.channel('<nome>')`, sem o `realtime:`); `--privado`
-  quando a tela o abre como privado. Vale testar o mesmo nome sem `--privado`: o canal público com o nome do
-  privado é outro canal, e o que ele recebe diz se a tela manda o recado pelo lado público.
-- **`--segundos`** é a janela depois da provocação (padrão 8). Na tabela, o `canal` espera a assinatura de
-  cada conta no banco antes de provocar; a evidência diz `entrada` e `assinatura no banco`.
+A presença (3) não é pedido HTTP: é a própria conexão da dona publicando o estado dela, pela SDK.
+
+- **O nome do canal** é o que a tela monta (em `supabase.channel('<nome>')`, sem o `realtime:`), e privado quando
+  a tela o abre como privado. Vale testar o mesmo nome como público: o canal público com o nome do privado é outro
+  canal, e o que ele recebe diz se a tela manda o recado pelo lado público.
 - **Com o filtro e sem:** a prova vai com o filtro da tela; sem filtro, a outra conta ouve as mudanças de
   todas as empresas.
+- **O script é descartável:** fica na pasta temporária, nunca no projeto da pessoa, e não guarda token em arquivo.
 
 Armadilhas:
 
 - A resposta 202 do envio do aviso diz que o servidor recebeu, não que entregou nem que a regra deixou: só a
-  assinatura do outro lado prova (regras 4 e 12). Por isso a provocação vai dentro do `canal`.
+  assinatura do outro lado prova (regras 4 e 12). Por isso a provocação vai dentro do mesmo script da escuta.
 - A dona não recebeu o próprio evento (entrada com erro, tabela fora da publicação, regra que nem a dona
   passa, janela curta): é `inconclusivo` (regra 1). "A outra conta não recebeu nada" sozinho não prova nada.
 - A entrada recusada à outra conta (`Unauthorized: You do not have permissions to read from this Channel
@@ -146,11 +157,10 @@ conserto da regra fecha os dois.
 
 ## Como provar que fechou
 
-- **A tentativa recusada:** o mesmo `canal`, com as mesmas contas e a mesma provocação (o `conserto refazer`
-  refaz o canal inteiro numa janela só, e a provocação junto): a entrada da outra conta é recusada, ou ela
-  entra e não recebe nada, enquanto a dona, na mesma janela, recebe. Na escrita, o recado da outra conta não
-  chega mais à dona.
-- **O controle ainda passa:** a evidência da dona no canal refeito recebe o próprio evento com o canário (sem
+- **A tentativa recusada:** o mesmo script, com as mesmas contas e a mesma provocação, numa janela só: a entrada
+  da outra conta é recusada, ou ela entra e não recebe nada, enquanto a dona, na mesma janela, recebe. Na escrita,
+  o recado da outra conta não chega mais à dona.
+- **O controle ainda passa:** o que a dona recebeu no script refeito tem o próprio evento com o canário (sem
   isso o conserto quebrou a tela: o veredito é `quebrou`); e cada canal que o "Quem chama" achou continua
-  chegando a quem tem direito, provado pelo `canal` da dona com a provocação dela. A tela aberta no navegador
-  ajuda a explorar; a prova é a evidência do `canal`.
+  chegando a quem tem direito, provado pela escuta da dona com a provocação dela. A tela aberta no navegador
+  ajuda a explorar; a prova é a evidência gravada do script.

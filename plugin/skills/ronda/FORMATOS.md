@@ -61,8 +61,10 @@ mostra. Depois de escrever, rode `ronda negocio conferir` e `ronda partes confer
 - **As áreas são as telas do sistema** (o menu, as rotas, as telas), com o nome que a pessoa vê em `titulo`. Com
   mais de um app, o título leva o app ("App do professor › Correção") e `app` diz qual. `nome` é o id: curto,
   estável, nunca muda (renomear é trocar o `titulo`; o histórico continua ligado ao id).
-- `telas`: as rotas ou os arquivos das telas da área. O `partes conferir` cobra a tela nova que nenhuma área cita
-  (ela vira área nova, ou entra numa que existe) e avisa a tela citada que sumiu do que está no ar.
+- `telas`: as rotas (`/loja`, `/provas/[id]`) ou os arquivos das telas da área (`web/telas/loja.tsx`). A rota vale
+  quando o código que está no ar a mostra: o roteador que o inventário reconhece, ou a rota escrita no código (o
+  menu, o link, o roteador feito à mão); o arquivo vale enquanto existe. O `partes conferir` cobra a tela nova que
+  nenhuma área cita (ela vira área nova, ou entra numa que existe) e avisa a tela citada que sumiu do que está no ar.
 - `atores`: quem usa a área, pelos ids do mapa do negócio. As regras da área são as do mapa com `"areas"` citando
   o id dela; inspecionar a área testa essas regras.
 - `arquivada`: a área cuja tela saiu do sistema. Sai do painel e da cobertura; o histórico (achados, inspeções)
@@ -133,6 +135,8 @@ quantas recusaram (as regras 13 a 17 do [juiz](JUIZ.md)). O lote só vale com a 
 - Nada de segredo: os cabeçalhos da resposta só ficam os que ajudam a julgar (tipo, limite, redirecionamento), os
   campos com nome de segredo (senha, token, chave, cookie) viram `<apagado>`, e o resto passa pela máscara. O
   corpo grande é cortado. Mesmo assim, não ponha senha nem token no arquivo.
+- `achado`: o achado que a evidência sustenta ou fecha. A tentativa que não achou nada (a parte recusou, o
+  `protegido` da varredura) também é evidência: deixe `achado` de fora, ou `null`.
 - O Ronda dá o número (`E-001`, `E-002`...) e grava em `.ronda/dados/evidencias/`. O achado cita:
   `ronda achado novo ... --nivel comprovada --evidencia E-001`. Para fechar, a mesma comprovação refeita, com
   `veredito: "protegido"` e o controle: `ronda achado muda F-003 --estado fechado --evidencia E-002 --nota "..."`.

@@ -9,7 +9,7 @@ import { conferirNegocio, estadoDaRegra, ROTULO_DA_REGRA, SEM_LOGIN } from '../n
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { areasAntigas } from '../legado.ts';
-import { areasAtivas, candidatosSemParte, conferirPartes, inventario, partesAtivas, PROJETO_INTEIRO, telasQueSumiram, type Candidato, type Partes } from '../partes.ts';
+import { areasAtivas, candidatosSemParte, conferirPartes, inventario, partesAtivas, PROJETO_INTEIRO, rotaNoCodigo, telasQueSumiram, type Candidato, type Partes } from '../partes.ts';
 import { pastaDaLeitura } from '../producao.ts';
 import { lerJsonSe } from '../projeto.ts';
 import { achadosDe, negocioDe, plural, projetoDe, UsageError, type Projeto, type Saida } from './comum.ts';
@@ -96,12 +96,12 @@ export function conferirMapa(p: Projeto, opcoes: { candidatos?: Candidato[] } = 
     for (const c of outros.slice(0, 200)) linhas.push(`  ${c.tipo}: ${c.nome}  (${c.arquivo})`);
     if (outros.length > 200) linhas.push(`  ... e mais ${outros.length - 200}.`);
   }
-  const sumiram = telasQueSumiram(partes, candidatos, (rel) => existsSync(join(raiz, rel)));
+  const sumiram = telasQueSumiram(partes, candidatos, (rel) => rel !== '' && existsSync(join(raiz, rel)), rotaNoCodigo(raiz));
   for (const s of sumiram) {
     linhas.push(
       s.todas
         ? `A área "${s.titulo}" [${s.area}] perdeu todas as telas no código que está no ar (${s.sumiram.join(', ')}): arquive-a ("arquivada": { "em": "<data>", "motivo": "a tela saiu do sistema" }). O histórico dela fica; o id não volta a ser usado por outra área.`
-        : `A área "${s.titulo}" [${s.area}] cita telas que não existem mais no que está no ar: ${s.sumiram.join(', ')}. Tire-as de "telas" (se mudaram de caminho, ponha o novo; a área e o histórico continuam).`,
+        : `A área "${s.titulo}" [${s.area}] cita telas que não existem mais no que está no ar (nem como rota que o código escreve, nem como arquivo): ${s.sumiram.join(', ')}. Tire-as de "telas" (se mudaram de caminho, ponha o novo; a área e o histórico continuam).`,
     );
   }
   return { partes, candidatos, problemas: linhas };

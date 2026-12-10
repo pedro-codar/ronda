@@ -129,6 +129,40 @@ test('a comprovação faz parte da rodada: sem a resposta à pergunta, ou com o 
   assert.ok(saida.some((x) => /Sem comprovação ao vivo nesta rodada: a pessoa não autorizou as comprovações/.test(x)));
 });
 
+test('só evidências inconclusivas não são comprovação: o fechar pede o --sem-comprovar com o que travou', () => {
+  const raiz = mkdtempSync(join(tmpdir(), 'ronda-rodada-inconclusiva-'));
+  const ronda = join(raiz, '.ronda');
+  runRodada(raiz, 'ver', {}, () => undefined);
+  writeFileSync(join(ronda, 'partes.json'), JSON.stringify(partes));
+  writeFileSync(join(ronda, 'negocio.json'), JSON.stringify({ versao: 1, atores: [{ id: 'cliente', nome: 'Cliente', pode: [], nao_pode: [] }], valores: [], regras: [{ id: 'R-1', texto: 'Um cliente nunca vê o pedido de outro.', areas: ['pedidos'], estado: 'nao-testada' }] }));
+  const saida: string[] = [];
+  const out = (t: string) => saida.push(t);
+  const files = { findings: join(ronda, 'dados', 'achados.json'), locks: join(ronda, 'dados', 'travas') };
+  addFinding({ target: 'rota GET /api/pedidos/:id', area: 'pedidos', attacker: 'cliente', danger: 'alto', nivel: 'confirmada pelo código', prova: 'a rota busca pelo id sem filtrar pelo dono', texto: { titulo: 'Um cliente vê o pedido de outro cliente' } }, files);
+  autorizar(join(ronda, 'dados'), 'a pessoa, na conversa');
+  assert.equal(runRodada(raiz, 'abrir', { area: 'pedidos', candidatos: [], agora: new Date('2026-12-04T10:00:00Z') }, out), 0, saida.join('\n'));
+  const lote = join(raiz, 'lote.json');
+  writeFileSync(lote, JSON.stringify([{ parte: 'tabela pedidos', resultado: 'sem-vulnerabilidade', nota: 'a listagem filtra pelo dono' }, { parte: 'rota GET /api/pedidos/:id', resultado: 'vulneravel', achados: ['F-001'] }]));
+  assert.equal(runRodada(raiz, 'olhei', { arquivo: lote, agora: new Date('2026-12-04T10:30:00Z') }, out), 0);
+  // A única comprovação da rodada não decidiu nada (as contas de teste não tinham empresa): não fecha.
+  const e = evidenciaDeTeste(files, { parte: 'rota GET /api/pedidos/:id', veredito: 'inconclusivo', semControle: true });
+  saida.length = 0;
+  assert.equal(runRodada(raiz, 'fechar', { agora: new Date('2026-12-04T11:00:00Z') }, out), 6);
+  assert.ok(saida.some((x) => x.includes(`a comprovação desta rodada deu "inconclusivo" (${e})`) && x.includes('--sem-comprovar')), saida.join('\n'));
+  // Com o motivo, fecha, e o motivo fica na inspeção.
+  saida.length = 0;
+  assert.equal(runRodada(raiz, 'fechar', { semComprovar: 'as contas de teste nascem sem empresa e o sistema não tem como criar uma', agora: new Date('2026-12-04T11:00:00Z') }, out), 0);
+  assert.ok(loadInspections(join(ronda, 'dados', 'inspecoes')).some((i) => i.comprovacao === 'as contas de teste nascem sem empresa e o sistema não tem como criar uma'));
+  assert.ok(saida.some((x) => /o painel: "painel"/.test(x)));
+  // Uma comprovação que decidiu ("vazou" ou "protegido") basta para fechar, mesmo ao lado de inconclusivas.
+  assert.equal(runRodada(raiz, 'abrir', { area: 'pedidos', candidatos: [], agora: new Date('2026-12-04T12:00:00Z') }, out), 0);
+  assert.equal(runRodada(raiz, 'olhei', { arquivo: lote, agora: new Date('2026-12-04T12:10:00Z') }, out), 0);
+  evidenciaDeTeste(files, { parte: 'rota GET /api/pedidos/:id', veredito: 'inconclusivo', semControle: true });
+  evidenciaDeTeste(files, { parte: 'rota GET /api/pedidos/:id', veredito: 'protegido' });
+  saida.length = 0;
+  assert.equal(runRodada(raiz, 'fechar', { agora: new Date('2026-12-04T13:00:00Z') }, out), 0, saida.join('\n'));
+});
+
 test('uma área por rodada: sem --area abre a próxima da lista, e o fechar diz qual vem depois', () => {
   const raiz = mkdtempSync(join(tmpdir(), 'ronda-rodada-area-'));
   const ronda = join(raiz, '.ronda');

@@ -88,7 +88,7 @@ for (const arquivo of classes) {
     const citadas = [...(prova[1] ?? '').matchAll(/`([a-z]+)`/g)].map((m) => m[1]);
     assert.ok(citadas.some((p) => PROVAS.includes(p ?? '')), `a prova precisa ser uma de: ${PROVAS.join(', ')}`);
     assert.match(corpo, /^- \*\*Vazou quando:\*\*/m, 'falta a linha "- **Vazou quando:**"');
-    assert.match(corpo, /\b(?:req|canal) --area /, 'falta a sequência de req (ou de canal, no Realtime)');
+    assert.match(corpo, /\breq --area /, 'falta a sequência de req');
   });
 
   test(`${arquivo}: como consertar traz código concreto`, () => {

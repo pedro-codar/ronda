@@ -303,15 +303,59 @@ export function candidatosSemParte(cands: readonly Candidato[], partes: Pick<Par
  * inventário, nem como arquivo). A área que perdeu todas as telas é para arquivar; a que perdeu algumas, para
  * tirar da lista. `existe` diz se um caminho relativo existe no código lido.
  */
-export function telasQueSumiram(partes: Pick<Partes, 'areas'>, cands: readonly Candidato[], existe: (rel: string) => boolean): Array<{ area: string; titulo: string; sumiram: string[]; todas: boolean }> {
+export function telasQueSumiram(
+  partes: Pick<Partes, 'areas'>,
+  cands: readonly Candidato[],
+  existe: (rel: string) => boolean,
+  rotaNoCodigo: (rota: string) => boolean = () => false,
+): Array<{ area: string; titulo: string; sumiram: string[]; todas: boolean }> {
   const noCodigo = new Set(cands.filter((c) => c.tipo === 'tela').map((c) => normTela(c.nome)));
   const out: Array<{ area: string; titulo: string; sumiram: string[]; todas: boolean }> = [];
   for (const a of areasAtivas(partes.areas)) {
     if (!a.telas?.length) continue;
-    const sumiram = a.telas.filter((x) => !noCodigo.has(normTela(x)) && !(/\.[a-z]+$/i.test(x) && existe(x.replace(/^\/+/, ''))));
+    // A tela é a rota ou o arquivo: vale a rota que o inventário reconhece, o arquivo (ou a pasta) que existe, e a rota
+    // que o código escreve (o menu, o link, o roteador feito à mão que o inventário não conhece).
+    const sumiram = a.telas.filter((x) => !noCodigo.has(normTela(x)) && !existe(x.replace(/^\/+/, '')) && !(x.trim().startsWith('/') && rotaNoCodigo(x.trim())));
     if (sumiram.length) out.push({ area: a.nome, titulo: a.titulo, sumiram, todas: sumiram.length === a.telas.length });
   }
   return out;
+}
+
+/**
+ * A parte fixa de uma rota de tela, até o primeiro trecho variável: "/projetos/[id]" e "/projetos/:id" dão
+ * "/projetos". Vazia quando a rota é a raiz ou começa variável.
+ */
+export function prefixoDaRota(rota: string): string {
+  const fixos: string[] = [];
+  for (const seg of rota.split(/[?#]/)[0]!.split('/').filter(Boolean)) {
+    if (/^[:*$]|[[{(]/.test(seg)) break;
+    fixos.push(seg);
+  }
+  return fixos.length ? `/${fixos.join('/')}` : '';
+}
+
+/**
+ * Diz se uma rota de tela aparece escrita no código lido (o menu, o link, o roteador que o inventário não
+ * reconhece): a parte fixa dela entre aspas, depois de "#" ou "=", e seguida de fim de caminho. A raiz e a rota
+ * toda variável valem sempre. Lê os arquivos só quando alguma rota precisa, e uma vez só.
+ */
+export function rotaNoCodigo(raiz: string): (rota: string) => boolean {
+  let textos: string[] | undefined;
+  const ler = () =>
+    (textos ??= arquivosDoProjeto(raiz).flatMap((arq) => {
+      try {
+        const f = join(raiz, ...arq.split('/'));
+        return statSync(f).size > LIMITE_DO_ARQUIVO ? [] : [readFileSync(f, 'utf8')];
+      } catch {
+        return [];
+      }
+    }));
+  return (rota) => {
+    const prefixo = prefixoDaRota(rota);
+    if (!prefixo) return true;
+    const re = new RegExp(`['"\`#=]${prefixo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[/'"\`?#\s)])`);
+    return ler().some((t) => re.test(t));
+  };
 }
 
 /** Lê a lista, se existir e estiver boa (o painel não quebra por ela). */

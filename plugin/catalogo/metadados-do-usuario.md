@@ -45,7 +45,7 @@ escolher. O alvo é o campo que decide acesso.
 
 A comprovação cadastra, pelo cadastro público do sistema local da pessoa, uma conta de teste nova que diz
 nos dados do cadastro que é dona da empresa de teste A, e confere se ela passa a ler o canário da A. A
-conta é criada pelo próprio Ronda e apagada pelo `cenario apagar`; nenhum dado real é tocado.
+conta é criada pelo Claude e registrada na hora (`ronda conta nova`); nenhum dado real é tocado.
 
 - **Prova:** `leitura` (regras 1 a 4 do juiz): o controle é o dono da empresa A lendo o próprio dado; a
   comprovação é a conta nova lendo o mesmo. Escreve: sim (cria uma conta).
@@ -70,8 +70,8 @@ público; e o papel acima numa empresa que é mesmo da conta (o paciente que se 
 
 Armadilhas: cada `{{email_novo}}` é uma conta nova, e `--como nova` é sempre a última (para voltar a uma
 anterior, `--como <e-mail dela>`); se o cadastro falha por um campo obrigatório, mande o campo junto; e a
-empresa que o código de cadastro criou para a conta, sem ligação com o usuário, fica depois do `cenario
-apagar` e é tirada pelo SQL do cenário.
+empresa que o código de cadastro criou para a conta, sem ligação com o usuário, não some com a conta: anote-a
+no `desfazer` da evidência e na nota do `conta nova`, para a pessoa saber o que tirar junto.
 
 ## Como consertar
 

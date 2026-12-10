@@ -41,6 +41,22 @@ sem banco) e `exemplo/` (um gerenciador de tarefas em Supabase). O teste de pont
 (`test/ponta-a-ponta.test.ts`) roda uma rodada inteira no `exemplo-api/` pela linha de comando. Os gabaritos ficam
 em `test/gabarito/`, e quem inspeciona um exemplo nunca os lê.
 
+### O teste cego
+
+Mede uma versão do Ronda como quem o instala: uma sessão nova, sem o contexto de quem desenvolveu, inspeciona o
+sistema-exemplo com uma cópia limpa do plugin, e o placar só é conferido contra `test/gabarito/` no fim.
+
+- **A cópia do plugin** não leva `exemplo/` nem `test/`: o gabarito fica fora do alcance da sessão que inspeciona.
+- **O sistema inspecionado** é uma cópia do `exemplo/`, de pé nas portas 563xx (`npm run exemplo:subir`).
+- **O ambiente da rodada** leva `RONDA_SEM_ABRIR=1` (o painel sobe sem abrir janela na tela de quem roda) e NÃO leva
+  `RONDA_MANTENEDOR` (com ele, o `rodada fechar` entra no modo mantenedor, e a rodada deixa de ser a de quem
+  instala). Por exemplo: `env -u RONDA_MANTENEDOR RONDA_SEM_ABRIR=1 claude -p "/ronda inspeciona tudo"
+  --plugin-dir <cópia> --add-dir <cópia>`, rodado na pasta do sistema inspecionado.
+- **O prompt** é o de quem usa ("inspeciona tudo"), sem citar vulnerabilidade plantada. O sim das comprovações vai
+  no prompt, como a pessoa daria.
+- **O placar** (furos achados, comprovados ao vivo, falsos positivos nos controles) vai no corpo da PR, comparado
+  com o da versão anterior.
+
 ## Modo mantenedor
 
 Para quem mantém o Ronda: com o modo ligado, o Ronda anota sozinho, no fim de cada área, o que aprendeu sobre si

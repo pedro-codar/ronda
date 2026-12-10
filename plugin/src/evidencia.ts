@@ -150,7 +150,9 @@ export function conferirEvidencia(raw: unknown): { evidencia?: Omit<Evidencia, '
   if (!PROVAS.includes(e.prova as Prova)) problemas.push(`"prova" é ${PROVAS.join(', ')}.`);
   if (!VEREDITOS.includes(e.veredito as Veredito)) problemas.push(`"veredito" é ${VEREDITOS.join(', ')}.`);
   if (!texto(e.conclusao)) problemas.push('falta "conclusao" (o veredito em uma ou duas frases; no inconclusivo, o que faltou para decidir).');
-  if (e.achado !== undefined && !/^F-\d{3,}$/.test(String(e.achado))) problemas.push('"achado" é F-NNN.');
+  // A tentativa que não achou nada também é evidência: sem achado, o campo fica de fora (ou vem null, ou vazio).
+  const semAchado = e.achado === undefined || e.achado === null || (typeof e.achado === 'string' && e.achado.trim() === '');
+  if (!semAchado && !/^F-\d{3,}$/.test(String(e.achado).trim())) problemas.push(`"achado" é o id de um achado (F-NNN), ou fica de fora (ou null) quando a evidência não sustenta achado nenhum; veio ${JSON.stringify(e.achado)}.`);
   if (e.tentativa === undefined) problemas.push('falta "tentativa": o pedido de quem não devia conseguir e a resposta.');
   if (e.controle === undefined && e.prova !== 'limite' && e.veredito !== 'inconclusivo') problemas.push('falta "controle": sem quem tem direito conseguindo pela mesma via, o veredito é inconclusivo (regra 1 do juiz).');
   if (e.prova === 'escrita' && e.veredito === 'vazou' && e.desfazer === undefined) problemas.push('a escrita que vazou leva "desfazer": o que foi desfeito e a leitura que mostra que voltou (regra 9 do juiz).');
@@ -171,7 +173,7 @@ export function conferirEvidencia(raw: unknown): { evidencia?: Omit<Evidencia, '
       tentativa: tentativa!,
       ...(desfazer ? { desfazer } : {}),
       conclusao: mascarar(e.conclusao!.trim()),
-      ...(e.achado ? { achado: String(e.achado) } : {}),
+      ...(semAchado ? {} : { achado: String(e.achado).trim() }),
     },
     problemas: [],
   };

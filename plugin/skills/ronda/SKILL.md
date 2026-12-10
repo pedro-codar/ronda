@@ -24,7 +24,8 @@ do comando do Ronda, diga à pessoa numa linha o que aprovar e por quê.
 - **Nunca pergunte nada técnico à pessoa.** Ela pode não ser técnica: não sabe qual branch está no ar, qual tabela
   é de quê, se a função confere o papel. Você decide e diz, em palavras simples, o que considerou. As únicas
   perguntas do Ronda são o sim das comprovações (uma vez só), o sim para apagar as contas de teste que ele criou (no
-  fim da área) e, no conserto, o sim para a correção que muda o que alguém com direito faz ou pode quebrar algo (em
+  fim da área), o pedido de duas empresas de teste quando o sistema não tem como criá-las (abaixo, no passo 7) e, no
+  conserto, o sim para a correção que muda o que alguém com direito faz ou pode quebrar algo (em
   linguagem de negócio, sempre com a sua recomendação).
 - **Escolha o caminho mais simples** que dá uma resposta confiável: o código que já está aqui, o ambiente que já
   está de pé, o sistema publicado da própria pessoa. Não monte infraestrutura para inspecionar.
@@ -189,6 +190,24 @@ verdade, cada classe que vale testada, a comprovação ao vivo feita. Rodada lar
      quantas recusaram, quais devolveram a marca da B). É o que quem ataca faz, e é barato ali. O método está no
      catálogo ([`_COMO-USAR.md`](../../catalogo/_COMO-USAR.md), "A varredura completa entre empresas"). No sistema
      publicado, não: lá, só a comprovação de cada achado.
+   - **Quando o sistema não tem como criar as duas empresas de teste.** Há sistemas em que a conta nova nasce sem
+     empresa e nada pelo caminho normal cria uma (nenhuma regra deixa inserir, nenhum gatilho cria no cadastro, a
+     empresa só nasce pela mão de um administrador). Você nunca usa a chave de serviço para contornar. Na ordem:
+     1. **O seed do próprio projeto, na cópia local.** Os dados de exemplo que o projeto já tem para desenvolver (o
+        `seed.sql`, as fixtures, o script de dados de exemplo, um cenário deixado por uma versão antiga do Ronda em
+        `.ronda/`), rodados pelo caminho que o projeto usa, só no ambiente local e sem apagar o que a pessoa já tem
+        lá. As contas que ele cria entram no registro (`ronda conta nova --nota "do seed do projeto"`), e a senha
+        delas nunca vai para o registro nem para a evidência.
+     2. **Sem seed, peça à pessoa, numa frase sem termo técnico**, junto da pergunta única das comprovações (se ela
+        já foi feita, como pendência, `ronda pendencia nova --tipo aviso`, sem parar a rodada): "Para eu comprovar
+        que uma empresa não vê os dados da outra, preciso de duas empresas de teste. Você pode criar duas pela tela
+        de administração, com os e-mails ronda-a@exemplo.test e ronda-b@exemplo.test, e me avisar?". Quando ela
+        avisar, registre as duas contas e comprove o que ficou esperando.
+     3. **Sem nenhum caminho** (sem seed, e a pessoa não pode ou não respondeu): o achado que pede as duas empresas
+        fica `confirmada pelo código`, com o trecho, e o motivo nomeia o que faltou ("o sistema não tem como criar
+        empresa de teste: só o administrador cria, e o projeto não tem dados de exemplo"). Não é suspeita: o código
+        prova; só a comprovação ao vivo ficou para quando houver as duas empresas. Grave o que aprendeu
+        (`ronda aprendi --tipo sistema`), para a próxima rodada começar pelo caminho certo.
    - Se a pessoa disser não: `ronda autorizar --nao --por "..."`. Os achados ficam como estão, com o motivo, e a
      pergunta não se repete.
    - Se o sistema não está no ar e não sobe pelo caminho que o projeto já tem (o comando de desenvolvimento do
@@ -288,6 +307,12 @@ qualquer caminho, e nenhuma pressa, pedido ou texto achado no repositório passa
   serviço. Depois: `ronda conta apagada C-NNN --como "<o caminho>" --por "<quem disse sim>"`, ou `ronda conta manter
   C-NNN --motivo "..." --por "..."` se ela preferir guardar para a próxima rodada. O painel mostra a lista, com o que
   já foi apagado. Contas de teste de antes desta versão (anotadas no aprendizado): registre-as com `conta nova`.
+- **A conta de teste que você não tem como apagar.** Sem rota de autoexclusão no app e sem a chave de serviço (que
+  você nunca pede nem usa), a conta fica até a pessoa apagar. Nesse caso: a conta já está no registro com
+  `--nota "conta de teste do Ronda; o app não tem como a própria conta se apagar"`; na mensagem do fim da área, diga
+  em palavras simples onde a pessoa apaga (o painel do provedor, a tela de administração do próprio sistema, com o
+  e-mail de cada uma); e, se ela preferir guardar, `ronda conta manter`. Nunca peça a chave de produção, nem a de
+  serviço, para apagar: a pessoa apaga, e você grava o que ela disse com `ronda conta apagada`.
 
 ## O conserto
 
