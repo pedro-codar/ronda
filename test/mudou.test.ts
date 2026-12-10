@@ -96,6 +96,7 @@ test('mudou (no ar): as partes que mudaram, na ordem do risco, com a olhada de a
     'config/cabecalhos.ts': 'export const cabecalhos = {};\n',
     'LEIA.md': 'um sistema melhor\n',
     'api/pagar.test.ts': 'teste\n',
+    '.ronda/aprendizado.json': '{}\n',
   });
   s.h.gravar();
   s.h.noAr(ponta);
@@ -119,6 +120,8 @@ test('mudou (no ar): as partes que mudaram, na ordem do risco, com a olhada de a
   assert.match(texto, /PARTES NOVAS \(1\)[^\n]*\n\s+rota: GET \/api\/segredo\s+\(api\/segredo\.ts\)/);
   assert.match(texto, /FORA DO MAPA: 2 arquivos que mudaram não são de nenhuma parte \(api\/segredo\.ts, config\/cabecalhos\.ts\)/);
   assert.doesNotMatch(texto, /LEIA\.md|pagar\.test\.ts/);
+  // o mapa do próprio Ronda, versionado no projeto, não é código do sistema
+  assert.doesNotMatch(texto, /\.ronda\//);
   // como registrar, e o que a revisão cobre e não cobre
   assert.match(texto, /rodada abrir --area mensalidades,boletim/);
   assert.match(texto, /O que ela cobre: a parte já inspecionada cujo código mudou\. O que continua pedindo a inspeção da parte inteira/);

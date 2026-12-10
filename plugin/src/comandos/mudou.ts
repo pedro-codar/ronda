@@ -98,7 +98,7 @@ function ordenar(partes: Partes, tocadas: ParteTocada[]): ParteTocada[] {
 
 /** O que os arquivos mudados mostram e o mapa não tem, e os que não são de parte nenhuma. */
 function foraDoMapa(partes: Partes | undefined, mudados: readonly string[], ler: (arq: string) => string | undefined): { novas: Candidato[]; semParte: string[] } {
-  const rodam = mudados.filter((f) => !naoRodaNoAr(f));
+  const rodam = mudados.filter((f) => !naoRodaNoAr(f) && !f.startsWith('.ronda/')); // o mapa do próprio Ronda não é código do sistema
   const vistos = new Map<string, Candidato>();
   for (const f of rodam.slice(0, LIMITE_DE_ARQUIVOS_PARA_O_INVENTARIO)) {
     const t = ler(f);

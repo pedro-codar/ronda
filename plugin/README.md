@@ -132,8 +132,9 @@ há novidade desde o último aviso:
 Ronda: 2 partes sensíveis do sistema mudaram no ar desde a última inspeção. Para ver, diga: "Ronda, revise o que mudou". Para não receber este aviso: "Ronda, pare de me avisar".
 ```
 
-- **O que conta como novidade:** parte sensível (das áreas de maior risco) que mudou no ar desde a inspeção; correção
-  de vulnerabilidade que chegou ao ar e espera a conferência de que fechou; vulnerabilidade grave aberta há mais de 7
+- **O que conta como novidade:** parte sensível (uma parte do mapa do Ronda que já foi inspecionada: a tabela, a
+  rota, a função, o bucket) cujo código mudou no ar desde a inspeção; correção de vulnerabilidade que chegou ao ar e
+  espera a conferência de que fechou; vulnerabilidade grave aberta há mais de 7
   dias; correção feita há mais de 3 dias que ainda não apareceu no ar.
 - **A linha só leva texto fixo e números.** Nenhum título de vulnerabilidade, nome de arquivo ou texto do projeto
   entra nela.
