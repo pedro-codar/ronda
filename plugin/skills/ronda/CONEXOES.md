@@ -6,7 +6,9 @@ fora do repositório, ou quando a pessoa pedir algo das conexões. Fora disso, a
 O Ronda junta o básico que outras fontes já sabem do sistema, em vez de refazer o que elas fazem. Cada fonte é uma
 **conexão**. Quem consulta é você, com o que a pessoa já tem ligado nesta máquina e nesta sessão; o `ronda conexao`
 não usa a rede: diz o que cada conexão pede agora, recebe o que você leu **já julgado**, confere, mascara, guarda e
-mostra no bloco "Conexões" do painel.
+mostra na aba "Conexões" do painel, agrupadas pela fonte: GitHub (os alertas de biblioteca e os de segredo), Este
+computador (o histórico do git e a auditoria do gerenciador de pacotes, que funcionam sem conta nenhuma), Provedor
+e Site publicado (a visão de fora).
 
 | Conexão | O que você lê, e com o quê | O que vira |
 | --- | --- | --- |
@@ -27,7 +29,10 @@ mostra no bloco "Conexões" do painel.
 - **Nada é instalado, nenhuma conta é criada, nenhum termo é aceito, nenhuma configuração é mudada.** Você não roda
   `gh auth login`, não liga alerta no repositório, não instala ferramenta de varredura nem conector. Se falta algo,
   a conexão fica `desligada`, com o motivo em palavras simples, e o painel diz o que ela destrava e o que a pessoa
-  faz para ligar.
+  faz para ligar. Quando as duas do GitHub estão desligadas pela mesma razão (o `gh` sem conta, o repositório sem
+  os alertas ligados), marque as duas num comando só, com o mesmo motivo (`ronda conexao desligada
+  alertas-de-biblioteca alertas-de-segredo --motivo "..."`): o painel mostra então um passo só para ligar as duas,
+  em vez de repetir o mesmo passo em cada uma.
 - **Os comandos das fontes não são do Ronda** (`gh api ...`, `git log ...`, a auditoria do gerenciador): se o
   Claude Code pedir aprovação, diga numa linha o que o comando lê e de onde. Só comandos que leem.
 - **O que veio de fora passa pelo [juiz](JUIZ.md)** (regras 18 a 21): alerta não é achado, o alcance decide; o
@@ -44,7 +49,7 @@ mostra no bloco "Conexões" do painel.
   for o caso) antes do `achado novo`. A parte nova fica por inspecionar: o próximo `/ronda` a pega.
 - **Desligada não é defeito.** Não entra em contagem nenhuma, não é pendência e não segura a rodada. Fale das
   desligadas uma vez só, na rodada em que foram conferidas, numa linha ("Três fontes de fora ainda estão desligadas;
-  o painel diz o que cada uma destrava e como ligar"), e deixe o resto com o painel.
+  a aba Conexões do painel diz o que cada uma destrava e como ligar"), e deixe o resto com o painel.
 
 **Como ler cada uma** (os comandos e os campos estão nas fichas; o formato do arquivo, em
 [`FORMATOS.md`](FORMATOS.md), "A leitura de uma conexão"):
@@ -110,10 +115,18 @@ mostra no bloco "Conexões" do painel.
   ler, ler de novo), confira de novo também as que estavam como "não se aplica" (o projeto pode ter ganho um
   gerenciador de pacotes ou um remoto no GitHub desde então) e diga em poucas linhas, em linguagem de negócio: o que cada fonte ligada disse (quantos alertas,
   quantos alcançam o sistema e viraram vulnerabilidade, quantos ficaram só contados) e, de cada desligada, o que ela
-  destrava. Abra o painel.
+  destrava. Abra o painel e diga que isso está na aba "Conexões": de cada conexão, a situação (lida, desligada, não
+  se aplica, ainda não verificada), a data da última leitura, o que ela disse e as vulnerabilidades que vieram dela,
+  cada uma com o cartão completo e a frase para pedir o conserto ali mesmo. Elas não se repetem na lista das áreas
+  da aba "Painel" (a área guarda uma linha que leva até lá), e o placar do topo continua contando todas.
+- **"Ronda, corrija as vulnerabilidades que vieram do GitHub"** (ou deste computador, do provedor, do site
+  publicado: a frase de cada grupo da aba Conexões): o conserto de sempre (o `SKILL.md`, "O conserto"), só das
+  vulnerabilidades em aberto que as conexões daquele grupo trouxeram. O `ronda conexao` mostra os achados de cada
+  conexão lida.
 - **"Ronda, ligue os alertas do GitHub"** (ou os de segredo, ou "confira o que está ligado no provedor" sem
   conector): você não liga nada. Diga, em passos curtos e sem termo técnico, o que **ela** faz (o `ronda conexao`
-  e o painel trazem o texto de cada conexão em "Para ligar") e que, feito isso, é só pedir de novo. Quando ela
+  e a aba Conexões do painel trazem o texto de cada conexão em "Para ligar"; as duas do GitHub, quando desligadas
+  pela mesma razão, têm um passo só, "Para ligar as duas") e que, feito isso, é só pedir de novo. Quando ela
   disser que ligou, confira e leia.
 - **"Ronda, confira as bibliotecas do meu sistema"**, **"Ronda, procure segredos no histórico do meu repositório"**,
   **"Ronda, confira o que está ligado no provedor"**: a leitura daquela conexão, agora, mesmo que a anterior ainda

@@ -22,9 +22,62 @@ import { lerJsonSe } from './projeto.ts';
 
 export type TipoDeConexao = 'bibliotecas' | 'segredos' | 'ar' | 'fora';
 
+/** De onde a conexão vem: é assim que o painel as agrupa, para a pessoa ver o que vem de onde. */
+export type FonteDaConexao = 'github' | 'computador' | 'provedor' | 'site';
+
+export interface DefinicaoDaFonte {
+  id: FonteDaConexao;
+  /** Como a pessoa vê no painel. */
+  nome: string;
+  /** O que aquela fonte é, numa frase. */
+  oQueE: string;
+  /**
+   * Quando todas as conexões da fonte estão desligadas pelo mesmo motivo: um passo só para ligar todas, e a frase
+   * pronta, em vez de repetir o passo em cada uma.
+   */
+  ligarJunto?: { ligar: string; pedido: string };
+  /** A frase pronta para pedir o conserto de todas as vulnerabilidades em aberto que vieram desta fonte. */
+  pedidoDeConserto: string;
+}
+
+/** As fontes, na ordem em que o painel as mostra. A fonte de cada conexão está na definição dela (`fonte`). */
+export const FONTES: readonly DefinicaoDaFonte[] = [
+  {
+    id: 'github',
+    nome: 'GitHub',
+    oQueE: 'O que o GitHub já sabe do repositório do seu sistema: as bibliotecas com falha conhecida e as chaves ou senhas que foram parar no código. O Ronda lê com a sua conta do GitHub, sem alterar nada.',
+    ligarJunto: {
+      ligar:
+        'As duas se ligam no mesmo lugar. No GitHub, abra o repositório do sistema, entre em Settings e depois em "Advanced Security" (na parte "Security and quality" do menu). Clique em "Enable" ao lado de "Dependabot alerts" e ao lado de "Secret Protection" (de graça em repositório público; em repositório privado, depende do plano do GitHub). Quem faz isso é quem administra o repositório. Neste computador, o comando `gh` precisa estar instalado e com a sua conta. O Ronda não muda configuração do repositório nem entra em conta por ninguém.',
+      pedido: 'Ronda, ligue os alertas do GitHub.',
+    },
+    pedidoDeConserto: 'Ronda, corrija as vulnerabilidades que vieram do GitHub.',
+  },
+  {
+    id: 'computador',
+    nome: 'Este computador',
+    oQueE: 'O que dá para ver daqui mesmo, no projeto que está neste computador. Funcionam sem conta nenhuma.',
+    pedidoDeConserto: 'Ronda, corrija as vulnerabilidades que vieram deste computador.',
+  },
+  {
+    id: 'provedor',
+    nome: 'Provedor',
+    oQueE: 'O serviço onde o sistema roda de verdade (o banco, a hospedagem, o login). Mostra o que existe no ar e não está no código.',
+    pedidoDeConserto: 'Ronda, corrija as vulnerabilidades que vieram do provedor.',
+  },
+  {
+    id: 'site',
+    nome: 'Site publicado',
+    oQueE: 'O sistema como um desconhecido o vê pela internet, sem conta. É uma comprovação: só acontece com o seu sim.',
+    pedidoDeConserto: 'Ronda, corrija as vulnerabilidades que vieram do site publicado.',
+  },
+];
+
 export interface DefinicaoDaConexao {
   id: string;
   tipo: TipoDeConexao;
+  /** De onde ela vem (o grupo do painel). */
+  fonte: FonteDaConexao;
   /** Como a pessoa vê no painel. */
   nome: string;
   /** O que a conexão destrava, numa frase de negócio. */
@@ -48,6 +101,7 @@ export const CONEXOES: readonly DefinicaoDaConexao[] = [
   {
     id: 'alertas-de-biblioteca',
     tipo: 'bibliotecas',
+    fonte: 'github',
     nome: 'Alertas de biblioteca do GitHub',
     destrava: 'O Ronda fica sabendo quando uma biblioteca que o seu sistema usa tem uma falha conhecida, e diz se ela alcança o seu sistema ou não.',
     le: 'A lista dos alertas de dependência do repositório (Dependabot), pelo comando `gh` que você já usa, com a sua conta do GitHub. Só leitura.',
@@ -59,6 +113,7 @@ export const CONEXOES: readonly DefinicaoDaConexao[] = [
   {
     id: 'auditoria-de-pacotes',
     tipo: 'bibliotecas',
+    fonte: 'computador',
     nome: 'Auditoria do gerenciador de pacotes',
     destrava: 'A mesma resposta sobre bibliotecas com falha conhecida, sem depender do GitHub: usa a auditoria do gerenciador de pacotes que o projeto já tem.',
     le: 'O comando de auditoria do gerenciador de pacotes do próprio projeto (por exemplo, `npm audit`). Ele manda a lista das bibliotecas e versões do projeto ao registro de pacotes que o projeto já usa e recebe as falhas conhecidas. Nada é instalado.',
@@ -69,6 +124,7 @@ export const CONEXOES: readonly DefinicaoDaConexao[] = [
   {
     id: 'alertas-de-segredo',
     tipo: 'segredos',
+    fonte: 'github',
     nome: 'Alertas de segredo do GitHub',
     destrava: 'O Ronda fica sabendo quando uma chave ou senha foi parar no repositório, onde ela está e se ainda vale, sem nunca guardar o valor dela.',
     le: 'A lista dos alertas de segredo do repositório (secret scanning), pelo comando `gh`, com a sua conta do GitHub, pedindo ao GitHub que não mande o valor. Só leitura; o valor do segredo nunca é gravado nem mostrado.',
@@ -80,6 +136,7 @@ export const CONEXOES: readonly DefinicaoDaConexao[] = [
   {
     id: 'historico-do-git',
     tipo: 'segredos',
+    fonte: 'computador',
     nome: 'Histórico do git',
     destrava: 'Achar a chave ou a senha que saiu do código mas continua no histórico, ao alcance de quem tem o repositório.',
     le: 'O histórico do git deste computador (os commits que ele já tem), para achar onde um segredo entrou. Não usa a rede. Se uma ferramenta de varredura de segredos já estiver instalada, o Claude pode usá-la; nada é instalado.',
@@ -90,6 +147,7 @@ export const CONEXOES: readonly DefinicaoDaConexao[] = [
   {
     id: 'provedor',
     tipo: 'ar',
+    fonte: 'provedor',
     nome: 'O que está ligado no provedor',
     destrava:
       'Ver o que existe de fato no ar e não está no repositório: função, gatilho ou tarefa agendada criada direto no provedor, proteção de tabela desligada, e as configurações de cadastro, login e limites que só existem no painel dele.',
@@ -102,6 +160,7 @@ export const CONEXOES: readonly DefinicaoDaConexao[] = [
   {
     id: 'visao-de-fora',
     tipo: 'fora',
+    fonte: 'site',
     nome: 'O sistema visto de fora',
     destrava: 'Saber o que um desconhecido vê no seu sistema publicado, sem conta: proteção do navegador que falta, arquivo que não devia estar acessível, chave no código entregue ao navegador, erro que entrega detalhe interno.',
     le: `Poucas páginas e arquivos públicos do seu próprio sistema (no máximo ${TETO_DA_VISAO_DE_FORA} requisições, só leitura, sem conta), feitas pelo Claude e só depois do seu sim para as comprovações.`,
@@ -116,6 +175,8 @@ export const PEDIDO_DAS_CONEXOES = 'Ronda, o que as minhas conexões dizem?';
 
 export const IDS_DAS_CONEXOES: readonly string[] = CONEXOES.map((c) => c.id);
 export const definicaoDe = (id: string): DefinicaoDaConexao | undefined => CONEXOES.find((c) => c.id === id);
+/** As conexões de uma fonte, na ordem em que foram definidas. */
+export const conexoesDaFonte = (fonte: FonteDaConexao): DefinicaoDaConexao[] => CONEXOES.filter((c) => c.fonte === fonte);
 
 export const ESTADOS_DA_CONEXAO = ['ligada', 'desligada', 'nao-se-aplica'] as const;
 export type EstadoDaConexao = (typeof ESTADOS_DA_CONEXAO)[number];
@@ -558,6 +619,66 @@ export function resumoDaLeitura(l: Leitura): string {
   return `${plural(l.requisicoes, 'requisição', 'requisições')} (o teto é ${TETO_DA_VISAO_DE_FORA}): ${expostos.length ? `${plural(expostos.length, 'coisa exposta', 'coisas expostas')} (${achados.join(', ')})` : 'nada exposto no que foi olhado'}`;
 }
 
+/**
+ * O que a leitura disse, em frases curtas e sem o id de achado nenhum (no painel, as vulnerabilidades ligadas à
+ * conexão aparecem à parte, com o link para o cartão): quantos vieram, quantos alcançam o sistema, quantos ficaram só
+ * contados e quantos falta avaliar; quantos segredos; quantas requisições e quantas coisas estavam expostas.
+ */
+export function fatosDaLeitura(l: Leitura): string[] {
+  if (l.tipo === 'bibliotecas') {
+    if (!l.alertas.length) return ['Nenhum alerta aberto'];
+    const conta = (a: Alcance) => l.alertas.filter((x) => x.alcance === a).length;
+    return [
+      plural(l.alertas.length, 'alerta aberto', 'alertas abertos'),
+      conta('alcanca') ? `${plural(conta('alcanca'), 'alcança', 'alcançam')} o seu sistema` : 'nenhum alcança o seu sistema',
+      conta('sem-alcance') ? `${plural(conta('sem-alcance'), 'ficou só contado', 'ficaram só contados')}, com o porquê` : '',
+      conta('a-avaliar') ? `${plural(conta('a-avaliar'), 'falta', 'faltam')} avaliar` : '',
+    ].filter(Boolean);
+  }
+  if (l.tipo === 'segredos') {
+    if (!l.segredos.length) return ['Nenhuma chave ou senha encontrada'];
+    const comAchado = l.segredos.filter((s) => s.achado).length;
+    const validos = l.segredos.filter((s) => s.valido === 'sim').length;
+    const fora = l.segredos.length - comAchado;
+    return [
+      plural(l.segredos.length, 'chave ou senha encontrada', 'chaves ou senhas encontradas'),
+      comAchado ? plural(comAchado, 'virou vulnerabilidade', 'viraram vulnerabilidade') : 'nenhuma virou vulnerabilidade',
+      validos ? `${plural(validos, 'ainda vale', 'ainda valem')}, segundo a fonte` : '',
+      fora ? `${plural(fora, 'ficou só contada', 'ficaram só contadas')}, com o porquê` : '',
+    ].filter(Boolean);
+  }
+  if (l.tipo === 'ar') {
+    const conta = (d: Diferenca) => l.itens.filter((i) => i.diferenca === d).length;
+    const diferencas = [
+      conta('so-no-ar') ? `${plural(conta('so-no-ar'), 'coisa existe', 'coisas existem')} no ar e não no repositório` : '',
+      conta('difere') ? `${plural(conta('difere'), 'está diferente', 'estão diferentes')} no ar` : '',
+      conta('so-no-provedor') ? `${plural(conta('so-no-provedor'), 'configuração só existe', 'configurações só existem')} no painel do provedor` : '',
+      conta('aviso') ? plural(conta('aviso'), 'aviso de segurança do provedor', 'avisos de segurança do provedor') : '',
+    ].filter(Boolean);
+    return [`Comparado com o repositório: ${l.comparado}`, ...(diferencas.length ? diferencas : ['o que está no ar bate com o repositório'])];
+  }
+  const expostos = l.itens.filter((i) => i.resultado === 'exposto').length;
+  return [`${plural(l.requisicoes, 'requisição', 'requisições')} ao seu sistema (o teto é ${TETO_DA_VISAO_DE_FORA})`, expostos ? plural(expostos, 'coisa exposta', 'coisas expostas') : 'nada exposto no que foi olhado'];
+}
+
+/**
+ * O que virou vulnerabilidade numa leitura: o id do achado e o que a fonte disse dele (a biblioteca e a versão, o que
+ * é o segredo e onde está, o que estava exposto). Um achado citado por mais de um item aparece uma vez, com tudo.
+ */
+export function achadosDaLeitura(l: Leitura): Array<{ achado: string; origem: string[] }> {
+  const itens: Array<[string | undefined, string]> =
+    l.tipo === 'bibliotecas'
+      ? l.alertas.map((a) => [a.achado, `${a.pacote}${a.versao ? ` ${a.versao}` : ''}${a.id ? ` (${a.id})` : ''}`])
+      : l.tipo === 'segredos'
+        ? l.segredos.map((s) => [s.achado, `${s.tipo}${s.arquivo ? `, em ${s.arquivo}` : ''}`])
+        : l.tipo === 'ar'
+          ? l.itens.map((i) => [i.achado, `${i.tipo ? `${i.tipo} ` : ''}${i.nome}: ${i.nota}`])
+          : l.itens.map((i) => [i.achado, `${i.nome}: ${i.nota}`]);
+  const porAchado = new Map<string, string[]>();
+  for (const [achado, origem] of itens) if (achado) porAchado.set(achado, [...(porAchado.get(achado) ?? []), origem]);
+  return [...porAchado].map(([achado, origem]) => ({ achado, origem }));
+}
+
 /** O que ficou só contado, com o porquê de cada um: o painel mostra numa lista fechada, nunca como vulnerabilidade. */
 export function soContados(l: Leitura): string[] {
   if (l.tipo === 'bibliotecas') return l.alertas.filter((a) => a.alcance !== 'alcanca').map((a) => `${a.pacote}${a.versao ? ` ${a.versao}` : ''}${a.id ? ` (${a.id})` : ''}: ${a.alcance === 'a-avaliar' ? 'ainda por avaliar' : (a.porque ?? 'sem alcance')}`);
@@ -611,6 +732,20 @@ export function situacaoDasConexoes(conexoes: Record<string, RegistroDaConexao>,
     const vencida = def.id === 'historico-do-git' && daParaComparar ? !mesmoCommit(commitDoAr!, registro.leitura.commit!) : dias >= DIAS_DA_LEITURA;
     return { def, registro, situacao: 'ligada', dias, ...(vencida ? { aFazer: 'ler-de-novo' as const } : {}) };
   });
+}
+
+/**
+ * De que conexão veio cada achado: a primeira, na ordem das conexões, que segue ligada e cuja leitura o cita. É o que
+ * o `conexoes.json` já guarda (o item da leitura que cita o achado); o achado não leva a origem. A conexão que
+ * desligou depois, ou cuja leitura nova não cita mais o achado, deixa de ser a origem dele.
+ */
+export function origemDosAchados(s: readonly ConexaoEmDia[]): Map<string, DefinicaoDaConexao> {
+  const origem = new Map<string, DefinicaoDaConexao>();
+  for (const c of s) {
+    if (c.situacao !== 'ligada' || !c.registro?.leitura) continue;
+    for (const { achado } of achadosDaLeitura(c.registro.leitura)) if (!origem.has(achado)) origem.set(achado, c.def);
+  }
+  return origem;
 }
 
 /** As conexões que pedem algo agora. */

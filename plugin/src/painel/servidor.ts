@@ -123,7 +123,9 @@ export async function desligarPainel(p: Projeto, a: { registro: RegistroDoPainel
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// O script da página ao vivo (servido em <chave>/painel.js; a CSP só deixa rodar o que vem do próprio servidor)
+// O script da página ao vivo (servido em <chave>/painel.js; a CSP só deixa rodar o que vem do próprio servidor).
+// As abas não dependem dele (são CSS, como na foto): ele só cuida de a atualização não tirar a pessoa da aba em que
+// está.
 
 export const SCRIPT_AO_VIVO = `'use strict';
 (() => {
@@ -146,18 +148,51 @@ export const SCRIPT_AO_VIVO = `'use strict';
     botao.disabled = true;
     mostrar(DESLIGADO, true);
   };
-  // Troca o conteúdo e reabre o que estava aberto.
+  // Troca o conteúdo e deixa a pessoa onde estava: reabre o que estava aberto, e mantém a aba, a rolagem e o foco.
   const trocar = (html) => {
     const abertos = [...conteudo.querySelectorAll('details[open][data-id]')].map((d) => d.getAttribute('data-id'));
-    conteudo.innerHTML = html;
+    const x = window.scrollX;
+    const y = window.scrollY;
+    const foco = document.activeElement;
+    const aba = foco && foco.dataset ? foco.dataset.aba : undefined;
+    const novo = document.createElement('div');
+    novo.innerHTML = html;
+    // A aba aberta é o alvo do endereço (#conexoes, #achado-F-001), e o navegador só escolhe o alvo quando navega: um
+    // elemento novo com o mesmo id não passa a ser o alvo. Por isso o elemento que é o alvo continua o mesmo, com os
+    // atributos e o conteúdo novos, e entra no lugar do novo.
+    const alvo = conteudo.querySelector(':target');
+    const par = alvo && alvo.id ? novo.querySelector('#' + CSS.escape(alvo.id)) : null;
+    if (par && par.tagName === alvo.tagName) {
+      for (const a of [...alvo.attributes]) alvo.removeAttribute(a.name);
+      for (const a of [...par.attributes]) alvo.setAttribute(a.name, a.value);
+      alvo.replaceChildren(...par.childNodes);
+      par.replaceWith(alvo);
+    }
+    conteudo.replaceChildren(...novo.childNodes);
     for (const id of abertos) {
       const d = conteudo.querySelector('details[data-id="' + CSS.escape(id) + '"]');
       if (d) d.open = true;
+    }
+    const devolver = () => {
+      const f = foco === alvo ? alvo : aba ? conteudo.querySelector('.aba[data-aba="' + CSS.escape(aba) + '"]') : null;
+      if (f && f.isConnected) f.focus({ preventScroll: true });
+      window.scrollTo(x, y);
+    };
+    devolver();
+    // Se mesmo assim o alvo se perdeu (o navegador o esqueceu na troca) e o destino do endereço existe, o endereço é
+    // aplicado de novo. Isso rola a página e leva o foco, e os dois voltam para onde estavam em seguida.
+    const destino = location.hash.length > 1 ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null;
+    if (destino && !destino.matches(':target')) {
+      location.replace(location.hash);
+      setTimeout(devolver, 0);
+      requestAnimationFrame(devolver);
     }
   };
   const atualizar = async () => {
     if (buscando || desligado) return;
     buscando = true;
+    // O botão desligado perde o foco: quem atualizou pelo teclado o recebe de volta no fim.
+    const noBotao = document.activeElement === botao;
     botao.disabled = true;
     mostrar(BUSCANDO, false);
     try {
@@ -171,7 +206,10 @@ export const SCRIPT_AO_VIVO = `'use strict';
     } finally {
       ultima = Date.now();
       buscando = false;
-      if (!desligado) botao.disabled = false;
+      if (!desligado) {
+        botao.disabled = false;
+        if (noBotao && (!document.activeElement || document.activeElement === document.body)) botao.focus({ preventScroll: true });
+      }
     }
   };
   const seVenceu = () => {

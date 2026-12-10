@@ -1,5 +1,5 @@
 // As conexões: o registro do que as fontes de fora dizem, o alcance de cada alerta, o segredo sem o valor, o que só
-// existe no ar, a visão de fora dentro do teto, e o bloco do painel.
+// existe no ar, a visão de fora dentro do teto, e a aba do painel (o agrupamento por fonte está em test/abas.test.ts).
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -354,7 +354,7 @@ test('o bloco do painel: a conexão desligada diz o que destrava e o que a pesso
   // Antes de qualquer verificação, o bloco é uma linha só, com a frase pronta.
   assert.equal(antes.conexoes.verificadas, false);
   const curto = paginaDaSituacao(antes);
-  assert.match(curto, new RegExp(`<h2>${TITULO_DAS_CONEXOES}</h2>`));
+  assert.match(curto, new RegExp(`<h2 id="t-conexoes">${TITULO_DAS_CONEXOES}</h2>`));
   assert.match(curto, /Ronda, o que as minhas conexões dizem\?/);
   assert.doesNotMatch(curto, /data-id="conexao:/);
 
