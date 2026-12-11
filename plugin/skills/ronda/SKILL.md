@@ -594,9 +594,9 @@ voltar para a aba em que a pessoa está. Diga à pessoa em qual está o que ela 
   regras do negócio e as vulnerabilidades que a inspeção encontrou, cada uma no seu cartão, e uma linha de resumo
   de cada uma das outras duas abas.
 - **Conexões:** um cartão por serviço (o GitHub, o provedor do banco, a hospedagem, este computador, o site
-  publicado), que abre e fecha e vem sempre fechado. Fechado, uma linha: a logo, o nome, a situação ("1 de 3 ligadas
-  · 1 vulnerabilidade aberta") e um selo só (vulnerabilidade aberta, fora do normal, dentro do normal, falta ligar,
-  leitura antiga: a que tem sete dias ou mais). Aberto, dois blocos: "Ligado", uma linha por leitura (o nome, há
+  publicado), que abre e fecha e vem sempre fechado. Fechado, uma linha: a logo, o nome, a situação ("1 ligada ·
+  faltam 2 · 1 vulnerabilidade aberta") e um selo só (vulnerabilidade crítica, alta ou aberta; fora do normal; dentro do
+  normal; falta ligar; leitura antiga, a que tem sete dias ou mais). Aberto, dois blocos: "Ligado", uma linha por leitura (o nome, há
   quanto tempo foi lida e até três números), que abre para os sinais de "Segurança e abuso" e, abaixo, os de "Saúde
   do sistema", cada um com o valor e a faixa normal ao lado, e para as vulnerabilidades que vieram dela, cada uma
   com o cartão completo e a frase para pedir o conserto; e "Falta ligar", com o que falta e a frase para pedir. Os

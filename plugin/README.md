@@ -187,8 +187,8 @@ Como funciona:
   com a data, até você pedir "Ronda, leia as conexões".
 
 **No painel, a aba Conexões** tem um cartão por serviço, todos fechados. Fechado, uma linha: a logo, o nome do
-serviço, a situação em poucas palavras ("1 de 3 ligadas · 1 vulnerabilidade aberta") e um selo só (vulnerabilidade
-aberta, fora do normal, dentro do normal, falta ligar ou leitura antiga). Aberto, dois blocos. **Ligado**: uma linha
+serviço, a situação em poucas palavras ("1 ligada · faltam 2 · 1 vulnerabilidade aberta") e um selo só (vulnerabilidade
+crítica, alta ou aberta; fora do normal; dentro do normal; falta ligar; ou leitura antiga). Aberto, dois blocos. **Ligado**: uma linha
 por leitura (o nome, há quanto tempo foi lida e até três números), que abre para os sinais de "Segurança e abuso" em
 cima e os de "Saúde do sistema" embaixo, cada um com o valor e a faixa normal ao lado, e para as vulnerabilidades
 que vieram dali, cada uma com o cartão completo (gravidade, risco, como corrigir e a frase pronta) e a frase para

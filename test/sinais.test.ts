@@ -580,7 +580,7 @@ test('a aba Conexões com zero, uma e várias conexões: um cartão por serviço
   assert.deepEqual(s.conexoes.conectadas.map((c) => [c.id, c.selo, c.abertas, c.foraDoNormal]), [['banco-gerenciado', 'vulnerabilidades', 1, 1], ['protecao-na-borda', 'fora', 0, 1], ['hospedagem', 'normal', 0, 0]]);
   // A ordem dos cartões: com vulnerabilidade aberta, depois com sinal fora do normal, depois o normal. Um selo em cada.
   assert.deepEqual(cartoes(html), [
-    ['banco-gerenciado', '1 ligada · 1 vulnerabilidade aberta (crítica) · 1 sinal fora do normal', 'st-vulneravel=Vulnerabilidade aberta;', '', 'fechado'],
+    ['banco-gerenciado', '1 ligada · 1 vulnerabilidade aberta · 1 sinal fora do normal', 'st-vulneravel=Vulnerabilidade crítica;', '', 'fechado'],
     ['protecao-na-borda', '1 ligada · 1 sinal fora do normal', 'st-aviso=Fora do normal;', '', 'fechado'],
     ['hospedagem', '1 ligada · dentro do normal', 'st-limpa=Dentro do normal;', '', 'fechado'],
   ]);
@@ -647,7 +647,7 @@ test('a aba Conexões com zero, uma e várias conexões: um cartão por serviço
   assert.equal(s.conexoes.foraDoNormal.length, 0);
   assert.doesNotMatch(html, /data-id="fora-do-normal"|class="sinal fora"|class="lt-num fora"|class="e-fora"/);
   assert.ok(!secao(html, 'conexoes').includes(FORA_DO_NORMAL_NAO_E_VULNERABILIDADE));
-  assert.deepEqual(cartoes(html).map((c) => [c[0], c[1]]), [['banco-gerenciado', '1 ligada · 1 vulnerabilidade aberta (crítica)'], ['hospedagem', '1 ligada · dentro do normal'], ['protecao-na-borda', '1 ligada · dentro do normal']]);
+  assert.deepEqual(cartoes(html).map((c) => [c[0], c[1]]), [['banco-gerenciado', '1 ligada · 1 vulnerabilidade aberta'], ['hospedagem', '1 ligada · dentro do normal'], ['protecao-na-borda', '1 ligada · dentro do normal']]);
   assert.deepEqual(rotulos(html), ['', '1 aberta · crítica', '']);
 });
 

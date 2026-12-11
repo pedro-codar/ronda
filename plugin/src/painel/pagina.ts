@@ -455,17 +455,21 @@ export const ROTULO_DO_SERVICO: Record<Exclude<SeloDoServico, 'vulnerabilidades'
 };
 const CLASSE_DO_SERVICO: Record<SeloDoServico, string> = { vulnerabilidades: 'st-vulneravel', fora: 'st-aviso', 'nao-leu': 'st-nunca', antiga: 'st-nunca', 'nao-lida': 'st-nunca', normal: 'st-limpa', 'sem-base': 'st-nunca', falta: 'st-falta' };
 
-/** A frase de situação do cartão de um serviço: quantas leituras estão ligadas e o que pede atenção. */
+/** O selo do serviço com vulnerabilidade aberta diz a mais grave: é a primeira coisa que o olho pega no cartão fechado. */
+export const seloDaVulnerabilidade = (s: Pick<ServicoNoPainel, 'abertas' | 'criticas' | 'altas'>): string =>
+  s.criticas ? 'Vulnerabilidade crítica' : s.altas ? 'Vulnerabilidade alta' : s.abertas === 1 ? 'Vulnerabilidade aberta' : 'Vulnerabilidades abertas';
+
+/** A frase de situação do cartão de um serviço: quantas leituras estão ligadas, quantas faltam e o que pede atenção. */
 export function fraseDoServico(s: ServicoNoPainel): string {
   const ligadas = s.ligadas.length;
   if (!ligadas) return `nada ligado ainda · ${s.falta.some((f) => f.pronta) ? 'dá para conectar agora' : 'falta um passo antes'}`;
-  const total = ligadas + s.falta.length;
-  const conta = s.falta.length ? `${ligadas} de ${total} ligadas` : plural(ligadas, 'ligada', 'ligadas');
+  // O que falta ligar vem dito por extenso ("faltam 2"): ninguém precisa fazer a conta de "1 de 3".
+  const faltam = s.falta.length;
+  const conta = `${plural(ligadas, 'ligada', 'ligadas')}${faltam ? ` · ${faltam === 1 ? 'falta 1' : `faltam ${faltam}`}` : ''}`;
   const fora = s.foraDoNormal ? plural(s.foraDoNormal, 'sinal fora do normal', 'sinais fora do normal') : '';
   const antiga = s.ligadas.find((c) => c.antiga);
-  // A mais grave das vulnerabilidades em aberto, para o cartão fechado já dizer o tamanho do problema.
-  const so = s.abertas === 1;
-  const graves = s.criticas ? (so ? 'crítica' : plural(s.criticas, 'crítica', 'críticas')) : s.altas ? (so ? 'alta' : plural(s.altas, 'alta', 'altas')) : '';
+  // A gravidade de uma só está no selo; de várias, a frase diz quantas são as mais graves.
+  const graves = s.abertas > 1 ? (s.criticas ? plural(s.criticas, 'crítica', 'críticas') : s.altas ? plural(s.altas, 'alta', 'altas') : '') : '';
   const estado =
     s.selo === 'vulnerabilidades'
       ? [`${plural(s.abertas, 'vulnerabilidade aberta', 'vulnerabilidades abertas')}${graves ? ` (${graves})` : ''}`, fora].filter(Boolean).join(' · ')
@@ -493,7 +497,7 @@ export function fraseDoServico(s: ServicoNoPainel): string {
  * pedir). Vem sempre fechado.
  */
 function servico(s: ServicoNoPainel): string {
-  const selo = s.selo === 'vulnerabilidades' ? (s.abertas === 1 ? 'Vulnerabilidade aberta' : 'Vulnerabilidades abertas') : ROTULO_DO_SERVICO[s.selo];
+  const selo = s.selo === 'vulnerabilidades' ? seloDaVulnerabilidade(s) : ROTULO_DO_SERVICO[s.selo];
   const ligado = s.ligadas.length ? `<div class="svc-bloco" data-id="ligado:${esc(s.id)}"><h3>Ligado</h3>${s.ligadas.map(leitura).join('\n')}</div>` : '';
   const falta = s.falta.length ? `<div class="svc-bloco" data-id="falta-ligar:${esc(s.id)}"><h3>Falta ligar</h3><ul class="faltas">${s.falta.map(faltaLigar).join('')}</ul></div>` : '';
   return `<details class="svc${s.ligadas.length ? '' : ' leve'}" id="${ancoraDoServico(s.id)}" data-id="servico:${esc(s.id)}">
@@ -876,7 +880,7 @@ const CSS = `
   li.sinal { padding:4px 0; align-items:baseline; } li.sinal .s-nome { overflow-wrap:anywhere; }
   .s-dados { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 20px; align-items:baseline; min-width:0; } .s-valor { font-weight:600; } .s-faixa { grid-column:2 / 4; color:var(--apagado); font-size:13px; }
   details.ver-todos { border-top:0; padding-top:0; } .cx-resto { display:grid; gap:10px; padding-top:6px; }
-  .cx-vulns { display:grid; gap:8px; } .cx-vulns > ul.lista { list-style:none; padding-left:0; margin:0; display:grid; gap:8px; } .cx-cartao { display:grid; gap:2px; } .cx-origem { padding:0 2px; }
+  .cx-vulns { display:grid; gap:8px; } .cx-vulns > ul.lista { list-style:none; padding-left:0; margin:0; display:grid; gap:8px; } .cx-cartao { display:grid; gap:2px; } .cx-origem { padding:0; }
   .cx-vulns a, ul.fech a { text-decoration:none; } .cx-vulns a:hover { text-decoration:underline; }
   .conexoes .pedido { border:0; background:none; padding:0; border-radius:0; font-size:inherit; } .conexoes .pedido b { color:var(--apagado); font-size:13px; font-weight:400; align-self:baseline; }
   .conexoes .st-aviso { color:var(--ambar-t); }
@@ -885,7 +889,7 @@ const CSS = `
   .cx-pe { display:grid; gap:6px; } .sugestoes > h3 { color:var(--cinza-t); }
   @media (max-width:640px) {
     details.svc > summary { grid-template-columns:auto minmax(0,1fr) 10px; padding:12px 14px 12px 12px; } details.svc > summary > .status { grid-column:2; justify-self:start; }
-    details.svc > summary::after { grid-row:1; grid-column:3; }
+    details.svc > summary::after { grid-row:1; grid-column:3; } .svc-frase { flex-basis:100%; }
     .svc-corpo { padding:0 14px 14px 12px; }
     details.lt > summary { grid-template-columns:minmax(0,1fr) 10px; } .lt-nums { grid-column:1 / -1; grid-row:2; grid-template-columns:1fr; gap:2px; }
     .lt-num { grid-template-columns:minmax(0,1fr) auto; gap:0 12px; align-items:baseline; } .lt-num b { order:2; text-align:right; }

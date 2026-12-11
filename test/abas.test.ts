@@ -326,7 +326,7 @@ test('a vulnerabilidade que veio de uma conexão: o cartão completo na aba Cone
   assert.deepEqual(s.conexoes.conectadas.map((c) => [c.id, c.selo, Boolean(c.pedidoDeConserto)]), [['auditoria-de-pacotes', 'vulnerabilidades', true], ['historico-do-git', 'vulnerabilidades', true]]);
   // As duas leituras são do mesmo serviço: um cartão só, com as duas dentro. E tudo vem fechado, também com vulnerabilidade.
   assert.deepEqual(servicos(html), [
-    ['este-computador', '2 ligadas · 2 vulnerabilidades abertas (1 crítica)', 'st-vulneravel=Vulnerabilidades abertas;', '', 'fechado'],
+    ['este-computador', '2 ligadas · 2 vulnerabilidades abertas (1 crítica)', 'st-vulneravel=Vulnerabilidade crítica;', '', 'fechado'],
     ['github', 'nada ligado ainda · falta um passo antes', 'st-falta=Falta ligar;', 'leve', 'fechado'],
   ]);
   assert.deepEqual(leituras(doServico(html, 'este-computador')), [['auditoria-de-pacotes', false], ['historico-do-git', false]]);
@@ -338,7 +338,7 @@ test('a vulnerabilidade que veio de uma conexão: o cartão completo na aba Cone
   assert.equal(vezes(html, `id="achado-${p.biblioteca}"`), 1);
   assert.ok(grupo(html, 'alertas-de-biblioteca').includes(`id="achado-${p.biblioteca}"`));
   // O GitHub passou a ter uma leitura ligada e outra por ligar: as duas dentro do mesmo cartão, que sobe para os ligados (depois do serviço que tem a vulnerabilidade crítica).
-  assert.deepEqual(servicos(html).map((x) => [x[0], x[1], x[3]]), [['este-computador', '2 ligadas · 1 vulnerabilidade aberta (crítica)', ''], ['github', '1 de 2 ligadas · 1 vulnerabilidade aberta (alta)', '']]);
+  assert.deepEqual(servicos(html).map((x) => [x[0], x[1], x[3]]), [['este-computador', '2 ligadas · 1 vulnerabilidade aberta', ''], ['github', '1 ligada · falta 1 · 1 vulnerabilidade aberta', '']]);
   assert.equal(vezes(secao(html, 'conexoes'), 'id="servico-github"'), 1);
   assert.ok(doServico(html, 'github').includes('<div class="svc-bloco" data-id="ligado:github"><h3>Ligado</h3>') && doServico(html, 'github').includes('<div class="svc-bloco" data-id="falta-ligar:github"><h3>Falta ligar</h3>'));
   assert.ok(grupo(html, 'auditoria-de-pacotes').includes(`<li><a href="#achado-${p.biblioteca}"><span class="fid">${p.biblioteca}</span> O comprovante enviado passa por uma biblioteca com falha conhecida</a> <span class="pequeno">· o cartão dela está em “Alertas de biblioteca do GitHub”, nesta aba</span>`));
@@ -409,7 +409,7 @@ test('a aba Conexões mostra só o que está conectado, um cartão por serviço 
   // Um cartão por serviço: as duas leituras ligadas são deste computador; as duas do GitHub, desligadas, ficam num
   // cartão só, mais leve, em "Dá para conectar". Cada cabeçalho tem um selo, e nenhum cartão vem aberto.
   assert.deepEqual(servicos(html), [
-    ['este-computador', '2 ligadas · 1 vulnerabilidade aberta (alta)', 'st-vulneravel=Vulnerabilidade aberta;', '', 'fechado'],
+    ['este-computador', '2 ligadas · 1 vulnerabilidade aberta', 'st-vulneravel=Vulnerabilidade alta;', '', 'fechado'],
     ['github', 'nada ligado ainda · falta um passo antes', 'st-falta=Falta ligar;', 'leve', 'fechado'],
   ]);
   for (const x of servicos(html)) assert.equal(vezes(x[2]!, ';'), 1, x[0]);
@@ -482,7 +482,7 @@ test('as sugestões: a receita conhecida desligada vira uma linha de "Falta liga
   html = paginaDaSituacao(s);
   aba = secao(html, 'conexoes');
   assert.ok(!aba.includes(`id="achado-${chave}"`) && secao(html, 'painel').includes(`id="achado-${chave}"`));
-  assert.deepEqual(servicos(html).map((x) => [x[0], x[1]]), [['este-computador', '1 ligada · 1 vulnerabilidade aberta (alta)'], ['github', 'nada ligado ainda · falta um passo antes']]);
+  assert.deepEqual(servicos(html).map((x) => [x[0], x[1]]), [['este-computador', '1 ligada · 1 vulnerabilidade aberta'], ['github', 'nada ligado ainda · falta um passo antes']]);
   assert.ok(!doServico(html, 'este-computador').includes('Histórico do git'));
   // O que está gravado em .ronda/ das receitas conhecidas não mudou de formato.
   assert.deepEqual(Object.keys(lerConexoes(join(p.dados, 'conexoes.json'))['alertas-de-segredo']!).sort(), ['estado', 'motivo', 'visto_em']);
