@@ -171,7 +171,8 @@ Como funciona:
 - **Quem decide o "fora do normal" é o Ronda, não a opinião de quem leu.** Com um limite que você aprovou ("até
   85%"), fora é passar do limite. Sem limite, ele compara com as leituras anteriores, guardadas no projeto: o valor
   de costume é a mediana das até 12 últimas (uma por dia), e fora do normal é passar do dobro dele ou cair abaixo da
-  metade. Com menos de quatro leituras anteriores, o painel diz "ainda sem base de comparação".
+  metade (o que vive perto de zero só avisa para cima). Com menos de quatro leituras anteriores, o painel diz "ainda
+  sem base de comparação".
 - **Número fora do normal é um aviso, não uma vulnerabilidade.** Ele aparece na faixa do topo do painel e na
   conexão; não entra no placar. Só vira suspeita quando o Claude acha, no seu sistema, a evidência do que o número
   indica.

@@ -72,7 +72,9 @@ export const sinalDeEstado = (s: Pick<SinalDaReceita, 'normal'>): boolean => ehE
 
 export const ID_DE_SINAL = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** Um e-mail ou um endereço de rede dentro de um texto: o sinal é contagem, percentual ou estado, nunca quem ou de onde. */
-const EMAIL_OU_ENDERECO = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|\b\d{1,3}(?:\.\d{1,3}){3}\b|\b(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{1,4}\b/i;
+export const EMAIL_OU_ENDERECO = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|\b\d{1,3}(?:\.\d{1,3}){3}\b|\b(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{1,4}\b|\b(?=[0-9a-f:]*\d)(?:[0-9a-f]{1,4}:){1,6}:[0-9a-f]{1,4}\b/i;
+/** O id que é nome de coisa que todo objeto já tem ("constructor"): não vira chave de arquivo. */
+export const idReservado = (id: string): boolean => id in Object.prototype;
 
 const texto = (x: unknown): x is string => typeof x === 'string' && x.trim().length > 0;
 const curto = (x: string, limite: number): string => {
@@ -100,6 +102,7 @@ export function conferirSinaisDaReceita(raw: unknown, temSegredo: (x: string) =>
     const antes = p.length;
     const id = typeof s.id === 'string' ? s.id.trim() : '';
     if (!ID_DE_SINAL.test(id) || id.length > 40) p.push(`${onde}: "id" é o nome curto do sinal, em minúsculas com hífen ("espaco-do-banco").`);
+    else if (temSegredo(id) || idReservado(id)) p.push(`${onde}: esse "id" não pode ser usado (parece uma chave, ou é uma palavra reservada). Use o nome curto do sinal ("espaco-do-banco").`);
     else if (vistos.has(id)) p.push(`${onde}: o id "${id}" está repetido.`);
     vistos.add(id);
     for (const campo of ['nome', 'como_ler'] as const) if (!texto(s[campo])) p.push(`${onde}: falta "${campo}"${campo === 'nome' ? ' (em linguagem de negócio: "Espaço usado do banco")' : ' (qual leitura fazer para obter o valor)'}.`);
@@ -200,7 +203,7 @@ export function conferirValores(receita: readonly SinalDaReceita[], raw: unknown
   const em = agora.toISOString();
   const leituras: Record<string, LeituraDoSinal> = {};
   const demais = Object.keys(v).filter((k) => !ids.includes(k));
-  if (demais.length) p.push(`${demais.length === 1 ? 'tem um sinal que não está' : `tem ${demais.length} sinais que não estão`} na receita aprovada${demais.every((k) => ID_DE_SINAL.test(k) && k.length <= 40) ? ` (${demais.join(', ')})` : ''}. A leitura traz só os sinais da receita; para acrescentar um, proponha a receita de novo à pessoa ("conexao conecta").`);
+  if (demais.length) p.push(`${demais.length === 1 ? 'tem um sinal que não está' : `tem ${demais.length} sinais que não estão`} na receita aprovada${demais.every((k) => ID_DE_SINAL.test(k) && k.length <= 40 && !temSegredo(k)) ? ` (${demais.join(', ')})` : ''}. A leitura traz só os sinais da receita; para acrescentar um, proponha a receita de novo à pessoa ("conexao conecta").`);
   for (const s of receita) {
     const x = v[s.id];
     const onde = `sinais.${s.id}`;
@@ -225,20 +228,27 @@ export function conferirValores(receita: readonly SinalDaReceita[], raw: unknown
   return p.length ? { leituras: {}, problemas: p } : { leituras, problemas: [] };
 }
 
-const diaDe = (iso: string): string => iso.slice(0, 10);
+/** O dia de uma leitura, no relógio de quem usa (a hora local da máquina). */
+const diaDe = (iso: string): string => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso.slice(0, 10) : `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+};
 
 /**
  * Junta uma leitura nova ao histórico de uma conexão. As leituras do mesmo dia contam como uma (fica a última), para
- * a base de comparação não se formar numa tarde; ficam as TETO_DO_HISTORICO mais novas de cada sinal. O sinal que saiu
- * da receita sai do histórico; o que mudou de número para estado (ou o contrário) recomeça.
+ * a base de comparação não se formar numa tarde; ficam as TETO_DO_HISTORICO mais novas de cada sinal. O "não deu para
+ * ler" não apaga o valor lido no mesmo dia: só troca o "não deu" anterior daquele dia. O sinal que saiu da receita sai
+ * do histórico; o que mudou de número para estado (ou o contrário) recomeça.
  */
 export function juntarLeituras(antes: Record<string, LeituraDoSinal[]> | undefined, receita: readonly SinalDaReceita[], novas: Record<string, LeituraDoSinal>): Record<string, LeituraDoSinal[]> {
   const out: Record<string, LeituraDoSinal[]> = {};
   for (const s of receita) {
     const mesmoTipo = (l: LeituraDoSinal) => 'nao_deu' in l || (typeof l.valor === 'string') === sinalDeEstado(s);
     const nova = novas[s.id];
-    const guardadas = (antes?.[s.id] ?? []).filter(mesmoTipo);
-    out[s.id] = (nova ? [...guardadas.filter((l) => diaDe(l.em) !== diaDe(nova.em)), nova] : guardadas).slice(-TETO_DO_HISTORICO);
+    const brutas = antes && Object.hasOwn(antes, s.id) && Array.isArray(antes[s.id]) ? antes[s.id]! : [];
+    const guardadas = brutas.filter(mesmoTipo);
+    const sai = (l: LeituraDoSinal) => Boolean(nova) && diaDe(l.em) === diaDe(nova!.em) && (!('nao_deu' in nova!) || 'nao_deu' in l);
+    out[s.id] = (nova ? [...guardadas.filter((l) => !sai(l)), nova] : guardadas).slice(-TETO_DO_HISTORICO);
   }
   return out;
 }
@@ -262,16 +272,16 @@ export interface Juizo {
   em?: string;
 }
 
-/** O número como a pessoa lê: até uma casa depois da vírgula, com ponto de milhar. */
-export function numeroEmTexto(n: number): string {
-  return new Intl.NumberFormat('pt-BR', { maximumFractionDigits: Math.abs(n) < 10 ? 2 : 1 }).format(n);
+/** O número como a pessoa lê: até uma casa depois da vírgula (duas, abaixo de 10), com ponto de milhar. */
+export function numeroEmTexto(n: number, casas = Math.abs(n) < 10 ? 2 : 1): string {
+  return new Intl.NumberFormat('pt-BR', { maximumFractionDigits: casas }).format(n);
 }
 
 /** O valor com a unidade: "62%", "14 por dia", "ligado". */
-export function valorEmTexto(s: Pick<SinalDaReceita, 'unidade'>, valor: number | EstadoDeSinal): string {
+export function valorEmTexto(s: Pick<SinalDaReceita, 'unidade'>, valor: number | EstadoDeSinal, casas?: number): string {
   if (typeof valor === 'string') return NOME_DO_ESTADO[valor];
   const u = s.unidade?.trim();
-  return `${numeroEmTexto(valor)}${u ? (/^[%°]/.test(u) ? u : ` ${u}`) : ''}`;
+  return `${numeroEmTexto(valor, casas)}${u ? (/^[%°]/.test(u) ? u : ` ${u}`) : ''}`;
 }
 
 const mediana = (xs: readonly number[]): number => {
@@ -280,12 +290,17 @@ const mediana = (xs: readonly number[]): number => {
   return o.length % 2 ? o[meio]! : (o[meio - 1]! + o[meio]!) / 2;
 };
 
-/** Os limites pelo histórico: o dobro e a metade do valor típico, com folga mínima de 1. */
-export function limitesDoHistorico(anteriores: readonly number[]): { tipico: number; cima: number; baixo: number } | undefined {
+/**
+ * Os limites pelo histórico. Para cima: o dobro do valor típico, com folga mínima de 1 (o que costuma ser zero não
+ * dispara por uma unidade). Para baixo: a metade dele, e só quando o típico é 1 ou mais (o que costuma ser 1 e zera
+ * fica fora; o que vive perto de zero não tem limite para baixo).
+ */
+export function limitesDoHistorico(anteriores: readonly number[]): { tipico: number; cima: number; baixo?: number } | undefined {
   const base = anteriores.slice(-JANELA_DA_COMPARACAO);
   if (base.length < MINIMO_PARA_COMPARAR) return undefined;
   const tipico = mediana(base);
-  return { tipico, cima: Math.max(tipico * 2, tipico + 1), baixo: Math.min(tipico / 2, tipico - 1) };
+  const tamanho = Math.abs(tipico);
+  return { tipico, cima: tipico + Math.max(tamanho, 1), ...(tamanho >= 1 ? { baixo: tipico - tamanho / 2 } : {}) };
 }
 
 /**
@@ -303,7 +318,13 @@ export function julgarSinal(s: SinalDaReceita, leituras: readonly LeituraDoSinal
     ? n.estados.map((e) => NOME_DO_ESTADO[e]).join(' ou ')
     : ehHistorico(n)
       ? limites
-        ? `${n.historico === 'sobe' ? `até ${com(limites.cima)}` : n.historico === 'desce' ? `a partir de ${com(Math.max(limites.baixo, 0))}` : `de ${numeroEmTexto(Math.max(limites.baixo, 0))} a ${com(limites.cima)}`}, pelas últimas leituras`
+        ? n.historico === 'sobe' || (n.historico === 'muda' && limites.baixo === undefined)
+          ? `até ${com(limites.cima)}, pelas últimas leituras`
+          : limites.baixo === undefined
+            ? 'sem limite para baixo, porque o costume é perto de zero'
+            : n.historico === 'desce'
+              ? `a partir de ${com(limites.baixo)}, pelas últimas leituras`
+              : `de ${numeroEmTexto(limites.baixo)} a ${com(limites.cima)}, pelas últimas leituras`
         : 'ainda sem base de comparação'
       : n.desde !== undefined && n.ate !== undefined
         ? `de ${numeroEmTexto(n.desde)} a ${com(n.ate)}`
@@ -319,16 +340,18 @@ export function julgarSinal(s: SinalDaReceita, leituras: readonly LeituraDoSinal
   if (ehHistorico(n)) {
     if (!limites) return { situacao: 'sem-base', ...base };
     if (n.historico !== 'desce' && v > limites.cima) return { situacao: 'fora', ...base, porque: 'acima do normal' };
-    if (n.historico !== 'sobe' && v < limites.baixo) return { situacao: 'fora', ...base, porque: 'abaixo do normal' };
+    if (n.historico !== 'sobe' && limites.baixo !== undefined && v < limites.baixo) return { situacao: 'fora', ...base, porque: 'abaixo do normal' };
     return { situacao: 'normal', ...base };
   }
-  if (n.ate !== undefined && v > n.ate) return { situacao: 'fora', ...base, porque: 'acima do normal' };
-  if (n.desde !== undefined && v < n.desde) return { situacao: 'fora', ...base, porque: 'abaixo do normal' };
+  // O valor que passou do limite por pouco não aparece arredondado para o próprio limite ("85%" fora de "até 85%").
+  const exato = (limite: number) => (base.valor === com(limite) ? valorEmTexto(s, v, 6) : base.valor);
+  if (n.ate !== undefined && v > n.ate) return { situacao: 'fora', ...base, valor: exato(n.ate), porque: 'acima do normal' };
+  if (n.desde !== undefined && v < n.desde) return { situacao: 'fora', ...base, valor: exato(n.desde), porque: 'abaixo do normal' };
   return { situacao: 'normal', ...base };
 }
 
 /** A regra do "fora do normal" pelo histórico, numa frase, para a ajuda do CLI e a skill. */
-export const REGRA_DO_HISTORICO = `o valor típico é a mediana das até ${JANELA_DA_COMPARACAO} leituras anteriores (uma por dia); fora do normal é passar do dobro dele ("sobe"), cair abaixo da metade ("desce") ou qualquer um dos dois ("muda"), com folga mínima de 1. Com menos de ${MINIMO_PARA_COMPARAR} leituras anteriores, o sinal aparece como "ainda sem base de comparação".`;
+export const REGRA_DO_HISTORICO = `o valor típico é a mediana das até ${JANELA_DA_COMPARACAO} leituras anteriores (uma por dia); fora do normal é passar do dobro dele ("sobe", com folga mínima de 1), cair abaixo da metade ("desce", quando o típico é 1 ou mais) ou qualquer um dos dois ("muda"). Com menos de ${MINIMO_PARA_COMPARAR} leituras anteriores, o sinal aparece como "ainda sem base de comparação".`;
 
 /** Cada sinal de uma receita com o que o painel diz dele, na ordem da receita. */
 export function julgarSinais(sinais: readonly SinalDaReceita[], leituras: Record<string, LeituraDoSinal[]> | undefined): Array<{ sinal: SinalDaReceita; juizo: Juizo }> {

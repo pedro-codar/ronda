@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { addFinding, loadFindingStates } from '../plugin/src/achados.ts';
-import { rodar } from '../plugin/src/cli.ts';
+import { rodar, SAIDA } from '../plugin/src/cli.ts';
 import { registrarOlhadas } from '../plugin/src/cobertura.ts';
 import {
   conectar,
@@ -782,4 +782,126 @@ test('os três arquivos do painel com conexões e sinais: a mesma política de c
   const doArquivo = conexoesDe(readFileSync(arquivoDaAba(pasta.dadosDir, 'conexoes'), 'utf8'));
   assert.equal(conexoesDe(paginaDaSituacao(s)), doArquivo);
   assert.equal(conexoesDe(paginaDaSituacao(s, '', { script: '/painel.js' })), doArquivo);
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// O que a revisão independente da 1.20.0 achou, cada item com o seu teste.
+
+test('a credencial escrita num comando ou numa frase recusa a receita; e-mail, endereço de rede e documento não entram no nome, no "le", no motivo nem na sugestão', () => {
+  const p = projeto();
+  const base = receitaDoBanco();
+  const comoLer = (como_ler: string) => ({ ...base, sinais: [{ ...base.sinais[2]!, como_ler }] });
+  // A credencial no "le" e no "como_ler", nas formas que um comando costuma ter.
+  assert.throws(() => p.conecta('Banco', { ...base, le: "curl -H 'X-API-Key: 9f8e7d6c5b4a3210' na API do provedor" }), /"le" traz o que parece uma chave/);
+  for (const texto of ['rodar redis-cli --pass S3nhaForte! info e contar as chaves', 'curl -u admin:S3nhaForte2026 na rota de saúde', 'mysql -pS3nhaForte2026 e contar as linhas', 'entrar com a senha do painel: S3nhaForte2026 e ler o uso'])
+    assert.throws(() => p.conecta('Banco', comoLer(texto)), /"como_ler" traz o que parece uma chave/, texto);
+  // A frase que só fala de senha ou de token, sem trazer nenhum, continua valendo.
+  for (const texto of ['ler a política de senha do projeto e dizer o tamanho mínimo exigido', 'contar os tokens de acesso emitidos nas últimas 24 horas']) assert.equal(p.conecta('Banco', comoLer(texto)).id, 'banco', texto);
+  // Quem e de onde não entram: nem no nome (que vira o id), nem no "le", nem no motivo, nem na sugestão.
+  for (const nome of ['Conta joao.silva@empresa.example', 'Servidor 10.0.0.5', 'Painel 123.456.789-09']) assert.throws(() => p.conecta(nome, base), /o nome da conexão traz um e-mail, um endereço de rede ou um número de documento/, nome);
+  assert.throws(() => p.conecta('Fila', { ...base, le: 'o psql apontado para 10.0.0.5' }), /"le" traz um e-mail, um endereço de rede/);
+  for (const motivo of ['o servidor 10.1.2.3 não respondeu', 'o servidor 2001:db8::1 não respondeu', 'a conta de ana@clinica.example não tem acesso']) assert.throws(() => registrarFalha(p.conexoes, p.travas, 'banco', motivo, agora), /o motivo traz um e-mail, um endereço de rede/, motivo);
+  assert.throws(() => gravarSugestoes(p.conexoes, p.travas, [{ nome: 'Fila', pronta: false, falta: 'o servidor 10.9.8.7 só aceita a conta de ana@clinica.example' }], agora), /"falta" traz um e-mail, um endereço de rede/);
+  // O id de um sinal com cara de token, ou com nome reservado, não vira chave de arquivo; e a recusa não o repete.
+  for (const id of ['0123456789abcdef0123456789abcdef', 'constructor']) assert.throws(() => p.conecta('Fila', { ...base, sinais: [{ ...base.sinais[2]!, id }] }), /esse "id" não pode ser usado/, id);
+  assert.throws(
+    () => p.le('banco', { pode_escrever: false, sinais: { 'espaco-do-banco': 60, '0123456789abcdef0123456789abcdef': 1 } }),
+    (e: Error) => /tem um sinal que não está na receita aprovada\./.test(e.message) && !e.message.includes('0123456789abcdef'),
+  );
+  const tudo = tudoDoRonda(p.ronda);
+  for (const proibido of ['S3nhaForte', '9f8e7d6c5b4a3210', '10.0.0.5', '10.1.2.3', '10.9.8.7', '2001:db8', 'joao.silva', 'clinica.example', '123.456.789', '0123456789abcdef']) assert.ok(!tudo.includes(proibido), proibido);
+});
+
+test('o número grande aparece inteiro no painel, e o valor que passou do limite por pouco não aparece arredondado para o limite', () => {
+  const p = projeto();
+  p.conecta('Banco', { le: 'o conector do provedor desta sessão, só as leituras', sinais: [sinal('espaco', 'Espaço usado do banco', 'saude', { ate: 20_000_000_000 }, 'bytes'), sinal('uso', 'Uso do plano', 'saude', { ate: 85 }, '%')] });
+  p.le('banco', { pode_escrever: false, sinais: { espaco: 12_884_901_888, uso: 85.04 } });
+  const g = grupo(paginaDaSituacao(p.situacao()), 'banco');
+  assert.ok(g.includes('<b class="s-valor">12.884.901.888 bytes</b><span class="s-faixa">normal: até 20.000.000.000 bytes</span>'));
+  assert.ok(!g.includes('apagado'));
+  assert.ok(g.includes('<b class="s-valor">85,04%</b><span class="s-faixa">normal: até 85%</span><span class="status st-aviso">Fora do normal · acima do normal</span>'));
+});
+
+test('dois nomes não viram a mesma conexão, o nome do arquivo não passa por cima do nome do comando, e os comandos aceitam o nome com várias palavras', () => {
+  const p = projeto();
+  const r = receitaDoBanco();
+  // O nome que passa do tamanho do id é recusado: cortado, ele viraria o id de outra conexão de nome parecido.
+  assert.throws(() => p.conecta('Banco de dados gerenciado do ambiente de produção', r), /o nome da conexão é longo demais/);
+  assert.throws(() => p.conecta('constructor', r), /esse nome não pode ser usado/);
+  assert.throws(() => p.conecta('Supabase', { ...r, nome: 'Vercel' }), /é diferente do nome dito no comando/);
+  assert.equal(existsSync(p.conexoes), false);
+  p.conecta('Banco', r);
+  p.conecta('Banco de filas', r);
+  // "Banco de filas" é a segunda conexão, não a primeira palavra dela.
+  assert.equal(p.cli('conexao', 'nao-deu', 'Banco', 'de', 'filas', '--motivo', 'o conector da fila não respondeu'), SAIDA.ok);
+  assert.equal(p.cli('conexao', 'grava', 'Banco', 'de', 'filas', '--arquivo', p.arquivo('leitura.json', leituraDoBanco(12))), SAIDA.ok);
+  const c = lerConexoes(p.conexoes);
+  assert.equal(c['banco-de-filas']?.leitura?.tipo, 'sinais');
+  assert.deepEqual([c.banco?.leitura, c.banco?.falha], [undefined, undefined]);
+  assert.deepEqual(Object.keys(lerSinais(p.sinais)), ['banco-de-filas']);
+  p.saida.length = 0;
+  assert.equal(p.cli('conexao', 'receita', 'Banco', 'de', 'filas'), SAIDA.ok);
+  assert.match(p.saida.join('\n'), /Receita de Banco de filas \(banco-de-filas\)/);
+  // A palavra que todo objeto já tem não é conexão de ninguém.
+  assert.equal(p.cli('conexao', 'receita', 'constructor'), SAIDA.uso);
+});
+
+test('a regra do histórico perto de zero e abaixo dele: o que costuma ser 1 e zera fica fora; o que vive perto de zero não tem limite para baixo', () => {
+  const numeros = (...xs: number[]): LeituraDoSinal[] => xs.map((valor, i) => ({ em: dia(i + 1).toISOString(), valor }));
+  const j = (historico: 'sobe' | 'desce' | 'muda', ...xs: number[]) => julgarSinal({ id: 'x', nome: 'X', tipo: 'saude', como_ler: 'a leitura', normal: { historico } }, numeros(...xs));
+  // Uma cópia de segurança por dia que parou: o costume é 1, e o zero fica fora do normal.
+  assert.deepEqual([j('desce', 1, 1, 1, 1, 0).porque, j('desce', 1, 1, 1, 1, 0).faixa], ['abaixo do normal', 'a partir de 0,5, pelas últimas leituras']);
+  assert.equal(j('desce', 1, 1, 1, 1, 1).situacao, 'normal');
+  assert.deepEqual([j('muda', 2, 2, 2, 2, 0).porque, j('muda', 2, 2, 2, 2, 1).situacao], ['abaixo do normal', 'normal']);
+  // O que vive perto de zero não tem limite para baixo, e a página diz isso em vez de inventar uma faixa.
+  assert.deepEqual([j('desce', 0, 0, 0, 0, 0).situacao, j('desce', 0, 0, 0, 0, 0).faixa], ['normal', 'sem limite para baixo, porque o costume é perto de zero']);
+  assert.deepEqual([j('muda', 0, 0, 0, 0, 1).situacao, j('muda', 0, 0, 0, 0, 1).faixa, j('muda', 0, 0, 0, 0, 2).porque], ['normal', 'até 1, pelas últimas leituras', 'acima do normal']);
+  assert.deepEqual(limitesDoHistorico([0.5, 0.5, 0.5, 0.5]), { tipico: 0.5, cima: 1.5 });
+  // Abaixo de zero a conta é a mesma, pelo tamanho do valor típico: a faixa escrita é a que é julgada.
+  assert.deepEqual(limitesDoHistorico([-10, -10, -10, -10]), { tipico: -10, cima: 0, baixo: -15 });
+  assert.deepEqual([j('muda', -10, -10, -10, -10, -8).situacao, j('muda', -10, -10, -10, -10, -8).faixa, j('muda', -10, -10, -10, -10, -16).porque, j('muda', -10, -10, -10, -10, 1).porque], ['normal', 'de -15 a 0, pelas últimas leituras', 'abaixo do normal', 'acima do normal']);
+});
+
+test('uma leitura por dia: o "não deu para ler" não apaga o valor lido no mesmo dia, e o valor novo do dia fica no lugar dos dois', () => {
+  const s: SinalDaReceita[] = [{ id: 'x', nome: 'X', tipo: 'saude', como_ler: 'a leitura', normal: { historico: 'sobe' } }];
+  const hora = (h: number) => new Date(Date.UTC(2026, 11, 5, h)).toISOString();
+  const ontem = { em: dia(4).toISOString(), valor: 6 };
+  let h = juntarLeituras({ x: [ontem] }, s, { x: { em: hora(13), valor: 7 } });
+  h = juntarLeituras(h, s, { x: { em: hora(15), nao_deu: 'o provedor não respondeu' } });
+  assert.deepEqual(h.x, [ontem, { em: hora(13), valor: 7 }, { em: hora(15), nao_deu: 'o provedor não respondeu' }]);
+  // O painel diz que não deu para ler, e o 7 continua na base de comparação.
+  assert.equal(julgarSinal(s[0]!, h.x).situacao, 'nao-leu');
+  h = juntarLeituras(h, s, { x: { em: hora(16), nao_deu: 'o provedor ainda não respondeu' } });
+  assert.equal(h.x!.length, 3);
+  h = juntarLeituras(h, s, { x: { em: hora(17), valor: 9 } });
+  assert.deepEqual(h.x, [ontem, { em: hora(17), valor: 9 }]);
+});
+
+test('o arquivo das conexões mexido à mão não derruba o painel: a receita com um sinal fora do formato não se lê', () => {
+  const p = projeto();
+  p.conecta('Banco', receitaDoBanco());
+  p.conecta('Hospedagem', receitaDoBanco());
+  const a = JSON.parse(readFileSync(p.conexoes, 'utf8')) as { conexoes: Record<string, { receita: { sinais: Array<Record<string, unknown>> } }> };
+  delete a.conexoes.banco!.receita.sinais[0]!.normal;
+  // A palavra que todo objeto já tem, posta à mão como se fosse uma conexão.
+  const reservada: string = 'constructor';
+  a.conexoes[reservada] = a.conexoes.hospedagem!;
+  writeFileSync(p.conexoes, JSON.stringify(a));
+  assert.deepEqual(Object.keys(lerConexoes(p.conexoes)), ['hospedagem']);
+  const s = p.situacao();
+  assert.deepEqual(s.conexoes.conectadas.map((c) => c.id), ['hospedagem']);
+  assert.ok(secao(paginaDaSituacao(s), 'conexoes').includes('id="conexao-hospedagem"'));
+});
+
+test('com mais sinais fora do normal do que cabem à vista, o "ver todos" já vem aberto; e a leitura não guarda mais achados do que o teto', () => {
+  const p = projeto();
+  const muitos = Array.from({ length: 10 }, (_, i) => sinal(`fila-${i}`, `Fila ${i} parada`, 'saude', { ate: 0 }));
+  p.conecta('Filas', { le: 'o conector do provedor desta sessão, só as leituras', sinais: muitos });
+  const todos = (valor: number) => Object.fromEntries(muitos.map((s) => [s.id, valor]));
+  p.le('filas', { pode_escrever: false, sinais: todos(1) });
+  assert.ok(grupo(paginaDaSituacao(p.situacao()), 'filas').includes('<details class="tecnico ver-todos" data-id="ver-todos:filas" open><summary>Ver todos os 10 sinais (mais 2)</summary>'));
+  p.le('filas', { pode_escrever: false, sinais: { ...todos(1), 'fila-9': 0, 'fila-8': 0 } }, dia(11));
+  assert.ok(grupo(paginaDaSituacao(p.situacao(dia(11))), 'filas').includes('<details class="tecnico ver-todos" data-id="ver-todos:filas"><summary>'));
+  const f = p.achado('tabela consultas', 'consultas', 'Um paciente lê a consulta de outro paciente');
+  assert.throws(() => p.le('filas', { pode_escrever: false, sinais: todos(0), achados: Array.from({ length: 501 }, () => ({ achado: f, origem: 'a fila parada mostrou a tabela sem proteção' })) }), /"achados" tem 501 itens, e uma leitura guarda até 500/);
 });

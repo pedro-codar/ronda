@@ -113,7 +113,8 @@ quantas recusaram (as regras 13 a 17 do [juiz](JUIZ.md)). O lote só vale com a 
 
 A lista de sinais que a pessoa aprovou ver de um serviço, e como ler cada um. Só é gravada depois do sim dela
 (o `--por` diz quem aprovou, nas palavras da conversa) e fica em `.ronda/dados/conexoes.json`, com a data. O nome é
-livre ("Supabase", "Hospedagem", "Proteção na borda"). Apague o arquivo depois de gravar.
+livre ("Supabase", "Hospedagem", "Proteção na borda"), com até 40 letras e números, sem e-mail nem endereço de rede. Apague o
+arquivo depois de gravar.
 
 ```json
 {

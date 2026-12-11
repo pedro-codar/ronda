@@ -87,9 +87,17 @@ Cada sinal da receita tem:
 
 **Quem decide o "fora do normal" é o código do Ronda, não você.** Com limite fixo, fora é passar do limite. Com
 estado, é o estado lido ser outro. Com histórico, o valor típico é a mediana das até 12 leituras anteriores (uma por
-dia): fora é passar do dobro dele, ou cair abaixo da metade, com folga mínima de 1; com menos de 4 leituras
-anteriores, o sinal aparece como "ainda sem base de comparação", e não como fora do normal. Você não muda a receita
-para um sinal "voltar ao normal": o limite só muda com um sim novo da pessoa.
+dia, no relógio da máquina): fora é passar do dobro dele (com folga mínima de 1: o que costuma ser zero não dispara
+por uma unidade) ou cair abaixo da metade (quando o típico é 1 ou mais: o que costuma ser 1 e zera fica fora; o que
+vive perto de zero não tem limite para baixo). Com menos de 4 leituras anteriores, o sinal aparece como "ainda sem
+base de comparação", e não como fora do normal. Você não muda a receita para um sinal "voltar ao normal": o limite
+só muda com um sim novo da pessoa.
+
+**O que o `conexao conecta` recusa**, além do que está fora do formato: o nome com mais de 40 letras e números (use
+o nome curto do serviço); e-mail, endereço de rede ou número de documento no nome, no "le", no motivo de uma leitura
+que falhou e nas sugestões; e o texto com cara de credencial (`-u usuario:senha`, `--pass`, `X-API-Key: ...`,
+"senha do painel: ..."). A recusa é uma rede para o descuido, não uma garantia: quem não escreve a credencial é
+você.
 
 **Os tetos:** uma conexão guarda até 24 sinais (o `conexao conecta` recusa mais), e o painel mostra 8 à vista, com o
 resto atrás de "ver todos". Proponha poucos: o que ninguém olha vira ruído. Um projeto tem até 20 conexões.

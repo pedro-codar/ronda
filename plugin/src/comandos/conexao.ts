@@ -188,7 +188,7 @@ export function runConexao(pasta: string | undefined, sub: string | undefined, i
     }
     case 'receita': {
       const registros = lerConexoes(arquivo);
-      const id = exigirId(ids[0], registros, 'use: conexao receita <id>.');
+      const id = exigirId(ids.join(' ').trim() || undefined, registros, 'use: conexao receita <id ou nome>.');
       const r = registros[id]?.receita;
       const conhecida = receitaConhecida(id);
       if (!r) {
@@ -205,7 +205,7 @@ export function runConexao(pasta: string | undefined, sub: string | undefined, i
     }
     case 'nao-deu': {
       const registros = lerConexoes(arquivo);
-      const id = exigirId(ids[0], registros, 'use: conexao nao-deu <id> --motivo "<por que não deu para ler, em palavras simples>".');
+      const id = exigirId(ids.join(' ').trim() || undefined, registros, 'use: conexao nao-deu <id ou nome> --motivo "<por que não deu para ler, em palavras simples>".');
       if (!o.motivo?.trim()) throw new UsageError('use: conexao nao-deu <id> --motivo "<por que não deu para ler, em palavras simples>".');
       const r = registrarFalha(arquivo, travas, id, o.motivo, agora);
       out(`Não deu para ler ${r.receita?.nome ?? receitaConhecida(id)?.nome ?? id}: ${r.falha!.motivo} O painel diz isso na conexão, e os valores da leitura anterior continuam lá, com a data deles. Nenhum número foi inventado.`);
@@ -245,7 +245,7 @@ export function runConexao(pasta: string | undefined, sub: string | undefined, i
     case 'grava': {
       const registros = lerConexoes(arquivo);
       if (!ids[0] || !o.arquivo) throw new UsageError('use: conexao grava <id> --arquivo <json> (o formato está em skills/ronda/FORMATOS.md, "A leitura de uma conexão").');
-      const id = exigirId(ids[0], registros, USO);
+      const id = exigirId(ids.join(' ').trim(), registros, USO);
       const raw = lerJson(o.arquivo, 'A leitura de uma conexão');
       const partes = partesDe(p);
       const { registro, avisos } = gravarLeitura(

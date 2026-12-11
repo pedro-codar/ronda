@@ -29,7 +29,7 @@ import { dirname, join } from 'node:path';
 import { BEARER, CHAVE, CHAVE_PRIVADA, JWT, mascarar, RefusedError, SEGREDO_SOLTO, SENHA_NO_ENDERECO } from './guard.ts';
 import { withLock, writeFileAtomic } from './lock.ts';
 import { lerJsonSe } from './projeto.ts';
-import { conferirSinaisDaReceita, conferirValores, gravarSinais, juntarLeituras, lerSinais, type LeituraDoSinal, type SinalDaReceita } from './sinais.ts';
+import { conferirSinaisDaReceita, conferirValores, EMAIL_OU_ENDERECO, gravarSinais, idReservado, juntarLeituras, lerSinais, type LeituraDoSinal, type SinalDaReceita } from './sinais.ts';
 
 /** O formato da leitura: os quatro das receitas conhecidas, e o das conexões abertas (os sinais da receita). */
 export type TipoDeConexao = 'bibliotecas' | 'segredos' | 'ar' | 'fora' | 'sinais';
@@ -151,15 +151,17 @@ export const TETO_DE_SUGESTOES = 8;
 export const ID_DE_CONEXAO = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** O id que sai de um nome livre: sem acento, em minúsculas, com hífen ("Proteção na borda" vira "protecao-na-borda"). */
 export function idDaConexao(nome: string): string {
-  return nome
+  return idInteiro(nome).slice(0, TAMANHO_DO_ID).replace(/-+$/, '');
+}
+const TAMANHO_DO_ID = 40;
+/** O mesmo id, sem o corte: o nome que passa do tamanho é recusado ao conectar, para dois nomes longos não virarem um id só. */
+const idInteiro = (nome: string): string =>
+  nome
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40)
-    .replace(/-+$/, '');
-}
+    .replace(/^-+|-+$/g, '');
 
 /** A receita de uma conexão aberta: o que a pessoa aprovou ver, e como ler. Nunca uma credencial. */
 export interface Receita {
@@ -342,10 +344,28 @@ export const LIMITE_DE_ITENS = 500;
 const CAMPO_COM_O_VALOR = /^(secret|secrets|valor|value|segredo|match|raw|token|chave|key|senha|password|conteudo|content|trecho|snippet|linha_inteira|line_content)$/i;
 
 const texto = (x: unknown): x is string => typeof x === 'string' && x.trim().length > 0;
+/**
+ * A credencial escrita num comando ou numa frase, que as formas conhecidas não pegam: `curl -u usuario:senha`,
+ * `--pass X`, `-pX`, `X-API-Key: X`, "senha do painel: X". É uma rede, não uma garantia: a skill manda nunca escrever
+ * a credencial, e a recusa pega o descuido mais comum.
+ */
+const CREDENCIAL_NO_TEXTO = [
+  /(?:^|\s)(?:-u|--user)\s+[^\s:]+:\S+/,
+  /(?:^|\s)--?(?:pass(?:word|wd)?|senha|pwd|secret|token|api[-_]?key|auth)(?:\s+|=)\S+/i,
+  /(?:^|\s)-p(?=\S*\d)\S{6,}/,
+  /\b[A-Za-z-]*(?:api[-_ ]?key|token|secret|auth(?:orization)?)[A-Za-z-]*\s*[:=]\s*(?=\S*\d)\S{6,}/i,
+  /\b(?:senha|password|passwd|chave|segredo|secret|token)\b[^.:=\n]{0,30}[:=]\s*(?=\S*\d)\S{6,}/i,
+];
 /** O texto traz o que parece o valor de um segredo (chave com prefixo conhecido, token, chave privada)? */
 const FORMAS_DE_SEGREDO = [CHAVE_PRIVADA, JWT, CHAVE, BEARER, SEGREDO_SOLTO, SENHA_NO_ENDERECO].map((r) => new RegExp(r.source, r.flags.replace('g', '')));
 /** Além das formas conhecidas, o texto que a máscara mudaria por causa de um rótulo de segredo (senha=, token:, DB_PASS=). */
-export const temSegredo = (x: string): boolean => FORMAS_DE_SEGREDO.some((r) => r.test(x)) || /<apagado>/.test(mascarar(x.replace(/<apagado>/g, '')));
+export const temSegredo = (x: string): boolean => FORMAS_DE_SEGREDO.some((r) => r.test(x)) || CREDENCIAL_NO_TEXTO.some((r) => r.test(x)) || /<apagado>/.test(mascarar(x.replace(/<apagado>/g, '')));
+/**
+ * O texto traz o que não é do Ronda guardar: um e-mail, um endereço de rede, ou o que a máscara apagaria (documento,
+ * telefone). Vale para o nome de uma conexão e para as frases de uma conexão aberta: elas dizem o serviço e o que
+ * falta, nunca quem nem de onde.
+ */
+const temGenteOuEndereco = (x: string): boolean => EMAIL_OU_ENDERECO.test(x) || mascarar(x) !== x;
 const curto = (x: string, limite = LIMITE_DO_TEXTO): string => {
   const t = mascarar(x.trim().replace(/\s+/g, ' '));
   return t.length > limite ? `${t.slice(0, limite)}…` : t;
@@ -362,7 +382,9 @@ const NOME_DE_CAMPO = /^[A-Za-z_][A-Za-z0-9_-]{0,39}$/;
 
 const receitaValida = (r: unknown): r is Receita => {
   const x = r as Partial<Receita> | undefined;
-  return Boolean(x && typeof x.nome === 'string' && x.nome.trim() && typeof x.le === 'string' && Array.isArray(x.sinais) && x.aprovada && typeof x.aprovada.por === 'string' && typeof x.aprovada.em === 'string');
+  if (!(x && typeof x.nome === 'string' && x.nome.trim() && typeof x.le === 'string' && Array.isArray(x.sinais) && x.aprovada && typeof x.aprovada.por === 'string' && typeof x.aprovada.em === 'string')) return false;
+  // O arquivo mexido à mão não derruba o painel: a receita com um sinal fora do formato não se lê.
+  return conferirSinaisDaReceita(x.sinais, temSegredo).problemas.length === 0;
 };
 
 interface Conteudo {
@@ -378,7 +400,7 @@ function lerArquivo(arquivo: string): Conteudo {
   for (const [id, r] of Object.entries(a.conexoes)) {
     if (!r || !ESTADOS_DA_CONEXAO.includes(r.estado) || typeof r.visto_em !== 'string') continue;
     // Uma receita conhecida, ou uma conexão aberta com a receita dela. O registro sem nenhuma das duas não se lê.
-    if (receitaConhecida(id) || (ID_DE_CONEXAO.test(id) && receitaValida(r.receita))) conexoes[id] = r;
+    if (receitaConhecida(id) || (ID_DE_CONEXAO.test(id) && !idReservado(id) && receitaValida(r.receita))) conexoes[id] = r;
   }
   const s = a.sugestoes;
   const lista = Array.isArray(s?.lista) ? s.lista.filter((x) => x && typeof x.nome === 'string' && typeof x.pedido === 'string' && typeof x.pronta === 'boolean') : [];
@@ -418,9 +440,9 @@ export function definicaoDe(id: string, conexoes: Record<string, RegistroDaConex
 /** O id de uma conexão a partir do que foi digitado: o id, ou o nome que a pessoa deu. */
 export function acharConexao(dito: string, conexoes: Record<string, RegistroDaConexao>): string | undefined {
   const d = dito.trim();
-  if (receitaConhecida(d) || conexoes[d]) return d;
+  if (receitaConhecida(d) || Object.hasOwn(conexoes, d)) return d;
   const id = idDaConexao(d);
-  if (receitaConhecida(id) || conexoes[id]) return id;
+  if (receitaConhecida(id) || Object.hasOwn(conexoes, id)) return id;
   return Object.entries(conexoes).find(([, r]) => r.receita?.nome.toLowerCase() === d.toLowerCase())?.[0];
 }
 
@@ -561,8 +583,9 @@ export function conferirLeitura(def: DefinicaoDaConexao, raw: unknown, ctx: Cont
     const { leituras, problemas } = conferirValores(receita.sinais, r.sinais, agora, temSegredo);
     p.push(...problemas);
     const brutos = r.achados === undefined || r.achados === null ? [] : r.achados;
+    if (Array.isArray(brutos) && brutos.length > LIMITE_DE_ITENS) p.push(`"achados" tem ${brutos.length} itens, e uma leitura guarda até ${LIMITE_DE_ITENS}.`);
     if (!Array.isArray(brutos)) p.push('"achados" é a lista do que a leitura mostrou e já virou achado ([{ "achado": "F-NNN", "origem": "o que a fonte mostrou" }]); sem nenhum, deixe de fora.');
-    const achados = (Array.isArray(brutos) ? brutos : []).flatMap((x, i): AchadoDaConexao[] => {
+    const achados = (Array.isArray(brutos) ? brutos.slice(0, LIMITE_DE_ITENS) : []).flatMap((x, i): AchadoDaConexao[] => {
       const onde = `achados[${i}]`;
       if (!x || typeof x !== 'object' || Array.isArray(x)) {
         p.push(`${onde}: cada item é um objeto ({ "achado": "F-NNN", "origem": "o que a fonte mostrou" }).`);
@@ -574,6 +597,7 @@ export function conferirLeitura(def: DefinicaoDaConexao, raw: unknown, ctx: Cont
       if (!achado) p.push(`${onde}: falta "achado" (F-NNN). Sinal fora do normal não é vulnerabilidade sozinho: o que entra aqui é o achado já registrado, com a evidência dele.`);
       if (!texto(it.origem)) p.push(`${onde}: falta "origem": o que a fonte mostrou, numa frase de negócio.`);
       else if (temSegredo(it.origem)) p.push(`${onde}: o campo "origem" traz o que parece o valor de um segredo.`);
+      else if (EMAIL_OU_ENDERECO.test(it.origem)) p.push(`${onde}: o campo "origem" traz um e-mail ou um endereço de rede. Diga o que a fonte mostrou, sem dizer quem nem de onde.`);
       const sinal = texto(it.sinal) ? it.sinal.trim() : undefined;
       if (sinal && !receita.sinais.some((s) => s.id === sinal)) p.push(`${onde}: "sinal" é o id de um sinal da receita (${receita.sinais.map((s) => s.id).join(', ')}).`);
       return achado && texto(it.origem) ? [{ achado, origem: curto(it.origem), ...(sinal ? { sinal } : {}) }] : [];
@@ -731,17 +755,22 @@ export function gravarLeitura(arquivo: string, travas: string, id: string, raw: 
 export function conectar(arquivo: string, travas: string, nome: string, raw: unknown, por: string | undefined, agora = new Date()): { id: string; registro: RegistroDaConexao; nova: boolean } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new ConexaoError('a receita é um objeto JSON: { "le": "com o que a sessão lê", "sinais": [ ... ] } (veja skills/ronda/FORMATOS.md, "A receita de uma conexão").');
   const r = raw as Record<string, unknown>;
-  const nomeDito = texto(r.nome) ? r.nome : nome;
-  if (!texto(nomeDito)) throw new ConexaoError('diga o nome da conexão, como a pessoa disse ("Supabase", "Hospedagem").');
+  if (texto(r.nome) && texto(nome) && idDaConexao(r.nome) !== idDaConexao(nome)) throw new ConexaoError('o "nome" dentro do arquivo da receita é diferente do nome dito no comando. Vale o do comando: tire o "nome" do arquivo.');
+  const nomeDito = (texto(nome) ? nome : texto(r.nome) ? r.nome : '').trim().replace(/\s+/g, ' ');
+  if (!nomeDito) throw new ConexaoError('diga o nome da conexão, como a pessoa disse ("Supabase", "Hospedagem").');
   if (temSegredo(nomeDito)) throw new ConexaoError('o nome da conexão traz o que parece uma chave, um token ou uma senha.');
+  if (temGenteOuEndereco(nomeDito)) throw new ConexaoError('o nome da conexão traz um e-mail, um endereço de rede ou um número de documento. Use o nome do serviço ("Supabase", "Hospedagem"), sem dizer quem nem de onde.');
+  if (idInteiro(nomeDito).length > TAMANHO_DO_ID) throw new ConexaoError(`o nome da conexão é longo demais. Use o nome curto do serviço, com até ${TAMANHO_DO_ID} letras e números ("Supabase", "Banco de produção").`);
   const id = idDaConexao(nomeDito);
   if (!id) throw new ConexaoError('o nome da conexão precisa de pelo menos uma letra ou um número.');
+  if (idReservado(id)) throw new ConexaoError('esse nome não pode ser usado para uma conexão. Use o nome do serviço ("Supabase", "Hospedagem").');
   const conhecida = receitaConhecida(id);
   if (conhecida) throw new ConexaoError(`"${id}" é uma receita conhecida (${conhecida.nome}): ela não pede receita. Veja se dá para ler e registre com "conexao ligada ${id}" e "conexao grava ${id} --arquivo <json>".`);
   if (!texto(por)) throw new ConexaoError('diga quem aprovou a lista de sinais (--por), nas palavras da conversa. A receita só é gravada depois do sim da pessoa.');
   const p: string[] = [];
   if (!texto(r.le)) p.push('falta "le": com o que a sessão lê esta conexão, numa frase ("o conector do provedor desta sessão, só as leituras"; "o comando do provedor, já com a conta da pessoa").');
   else if (temSegredo(r.le)) p.push('o campo "le" traz o que parece uma chave, um token ou uma senha. A receita diz com o que se lê, nunca a credencial.');
+  else if (temGenteOuEndereco(r.le.trim())) p.push('o campo "le" traz um e-mail, um endereço de rede ou um número de documento. Diga com o que se lê ("o conector do provedor desta sessão"), sem dizer quem nem de onde.');
   for (const k of Object.keys(r)) {
     if (['nome', 'le', 'sinais'].includes(k)) continue;
     if (!NOME_DE_CAMPO.test(k) || temSegredo(k)) p.push('a receita tem um campo de nome inesperado. Nada do que vier nele é guardado: tire-o do arquivo.');
@@ -820,6 +849,7 @@ export function desconectar(arquivo: string, travas: string, dito: string, agora
 export function registrarFalha(arquivo: string, travas: string, id: string, motivo: string | undefined, agora = new Date()): RegistroDaConexao {
   if (!texto(motivo)) throw new ConexaoError('diga por que não deu para ler (--motivo), em palavras simples.');
   if (temSegredo(motivo)) throw new ConexaoError('o motivo traz o que parece uma chave, um token ou uma senha. Diga só o que faltou para ler.');
+  if (temGenteOuEndereco(motivo.trim())) throw new ConexaoError('o motivo traz um e-mail, um endereço de rede ou um número de documento. Diga só o que faltou para ler, sem dizer quem nem de onde.');
   return withLock(
     'conexoes',
     () => {
@@ -856,6 +886,7 @@ export function gravarSugestoes(arquivo: string, travas: string, raw: unknown, a
     const antes = p.length;
     for (const k of Object.keys(s)) if (!['nome', 'pronta', 'como', 'falta', 'pedido'].includes(k)) p.push(`${onde}: tem um campo que não é da sugestão. Ela tem "nome", "pronta", "como" ou "falta", e "pedido".`);
     if (!texto(s.nome) || !idDaConexao(s.nome)) p.push(`${onde}: falta "nome" (a tecnologia, como a pessoa a chama: "Hospedagem", "Proteção na borda").`);
+    else if (idInteiro(s.nome).length > TAMANHO_DO_ID || idReservado(idDaConexao(s.nome))) p.push(`${onde}: o "nome" é longo demais ou não pode ser usado. Use o nome curto do serviço, com até ${TAMANHO_DO_ID} letras e números.`);
     else if (vistos.has(idDaConexao(s.nome))) p.push(`${onde}: "${curto(s.nome, 60)}" está repetida.`);
     else vistos.add(idDaConexao(s.nome));
     if (typeof s.pronta !== 'boolean') p.push(`${onde}: falta "pronta" (true ou false): true só quando esta sessão conseguiu ler numa leitura de teste.`);
@@ -865,6 +896,7 @@ export function gravarSugestoes(arquivo: string, travas: string, raw: unknown, a
     for (const campo of ['nome', 'como', 'falta', 'pedido'] as const) {
       const v = s[campo];
       if (texto(v) && temSegredo(v)) p.push(`${onde}: o campo "${campo}" traz o que parece uma chave, um token ou uma senha.`);
+      else if (texto(v) && temGenteOuEndereco(v.trim())) p.push(`${onde}: o campo "${campo}" traz um e-mail, um endereço de rede ou um número de documento. Diga o serviço e o que falta, sem dizer quem nem de onde.`);
     }
     if (p.length > antes) return [];
     const nomeDaSugestao = curto(s.nome as string, 60);

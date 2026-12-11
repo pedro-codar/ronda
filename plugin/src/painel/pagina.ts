@@ -327,7 +327,7 @@ function faixaDoForaDoNormal(c: Situacao['conexoes'] | undefined): string {
   const fora = c?.foraDoNormal ?? [];
   if (!fora.length) return '';
   return `<div class="fora-do-normal" data-id="fora-do-normal"><b>${esc(TITULO_DO_FORA_DO_NORMAL)} (${fora.length})</b><ul>${fora
-    .map((x) => `<li><a href="#${ancoraDaConexao(x.conexao.id)}" data-id="fora:${esc(x.conexao.id)}:${esc(x.sinal.id)}"><b>${texto(x.sinal.nome)}: ${texto(x.sinal.valor)}</b> <span>normal: ${texto(x.sinal.faixa)} · ${esc(NOME_DO_TIPO[x.sinal.tipo].toLowerCase())} · ${texto(x.conexao.nome)}</span></a></li>`)
+    .map((x) => `<li><a href="#${ancoraDaConexao(x.conexao.id)}" data-id="fora:${esc(x.conexao.id)}:${esc(x.sinal.id)}"><b>${texto(x.sinal.nome)}: ${esc(x.sinal.valor)}</b> <span>normal: ${esc(x.sinal.faixa)} · ${esc(NOME_DO_TIPO[x.sinal.tipo].toLowerCase())} · ${texto(x.conexao.nome)}</span></a></li>`)
     .join('')}</ul><span class="pequeno">${esc(FORA_DO_NORMAL_NAO_E_VULNERABILIDADE)}</span></div>`;
 }
 
@@ -353,7 +353,7 @@ function sinal(s: SinalNoPainel): string {
       : s.situacao === 'nao-leu'
         ? `<span class="pequeno">${texto(s.motivo ?? '')}</span>`
         : '';
-  return `<li class="sinal${s.situacao === 'fora' ? ' fora' : ''}" data-id="sinal:${esc(s.id)}"><span class="s-nome">${texto(s.nome)}</span><b class="s-valor">${texto(s.valor)}</b><span class="s-faixa">${s.situacao === 'sem-base' ? esc(s.faixa) : `normal: ${texto(s.faixa)}`}</span>${estado}</li>`;
+  return `<li class="sinal${s.situacao === 'fora' ? ' fora' : ''}" data-id="sinal:${esc(s.id)}"><span class="s-nome">${texto(s.nome)}</span><b class="s-valor">${esc(s.valor)}</b><span class="s-faixa">${s.situacao === 'sem-base' ? esc(s.faixa) : `normal: ${esc(s.faixa)}`}</span>${estado}</li>`;
 }
 
 /** Os dois blocos de sinais: "Segurança e abuso" em cima e "Saúde do sistema" embaixo. O bloco vazio não aparece. */
@@ -381,13 +381,13 @@ function conexao(x: ConexaoNoPainel): string {
         : `<span class="status ${CLASSE_DO_SELO[x.selo]}">${esc(ROTULO_DO_SELO[x.selo])}</span>`;
   // O selo é um só; o que ele deixou de dizer vai numa etiqueta ao lado.
   const etiquetas = [x.selo === 'vulnerabilidades' && x.foraDoNormal ? foraDoNormal(x.foraDoNormal) : '', x.antiga && x.selo !== 'antiga' ? ROTULO_DO_SELO.antiga : ''].filter(Boolean).map((e) => `<span class="chip-velha">${esc(e)}</span>`).join('');
-  const numeros = x.numeros.length ? `<span class="cx-nums">${x.numeros.map((n) => `<span class="cx-num${n.fora ? ' fora' : ''}"><b>${texto(n.valor)}</b> ${texto(n.rotulo)}</span>`).join('')}</span>` : '';
+  const numeros = x.numeros.length ? `<span class="cx-nums">${x.numeros.map((n) => `<span class="cx-num${n.fora ? ' fora' : ''}"><b>${esc(n.valor)}</b> ${texto(n.rotulo)}</span>`).join('')}</span>` : '';
   const quando = x.lidaEm ? `${x.dias !== undefined ? `${lidoHa(x.dias)} · ` : ''}${dataBr(x.lidaEm)}` : '';
   // Até SINAIS_A_VISTA sinais à vista: os que estão fora do normal e, depois, os primeiros da receita.
   const aVista = new Set([...x.sinais.filter((s) => s.situacao === 'fora'), ...x.sinais.filter((s) => s.situacao !== 'fora')].slice(0, SINAIS_A_VISTA).map((s) => s.id));
   const resto = x.sinais.filter((s) => !aVista.has(s.id));
   const sinais = x.sinais.length
-    ? `${blocosDeSinais(x.sinais.filter((s) => aVista.has(s.id)))}${resto.length ? `<details class="tecnico ver-todos" data-id="ver-todos:${esc(x.id)}"><summary>Ver todos os ${x.sinais.length} sinais (mais ${resto.length})</summary><div class="cx-resto">${blocosDeSinais(resto)}</div></details>` : ''}`
+    ? `${blocosDeSinais(x.sinais.filter((s) => aVista.has(s.id)))}${resto.length ? `<details class="tecnico ver-todos" data-id="ver-todos:${esc(x.id)}"${resto.some((s) => s.situacao === 'fora') ? ' open' : ''}><summary>Ver todos os ${x.sinais.length} sinais (mais ${resto.length})</summary><div class="cx-resto">${blocosDeSinais(resto)}</div></details>` : ''}`
     : '';
   const soSuspeitas = x.vulnerabilidades.length > 0 && x.vulnerabilidades.every((v) => v.cartao?.nivel === 'suspeita forte');
   const titulo = soSuspeitas ? (x.vulnerabilidades.length === 1 ? 'A suspeita que veio daqui' : 'As suspeitas que vieram daqui') : x.vulnerabilidades.length === 1 ? 'A vulnerabilidade que veio daqui' : 'As vulnerabilidades que vieram daqui';
