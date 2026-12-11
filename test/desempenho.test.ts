@@ -139,8 +139,14 @@ test('o painel num projeto grande: poucos processos do git, quaisquer que sejam 
 
   const g = contado(pr.raiz);
   const s = lerSituacao(p, { agora: new Date('2026-12-09T12:00:00Z'), git: g.git });
-  // Antes: um ou mais processos por achado, por área e por versão olhada (perto de 200 aqui). Agora, um punhado.
-  assert.ok(g.processos() <= 10, `processos do git: ${g.processos()}`);
+  // Antes: um ou mais processos por achado, por área e por versão olhada (perto de 200 aqui). Agora, um punhado: o que
+  // abre a memória do que o git respondeu, e as perguntas em lote (as mudanças das áreas e das partes numa só).
+  assert.ok(g.processos() <= 8, `processos do git: ${g.processos()}`);
+  // A montagem seguinte, com o commit de produção e o HEAD parados: só o processo que confere o HEAD, e o mesmo painel.
+  const g2 = contado(pr.raiz);
+  const s2 = lerSituacao(p, { agora: new Date('2026-12-09T12:00:00Z'), git: g2.git });
+  assert.equal(g2.processos(), 1);
+  assert.deepEqual(s2, s);
   assert.equal(s.numeros.aguardandoPublicacao, 10);
   // O squash conta como publicado; a branch que não entrou, não.
   const gg = gitDe(pr.raiz);
