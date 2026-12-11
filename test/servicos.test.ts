@@ -14,7 +14,7 @@ import { conectar, gravarLeitura, gravarSugestoes, idDoServico, lerConexoes, ler
 import { arquivoDaAba, gravarPainel } from '../plugin/src/painel/arquivo.ts';
 import { lerSituacao, type ServicoNoPainel } from '../plugin/src/painel/dados.ts';
 import { inicialDoServico, LOGOS_DE_MARCA, logoDoServico, SERVICOS_DO_RONDA } from '../plugin/src/painel/logos.ts';
-import { ABAS, CSP_DA_FOTO, fraseDoServico, seloDaVulnerabilidade, paginaDaSituacao, ROTULO_DO_SERVICO, TITULO_DO_QUE_DA_PARA_CONECTAR } from '../plugin/src/painel/pagina.ts';
+import { ABAS, CSP_DA_FOTO, fraseComDestaque, fraseDoServico, seloDaVulnerabilidade, paginaDaSituacao, ROTULO_DO_SERVICO, TITULO_DO_QUE_DA_PARA_CONECTAR } from '../plugin/src/painel/pagina.ts';
 import { abrirPasta } from '../plugin/src/projeto.ts';
 
 /** O meio-dia (UTC) de um dia de dezembro de 2026. */
@@ -108,7 +108,7 @@ const vezes = (t: string, pedaco: string): number => t.split(pedaco).length - 1;
 const cartoes = (html: string): Array<{ id: string; frase: string; selos: string[]; leve: boolean; aberto: boolean }> =>
   [...aba(html).matchAll(/<details class="svc( leve)?" id="servico-([a-z0-9-]+)" data-id="servico:[a-z0-9-]+"( open)?>\s*<summary>(.*?)<\/summary>/gs)].map((m) => ({
     id: m[2]!,
-    frase: /<span class="svc-frase">(.*?)<\/span>/.exec(m[4]!)?.[1] ?? '',
+    frase: (/<span class="svc-frase">(.*?)<\/span>/.exec(m[4]!)?.[1] ?? '').replace(/<\/?b>/g, ''),
     selos: [...m[4]!.matchAll(/<span class="status [^"]+">([^<]*)<\/span>/g)].map((x) => x[1]!),
     leve: Boolean(m[1]),
     aberto: Boolean(m[3]),
@@ -166,7 +166,7 @@ test('cada serviço aparece uma vez, com o que está ligado e o que falta ligar 
   // O cabeçalho, na ordem de peso: a logo, o nome, a frase de situação e um selo só.
   assert.match(
     cabecalho(github),
-    /^<details class="svc" id="servico-github" data-id="servico:github">\s*<summary><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false" fill="currentColor"><path d="[^"]+"\/><\/svg><\/span><span class="svc-meio"><span class="svc-nome">GitHub<\/span><span class="svc-frase">1 ligada · faltam 2 · 1 vulnerabilidade aberta<\/span><\/span><span class="status st-vulneravel">Vulnerabilidade crítica<\/span>$/,
+    /^<details class="svc" id="servico-github" data-id="servico:github">\s*<summary><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false" fill="currentColor"><path d="[^"]+"\/><\/svg><\/span><span class="svc-meio"><span class="svc-nome">GitHub<\/span><span class="svc-frase">1 ligada · <b>faltam 2<\/b> · 1 vulnerabilidade aberta<\/span><\/span><span class="status st-vulneravel">Vulnerabilidade crítica<\/span>$/,
   );
   // Os serviços ligados e normais: só o bloco "Ligado".
   for (const id of ['este-computador', 'site-publicado']) assert.ok(cartao(html, id).includes(`data-id="ligado:${id}"`) && !cartao(html, id).includes('data-id="falta-ligar:'), id);
@@ -303,6 +303,12 @@ test('a frase de situação concorda em número e diz o que falta; o selo da vul
   assert.equal(fraseDoServico(servico(1, 2, { selo: 'vulnerabilidades', abertas: 1, criticas: 1 })), '1 ligada · faltam 2 · 1 vulnerabilidade aberta');
   assert.equal(fraseDoServico(servico(1, 0, { selo: 'vulnerabilidades', abertas: 1, altas: 1 })), '1 ligada · 1 vulnerabilidade aberta');
   assert.equal(fraseDoServico(servico(2, 1, { selo: 'vulnerabilidades', abertas: 2, criticas: 1, altas: 1, foraDoNormal: 1 })), '2 ligadas · falta 1 · 2 vulnerabilidades abertas (1 crítica) · 1 sinal fora do normal');
+  // Na frase, só o que a pessoa pode fazer ganha o peso do texto comum: o que falta ligar e o que dá para conectar agora.
+  assert.equal(fraseComDestaque('1 ligada · faltam 2 · 1 vulnerabilidade aberta'), '1 ligada · <b>faltam 2</b> · 1 vulnerabilidade aberta');
+  assert.equal(fraseComDestaque('2 ligadas · falta 1 · tudo dentro do normal'), '2 ligadas · <b>falta 1</b> · tudo dentro do normal');
+  assert.equal(fraseComDestaque('nada ligado ainda · dá para conectar agora'), 'nada ligado ainda · <b>dá para conectar agora</b>');
+  assert.equal(fraseComDestaque('nada ligado ainda · falta um passo antes'), 'nada ligado ainda · falta um passo antes');
+  assert.equal(fraseComDestaque('1 ligada · dentro do normal'), '1 ligada · dentro do normal');
   assert.equal(seloDaVulnerabilidade({ abertas: 1, criticas: 1, altas: 0 }), 'Vulnerabilidade crítica');
   assert.equal(seloDaVulnerabilidade({ abertas: 3, criticas: 1, altas: 2 }), 'Vulnerabilidade crítica');
   assert.equal(seloDaVulnerabilidade({ abertas: 2, criticas: 0, altas: 1 }), 'Vulnerabilidade alta');

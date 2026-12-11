@@ -147,7 +147,7 @@ function cartao(html: string, id: string): string {
 const cabecalho = (pedaco: string): string => pedaco.slice(0, pedaco.indexOf('</summary>'));
 /** A ordem dos cartões da aba, com o selo de cada um. */
 const cartoes = (html: string): string[][] =>
-  [...secao(html, 'conexoes').matchAll(/<details class="svc( leve)?" id="servico-([a-z0-9-]+)" data-id="servico:[a-z0-9-]+"( open)?>\s*<summary>.*?<span class="svc-frase">(.*?)<\/span><\/span>((?:<span class="status [^"]+">[^<]*<\/span>)*)<\/summary>/gs)].map((m) => [m[2]!, m[4]!, m[5]!.replace(/<span class="status ([^"]+)">([^<]*)<\/span>/g, '$1=$2;'), m[1] ? 'leve' : '', m[3] ? 'aberto' : 'fechado']);
+  [...secao(html, 'conexoes').matchAll(/<details class="svc( leve)?" id="servico-([a-z0-9-]+)" data-id="servico:[a-z0-9-]+"( open)?>\s*<summary>.*?<span class="svc-frase">(.*?)<\/span><\/span>((?:<span class="status [^"]+">[^<]*<\/span>)*)<\/summary>/gs)].map((m) => [m[2]!, m[4]!.replace(/<\/?b>/g, ''), m[5]!.replace(/<span class="status ([^"]+)">([^<]*)<\/span>/g, '$1=$2;'), m[1] ? 'leve' : '', m[3] ? 'aberto' : 'fechado']);
 const vezes = (t: string, pedaco: string): number => t.split(pedaco).length - 1;
 /** O rótulo curto de cada aba, na ordem (vazio quando a aba não tem o que contar). */
 const rotulos = (html: string): string[] => {

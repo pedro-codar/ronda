@@ -455,6 +455,12 @@ export const ROTULO_DO_SERVICO: Record<Exclude<SeloDoServico, 'vulnerabilidades'
 };
 const CLASSE_DO_SERVICO: Record<SeloDoServico, string> = { vulnerabilidades: 'st-vulneravel', fora: 'st-aviso', 'nao-leu': 'st-nunca', antiga: 'st-nunca', 'nao-lida': 'st-nunca', normal: 'st-limpa', 'sem-base': 'st-nunca', falta: 'st-falta' };
 
+/**
+ * Na frase do cartão, o que a pessoa pode fazer (o que falta ligar, o que dá para conectar agora) vai com o peso do texto
+ * comum, sem cor e sem um segundo selo: é o que o olho precisa achar de relance além do estado.
+ */
+export const fraseComDestaque = (frase: string): string => esc(frase).replace(/(?<=^| · )(faltam? \d+|dá para conectar agora)(?= · |$)/, '<b>$1</b>');
+
 /** O selo do serviço com vulnerabilidade aberta diz a mais grave: é a primeira coisa que o olho pega no cartão fechado. */
 export const seloDaVulnerabilidade = (s: Pick<ServicoNoPainel, 'abertas' | 'criticas' | 'altas'>): string =>
   s.criticas ? 'Vulnerabilidade crítica' : s.altas ? 'Vulnerabilidade alta' : s.abertas === 1 ? 'Vulnerabilidade aberta' : 'Vulnerabilidades abertas';
@@ -501,7 +507,7 @@ function servico(s: ServicoNoPainel): string {
   const ligado = s.ligadas.length ? `<div class="svc-bloco" data-id="ligado:${esc(s.id)}"><h3>Ligado</h3>${s.ligadas.map(leitura).join('\n')}</div>` : '';
   const falta = s.falta.length ? `<div class="svc-bloco" data-id="falta-ligar:${esc(s.id)}"><h3>Falta ligar</h3><ul class="faltas">${s.falta.map(faltaLigar).join('')}</ul></div>` : '';
   return `<details class="svc${s.ligadas.length ? '' : ' leve'}" id="${ancoraDoServico(s.id)}" data-id="servico:${esc(s.id)}">
-    <summary>${logo(s.nome)}<span class="svc-meio"><span class="svc-nome">${texto(s.nome)}</span><span class="svc-frase">${esc(fraseDoServico(s))}</span></span><span class="status ${CLASSE_DO_SERVICO[s.selo]}">${esc(selo)}</span></summary>
+    <summary>${logo(s.nome)}<span class="svc-meio"><span class="svc-nome">${texto(s.nome)}</span><span class="svc-frase">${fraseComDestaque(fraseDoServico(s))}</span></span><span class="status ${CLASSE_DO_SERVICO[s.selo]}">${esc(selo)}</span></summary>
     <div class="svc-corpo">
       ${ligado}${falta}
     </div>
@@ -861,7 +867,7 @@ const CSS = `
   .logo svg { display:block; width:24px; height:24px; }
   .logo.inicial { border-radius:999px; background:var(--cinza-f); color:var(--cinza-t); font-size:14px; font-weight:700; }
   .svc-meio { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 14px; min-width:0; }
-  .svc-nome { font-size:17px; font-weight:650; overflow-wrap:anywhere; } .svc-frase { color:var(--apagado); font-size:14px; }
+  .svc-nome { font-size:17px; font-weight:650; overflow-wrap:anywhere; } .svc-frase { color:var(--apagado); font-size:14px; } .svc-frase b { color:var(--texto); font-weight:600; }
   details.svc.leve { background:transparent; } details.svc.leve .logo { color:var(--apagado); } details.svc.leve .svc-nome { font-weight:600; }
   .st-falta { border:1px solid var(--borda); color:var(--cinza-t); padding:0 9px; }
   .svc-corpo { border-top:1px solid var(--borda); padding:0 18px 16px 16px; display:flex; flex-direction:column; }

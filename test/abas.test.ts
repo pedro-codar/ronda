@@ -119,7 +119,7 @@ const doServico = (html: string, id: string): string => {
 };
 /** Os cartões de serviço da aba, na ordem: o id, a frase de situação, o selo (ou os selos, se houvesse mais de um), se é dos leves e se veio aberto. */
 const servicos = (html: string): string[][] =>
-  [...secao(html, 'conexoes').matchAll(/<details class="svc( leve)?" id="servico-([a-z0-9-]+)" data-id="servico:[a-z0-9-]+"( open)?>\s*<summary>.*?<span class="svc-frase">(.*?)<\/span><\/span>((?:<span class="status [^"]+">[^<]*<\/span>)*)<\/summary>/gs)].map((m) => [m[2]!, m[4]!, m[5]!.replace(/<span class="status ([^"]+)">([^<]*)<\/span>/g, '$1=$2;'), m[1] ? 'leve' : '', m[3] ? 'aberto' : 'fechado']);
+  [...secao(html, 'conexoes').matchAll(/<details class="svc( leve)?" id="servico-([a-z0-9-]+)" data-id="servico:[a-z0-9-]+"( open)?>\s*<summary>.*?<span class="svc-frase">(.*?)<\/span><\/span>((?:<span class="status [^"]+">[^<]*<\/span>)*)<\/summary>/gs)].map((m) => [m[2]!, m[4]!.replace(/<\/?b>/g, ''), m[5]!.replace(/<span class="status ([^"]+)">([^<]*)<\/span>/g, '$1=$2;'), m[1] ? 'leve' : '', m[3] ? 'aberto' : 'fechado']);
 /** As leituras ligadas dentro de um pedaço da aba, na ordem, e se alguma veio aberta. */
 const leituras = (pedaco: string): Array<[string, boolean]> => [...pedaco.matchAll(/<details class="lt" id="conexao-([a-z-]+)" data-id="conexao:[a-z-]+"( open)?>/g)].map((m) => [m[1]!, Boolean(m[2])]);
 const vezes = (t: string, pedaco: string): number => t.split(pedaco).length - 1;
