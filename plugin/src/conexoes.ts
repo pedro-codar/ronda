@@ -46,6 +46,12 @@ export interface DefinicaoDaConexao {
    * receitas conhecidas é fixo; na conexão aberta é o que a receita diz e, sem isso, o nome da própria conexão.
    */
   servico: string;
+  /**
+   * De onde vem o serviço quando ele não é fixo. 'remoto': o serviço onde o repositório está hospedado, lido do endereço
+   * do remoto no git local, sem rede (o histórico do git é "do GitHub" quando o repositório mora lá). 'dito': o que a
+   * sessão disse ao registrar a conexão (`--servico`: o nome do provedor do projeto). Sem saber, vale `servico`.
+   */
+  servicoVem?: 'remoto' | 'dito';
   /** O nome da leitura dentro do cartão do serviço, sem repetir o nome dele ("Alertas de biblioteca"). */
   leitura: string;
   /** O que a conexão destrava, numa frase de negócio. */
@@ -116,7 +122,8 @@ export const RECEITAS_CONHECIDAS: readonly DefinicaoDaConexao[] = [
     tipo: 'segredos',
     conhecida: true,
     nome: 'Histórico do git',
-    servico: 'Este computador',
+    servico: 'Repositório',
+    servicoVem: 'remoto',
     leitura: 'Histórico do git',
     destrava: 'Achar a chave ou a senha que saiu do código mas continua no histórico, ao alcance de quem tem o repositório.',
     le: 'O histórico do git deste computador (os commits que ele já tem), para achar onde um segredo entrou. Não usa a rede. Se uma ferramenta de varredura de segredos já estiver instalada, o Claude pode usá-la; nada é instalado.',
@@ -130,6 +137,7 @@ export const RECEITAS_CONHECIDAS: readonly DefinicaoDaConexao[] = [
     conhecida: true,
     nome: 'O que está ligado no provedor',
     servico: 'Provedor do sistema',
+    servicoVem: 'dito',
     leitura: 'O que está ligado no provedor',
     destrava:
       'Ver o que existe de fato no ar e não está no repositório: função, gatilho ou tarefa agendada criada direto no provedor, proteção de tabela desligada, e as configurações de cadastro, login e limites que só existem no painel dele.',
@@ -352,6 +360,8 @@ export interface RegistroDaConexao {
   falha?: { em: string; motivo: string };
   /** A pessoa pediu para desconectar: a inspeção não confere de novo sozinha. */
   a_pedido?: true;
+  /** Na receita conhecida cujo serviço a sessão diz (o provedor): o nome do serviço ("Supabase"), para o cartão do painel. */
+  servico?: string;
 }
 
 /**
@@ -465,10 +475,44 @@ function gravar(arquivo: string, c: Conteudo): void {
   writeFileAtomic(arquivo, `${JSON.stringify(a, null, 2)}\n`);
 }
 
+/** A receita conhecida cujo serviço a sessão diz (o provedor) leva o nome dito no registro; sem ele, o nome genérico. */
+export const comServicoDito = (def: DefinicaoDaConexao, registro: Pick<RegistroDaConexao, 'servico'> | undefined): DefinicaoDaConexao =>
+  def.servicoVem === 'dito' && typeof registro?.servico === 'string' && registro.servico.trim() ? { ...def, servico: curto(registro.servico, 60) } : def;
+
+/**
+ * Os hospedeiros de repositório que o Ronda reconhece pelo endereço do remoto: a palavra no nome do servidor e o
+ * serviço. É dado fixo, como o serviço das receitas conhecidas; o que não está aqui vira o cartão "Repositório".
+ */
+export const HOSPEDEIROS_DE_REPOSITORIO: ReadonlyArray<{ palavra: string; servico: string }> = [
+  { palavra: 'github', servico: 'GitHub' },
+  { palavra: 'gitlab', servico: 'GitLab' },
+  { palavra: 'bitbucket', servico: 'Bitbucket' },
+  { palavra: 'azure', servico: 'Azure DevOps' },
+  { palavra: 'visualstudio', servico: 'Azure DevOps' },
+  { palavra: 'codeberg', servico: 'Codeberg' },
+];
+
+/**
+ * O serviço onde o repositório está hospedado, pelo endereço do remoto (`https://servidor/...`, `ssh://git@servidor/...`
+ * ou `git@servidor:dono/repositorio.git`). Só o nome do serviço sai daqui: o endereço, que pode trazer usuário e
+ * senha, não é guardado nem mostrado. Caminho local, servidor desconhecido ou nada: sem resposta.
+ */
+export function servicoDoRemoto(endereco: string | undefined): string | undefined {
+  const e = (endereco ?? '').trim();
+  const servidor = (/^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?([^/:?#@]+)/i.exec(e) ?? /^(?:[^@/\\\s:]+@)?([a-z0-9][a-z0-9.-]+):(?!\/\/)/i.exec(e))?.[1];
+  if (!servidor) return undefined;
+  const partes = servidor.toLowerCase().split('.');
+  return HOSPEDEIROS_DE_REPOSITORIO.find((h) => partes.includes(h.palavra))?.servico;
+}
+
+/** O serviço de uma conexão no painel: o do remoto (para a leitura que é do repositório), quando se sabe; senão, o da definição. */
+export const servicoNoPainel = (def: Pick<DefinicaoDaConexao, 'servico' | 'servicoVem'>, hospedagem: string | undefined): string =>
+  def.servicoVem === 'remoto' && hospedagem ? hospedagem : def.servico;
+
 /** A definição de uma conexão: a receita conhecida, ou a da conexão aberta que está no registro. */
 export function definicaoDe(id: string, conexoes: Record<string, RegistroDaConexao> = {}): DefinicaoDaConexao | undefined {
   const conhecida = receitaConhecida(id);
-  if (conhecida) return conhecida;
+  if (conhecida) return comServicoDito(conhecida, conexoes[id]);
   const r = conexoes[id]?.receita;
   return r ? definicaoAberta(id, r) : undefined;
 }
@@ -498,11 +542,17 @@ function exigirConexao(id: string, conexoes: Record<string, RegistroDaConexao>):
  * motivo) ou não se aplica a este projeto (com o motivo). A leitura anterior fica guardada. A conexão aberta não passa
  * por aqui: ela entra com a receita aprovada (`conectar`) e sai com `desconectar`.
  */
-export function marcarConexoes(arquivo: string, travas: string, ids: readonly string[], estado: EstadoDaConexao, motivo: string | undefined, agora = new Date(), commit?: string): RegistroDaConexao[] {
+export function marcarConexoes(arquivo: string, travas: string, ids: readonly string[], estado: EstadoDaConexao, motivo: string | undefined, agora = new Date(), commit?: string, servicoDito?: string): RegistroDaConexao[] {
   if (!ids.length) throw new ConexaoError(`diga a conexão: ${IDS_CONHECIDOS.join(', ')}.`);
   const abertas = ids.filter((id) => !receitaConhecida(id));
   if (abertas.length) throw new ConexaoError(`"ligada", "desligada" e "nao-se-aplica" valem para as receitas conhecidas (${IDS_CONHECIDOS.join(', ')}). Uma conexão aberta entra com a receita aprovada ("conexao conecta <nome> --arquivo <receita.json> --por <quem aprovou>") e sai com "conexao desconecta <nome>".`);
   if (estado !== 'ligada' && !texto(motivo)) throw new ConexaoError(estado === 'desligada' ? 'diga por que está desligada (--motivo): o que faltou para ler, em palavras simples.' : 'diga por que não se aplica a este projeto (--motivo).');
+  // O serviço dito (--servico): só para a receita cujo serviço a sessão diz, e conferido como o de uma receita aberta.
+  const problemas: string[] = [];
+  const servico = conferirServico('o serviço (--servico)', servicoDito, problemas);
+  if (problemas.length) throw new ConexaoError(problemas.join(' '));
+  const semServico = servico ? ids.filter((id) => receitaConhecida(id)!.servicoVem !== 'dito') : [];
+  if (semServico.length) throw new ConexaoError(`"--servico" diz de que provedor é a conexão "provedor" (o nome dele, para o cartão do painel). ${semServico.join(', ')}: o serviço já é conhecido, não precisa dizer.`);
   return withLock(
     'conexoes',
     () => {
@@ -510,7 +560,8 @@ export function marcarConexoes(arquivo: string, travas: string, ids: readonly st
       const out: RegistroDaConexao[] = [];
       for (const id of ids) {
         const antes = c.conexoes[id];
-        const r: RegistroDaConexao = { estado, visto_em: agora.toISOString(), ...(texto(motivo) ? { motivo: curto(motivo) } : {}), ...(commit ? { commit } : {}), ...(antes?.leitura ? { leitura: antes.leitura } : {}) };
+        const doRegistro = servico ?? antes?.servico;
+        const r: RegistroDaConexao = { estado, visto_em: agora.toISOString(), ...(texto(motivo) ? { motivo: curto(motivo) } : {}), ...(commit ? { commit } : {}), ...(antes?.leitura ? { leitura: antes.leitura } : {}), ...(doRegistro ? { servico: doRegistro } : {}) };
         c.conexoes[id] = r;
         out.push(r);
       }
@@ -775,7 +826,7 @@ export function gravarLeitura(arquivo: string, travas: string, id: string, raw: 
         historico[id] = juntarLeituras(historico[id], antes.receita.sinais, valores);
         gravarSinais(sinais, historico);
       }
-      const registro: RegistroDaConexao = { estado: 'ligada', visto_em: agora.toISOString(), leitura, ...(antes?.receita ? { receita: antes.receita } : {}) };
+      const registro: RegistroDaConexao = { estado: 'ligada', visto_em: agora.toISOString(), leitura, ...(antes?.receita ? { receita: antes.receita } : {}), ...(antes?.servico ? { servico: antes.servico } : {}) };
       c.conexoes[id] = registro;
       gravar(arquivo, c);
       return { registro, avisos };
@@ -876,7 +927,7 @@ export function desconectar(arquivo: string, travas: string, dito: string, agora
       if (!id || !def) throw new ConexaoError(`não achei essa conexão neste projeto. ${conectadas(c.conexoes)}`);
       const antes = c.conexoes[id];
       const achados = antes?.leitura && antes.estado === 'ligada' ? achadosDaLeitura(antes.leitura).map((a) => a.achado) : [];
-      if (def.conhecida) c.conexoes[id] = { estado: 'desligada', visto_em: agora.toISOString(), motivo: 'Desconectada a seu pedido.', a_pedido: true };
+      if (def.conhecida) c.conexoes[id] = { estado: 'desligada', visto_em: agora.toISOString(), motivo: 'Desconectada a seu pedido.', a_pedido: true, ...(c.conexoes[id]?.servico ? { servico: c.conexoes[id]!.servico } : {}) };
       else {
         delete c.conexoes[id];
         const arq = arquivoDosSinais(arquivo);
@@ -1105,8 +1156,9 @@ const mesmoCommit = (a: string, b: string): boolean => a.startsWith(b) || b.star
  * só é conferida de novo depois desse prazo e se o que está no ar mudou (o projeto pode ter ganho o que a conexão lê).
  */
 export function situacaoDasConexoes(conexoes: Record<string, RegistroDaConexao>, agora = new Date(), commitDoAr?: string): ConexaoEmDia[] {
-  const conhecidas = RECEITAS_CONHECIDAS.map((def): ConexaoEmDia => {
-    const registro = conexoes[def.id];
+  const conhecidas = RECEITAS_CONHECIDAS.map((receita): ConexaoEmDia => {
+    const registro = conexoes[receita.id];
+    const def = comServicoDito(receita, registro);
     if (!registro) return { def, situacao: 'sem-verificar', aFazer: 'verificar' };
     if (registro.estado === 'nao-se-aplica') {
       const dias = diasDesde(registro.visto_em, agora);

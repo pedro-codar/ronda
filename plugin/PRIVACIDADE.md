@@ -138,7 +138,9 @@ computador.
 O painel é um arquivo em `.ronda/dados/` (`situacao.html` e os arquivos das outras duas abas), aberto direto do
 disco. Ele não tem script, e a política da página proíbe carregar qualquer coisa de fora: abrir o painel não fala
 com ninguém. As logos dos serviços, na aba Conexões, são desenhos embutidos na própria página, não imagens buscadas
-na internet. A página se recarrega sozinha a cada 5 minutos, do próprio disco. O Ronda regrava o arquivo no fim de
+na internet. Para saber em que cartão fica a leitura do histórico do git, o Ronda lê o endereço do remoto no git
+deste computador, sem usar a rede, e guarda só o nome do serviço ("GitHub", por exemplo): o endereço, que pode
+trazer usuário e senha, não é gravado nem mostrado. A página se recarrega sozinha a cada 5 minutos, do próprio disco. O Ronda regrava o arquivo no fim de
 cada comando que muda o que ele mostra, sem usar a rede; nada fica rodando nem agendado para isso, e o gancho da
 abertura da sessão não regrava o painel.
 

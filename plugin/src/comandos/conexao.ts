@@ -33,6 +33,7 @@ import {
   lerConexoes,
   lerSugestoes,
   marcarConexoes,
+  comServicoDito,
   receitaConhecida,
   registrarFalha,
   resumoDaLeitura,
@@ -51,10 +52,12 @@ export interface OpcoesDaConexao {
   arquivo?: string;
   motivo?: string;
   por?: string;
+  /** Em "ligada" e "desligada" do provedor: o nome do provedor do projeto, para o cartão do painel. */
+  servico?: string;
   agora?: Date;
 }
 
-const USO = `use: conexao [ver] | conexao conecta <nome> --arquivo <receita.json> --por "<quem aprovou>" | conexao receita <id> | conexao grava <id> --arquivo <json> | conexao nao-deu <id> --motivo "..." | conexao desconecta <id> | conexao sugere --arquivo <json> | conexao ligada <id> ... | conexao desligada <id> ... --motivo "..." | conexao nao-se-aplica <id> ... --motivo "...". Qualquer nome é aceito como conexão; as receitas conhecidas são ${IDS_CONHECIDOS.join(', ')}.`;
+const USO = `use: conexao [ver] | conexao conecta <nome> --arquivo <receita.json> --por "<quem aprovou>" | conexao receita <id> | conexao grava <id> --arquivo <json> | conexao nao-deu <id> --motivo "..." | conexao desconecta <id> | conexao sugere --arquivo <json> | conexao ligada <id> ... | conexao desligada <id> ... --motivo "..." (no provedor, [--servico "<o nome do provedor>"]) | conexao nao-se-aplica <id> ... --motivo "...". Qualquer nome é aceito como conexão; as receitas conhecidas são ${IDS_CONHECIDOS.join(', ')}.`;
 
 const dia = (iso: string): string => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const haDias = (n: number | undefined): string => (n === undefined ? '' : n === 0 ? 'hoje' : n === 1 ? 'há 1 dia' : `há ${n} dias`);
@@ -234,11 +237,13 @@ export function runConexao(pasta: string | undefined, sub: string | undefined, i
       const abertas = ids.filter((id) => !receitaConhecida(id));
       if (abertas.length) throw new UsageError(`"${sub}" vale para as receitas conhecidas (${IDS_CONHECIDOS.join(', ')}). Uma conexão aberta entra com "conexao conecta <nome> --arquivo <receita.json> --por <quem aprovou>" e sai com "conexao desconecta <nome>".`);
       if (sub !== 'ligada' && !o.motivo?.trim()) throw new UsageError(`use: conexao ${sub} <id> ... --motivo "<por quê, em palavras simples>".`);
-      marcarConexoes(arquivo, travas, ids, sub as EstadoDaConexao, o.motivo, agora, lerCodigoLido(p.dadosDir)?.curto);
-      for (const id of ids) {
-        const d = receitaConhecida(id)!;
-        if (sub === 'ligada') out(`${d.nome}: ligada. Leia, julgue e grave: "conexao grava ${id} --arquivo <json>".`);
-        else if (sub === 'desligada') out(`${d.nome}: desligada. No painel, ela fica em "Falta ligar", no cartão do serviço "${d.servico}", na aba Conexões, com o que falta e a frase da pessoa: "${d.pedido}"`);
+      const marcadas = marcarConexoes(arquivo, travas, ids, sub as EstadoDaConexao, o.motivo, agora, lerCodigoLido(p.dadosDir)?.curto, o.servico);
+      for (const [i, id] of ids.entries()) {
+        const d = comServicoDito(receitaConhecida(id)!, marcadas[i]);
+        const cartao = d.servicoVem === 'remoto' ? 'no cartão do serviço onde o repositório está hospedado' : `no cartão do serviço "${d.servico}"`;
+        const diga = d.servicoVem === 'dito' && !marcadas[i]?.servico && sub !== 'nao-se-aplica' ? ` Se você sabe qual é o provedor do projeto, diga o nome dele para o cartão (--servico "<nome>").` : '';
+        if (sub === 'ligada') out(`${d.nome}: ligada. Leia, julgue e grave: "conexao grava ${id} --arquivo <json>".${diga}`);
+        else if (sub === 'desligada') out(`${d.nome}: desligada. No painel, ela fica em "Falta ligar", ${cartao}, na aba Conexões, com o que falta e a frase da pessoa: "${d.pedido}"${diga}`);
         else out(`${d.nome}: não se aplica a este projeto. Ela não aparece no painel.`);
       }
       return 0;

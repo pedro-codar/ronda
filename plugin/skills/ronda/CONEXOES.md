@@ -186,7 +186,9 @@ Sugestão não é defeito nem pendência: fale delas uma vez, numa linha. Não c
 
 São as leituras que a inspeção faz sozinha, sem receita e sem sinais: o que elas trazem são vulnerabilidades e
 contagens. No painel, cada uma fica no cartão do serviço dela (as duas de alertas, no do GitHub; a auditoria de
-pacotes e o histórico do git, em "Este computador"; o provedor, em "Provedor do sistema"; a visão de fora, em "Site
+pacotes, em "Este computador"; o histórico do git, no serviço onde o repositório está hospedado, que o Ronda lê
+sozinho do git local: "GitHub", "GitLab" e, sem remoto conhecido, "Repositório"; o provedor, no cartão com o nome
+dele, que é você quem diz, ou em "Provedor do sistema" quando não se sabe qual é; a visão de fora, em "Site
 publicado"): a que está ligada e lida, como uma linha de "Ligado"; a desligada, em "Falta ligar", com o que falta e
 o passo para ligar; a que não se aplica não aparece.
 
@@ -204,6 +206,11 @@ o passo para ligar; a que não se aplica não aparece.
   de versões travadas? A pasta é um repositório git? Esta sessão tem as ferramentas de um conector do provedor do
   projeto? O sistema está no ar e o sim está gravado? Registre o que achou: `ronda conexao desligada <id> --motivo
   "..."`, `ronda conexao nao-se-aplica <id> --motivo "..."`, ou leia e grave.
+- **Diga qual é o provedor, quando o projeto mostra.** Ao registrar a conexão `provedor` (ligada ou desligada), se o
+  próprio projeto diz qual é o provedor (a pasta de configuração dele, as bibliotecas, o arquivo de deploy), passe o
+  nome: `ronda conexao desligada provedor --motivo "..." --servico "<o nome do provedor>"`. O cartão do painel
+  passa a ter o nome e a logo dele, e junta as outras leituras do mesmo serviço. É só o nome do produto: nunca o
+  endereço do projeto, a conta nem uma chave. Sem saber, não diga: o cartão fica "Provedor do sistema".
 - **Se falta algo, a conexão fica `desligada`**, com o motivo em palavras simples: o painel diz o que falta, para
   que ela serve e o que a pessoa faz para ligar.
 - **Não repita trabalho.** A leitura vale por sete dias (a do histórico do git, até o que está no ar mudar de

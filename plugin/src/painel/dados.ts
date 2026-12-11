@@ -12,7 +12,7 @@ import { erroAtual, lerAtualizacao, type ErroDaAtualizacao } from '../atualizaca
 import { lerAutorizacao } from '../autorizacao.ts';
 import { PASTA_DOS_BRIEFS } from '../brief.ts';
 import { lerCobertura, lerRodada, NAO_DEU_PARA_VER, olhadaQueVale, percentualConferido, proximaArea } from '../cobertura.ts';
-import { achadosDaLeitura, definicaoDe, idDaConexao, idDoServico, LEITURA_DOS_SINAIS, leituraAntiga, lerConexoes, lerSugestoes, numerosDaLeitura, origemDosAchados, pedidoDeConserto, pedidoDeDesconectar, resumoDaLeitura, situacaoDasConexoes, soContados, type SituacaoDaConexao, type Sugestao } from '../conexoes.ts';
+import { achadosDaLeitura, definicaoDe, idDaConexao, idDoServico, LEITURA_DOS_SINAIS, leituraAntiga, lerConexoes, lerSugestoes, numerosDaLeitura, origemDosAchados, pedidoDeConserto, pedidoDeDesconectar, resumoDaLeitura, servicoDoRemoto, servicoNoPainel, situacaoDasConexoes, soContados, type SituacaoDaConexao, type Sugestao } from '../conexoes.ts';
 import { lerContas, type EstadoDaConta } from '../contas.ts';
 import { estimativaDaArea, minutosDe, tempoEmTexto } from '../estimativa.ts';
 import { lerEvidencias, passoEmTexto, type Evidencia } from '../evidencia.ts';
@@ -20,7 +20,7 @@ import { areasAntigas, olhadasAntigas } from '../legado.ts';
 import { estadoDaRegra, lerNegocio, type EstadoDaRegra } from '../negocio.ts';
 import { lerPartesSe, partesAtivas, PROJETO_INTEIRO, type AreaDoSistema } from '../partes.ts';
 import { lerPendencias, naCaixa } from '../pendencias.ts';
-import { ConsultasAoGit, correcoesNoAr, desatualizadasNoAr, fraseDoAr, gitDe, LeituraDoQueMudou, lerCodigoLido, lerProducao, pastasDaProducao, type CodigoLido, type Git } from '../producao.ts';
+import { ConsultasAoGit, correcoesNoAr, desatualizadasNoAr, enderecoDoRemoto, fraseDoAr, gitDe, LeituraDoQueMudou, lerCodigoLido, lerProducao, pastasDaProducao, type CodigoLido, type Git } from '../producao.ts';
 import { caminhos, nomeDoProjeto, type Pasta } from '../projeto.ts';
 import { julgarSinais, lerSinais, type Historico, type SituacaoDoSinal, type TipoDeSinal } from '../sinais.ts';
 import { areasParaConferir, versoesInspecionadas } from '../comandos/producao.ts';
@@ -481,7 +481,7 @@ export function servicosNoPainel(conectadas: readonly ConexaoNoPainel[], faltam:
  * receitas conhecidas que estão desligadas, com o que falta). `achados` diz, de cada achado, o título e o cartão dele
  * (o em aberto) ou que já fechou. O cartão do achado em aberto entra uma vez só, na conexão de origem.
  */
-export function conexoesNoPainel(registros: ReturnType<typeof lerConexoes>, agora: Date, commitDoAr?: string, achados: ReadonlyMap<string, AchadoCitado> = new Map(), historico: Historico = {}, sugestoes: readonly Sugestao[] = []): Situacao['conexoes'] {
+export function conexoesNoPainel(registros: ReturnType<typeof lerConexoes>, agora: Date, commitDoAr?: string, achados: ReadonlyMap<string, AchadoCitado> = new Map(), historico: Historico = {}, sugestoes: readonly Sugestao[] = [], hospedagem?: string): Situacao['conexoes'] {
   const situacoes = situacaoDasConexoes(registros, agora, commitDoAr);
   const origem = origemDosAchados(situacoes);
   const lista = situacoes.map((c): ConexaoNoPainel => {
@@ -525,7 +525,7 @@ export function conexoesNoPainel(registros: ReturnType<typeof lerConexoes>, agor
     return {
       id: c.def.id,
       nome: c.def.nome,
-      servico: { id: idDoServico(c.def.servico), nome: c.def.servico },
+      servico: { id: idDoServico(servicoNoPainel(c.def, hospedagem)), nome: servicoNoPainel(c.def, hospedagem) },
       leitura: c.def.leitura,
       conhecida: c.def.conhecida,
       situacao: c.situacao,
@@ -565,7 +565,7 @@ export function conexoesNoPainel(registros: ReturnType<typeof lerConexoes>, agor
     });
   const desligadas = situacoes
     .filter((c) => c.def.conhecida && c.situacao === 'desligada' && !c.registro?.a_pedido)
-    .map((c): SugestaoNoPainel => ({ id: c.def.id, nome: c.def.nome, servico: { id: idDoServico(c.def.servico), nome: c.def.servico }, leitura: c.def.leitura, pronta: false, detalhe: c.registro?.motivo ?? '', pedido: c.def.pedido, ligar: c.def.ligar, serve: c.def.destrava }));
+    .map((c): SugestaoNoPainel => ({ id: c.def.id, nome: c.def.nome, servico: { id: idDoServico(servicoNoPainel(c.def, hospedagem)), nome: servicoNoPainel(c.def, hospedagem) }, leitura: c.def.leitura, pronta: false, detalhe: c.registro?.motivo ?? '', pedido: c.def.pedido, ligar: c.def.ligar, serve: c.def.destrava }));
   const cartoes = lista.flatMap((c) => c.vulnerabilidades.flatMap((v) => (v.cartao ? [v.cartao] : [])));
   const abertas = cartoes.filter(ehVulnerabilidadeAberta);
   const faltam = [...daSessao.filter((s) => s.pronta), ...daSessao.filter((s) => !s.pronta), ...desligadas];
@@ -698,6 +698,11 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
   const mudouNoAr = comProducao ? desatualizadasNoAr(p.raiz, areasParaConferir(partes), versoesInspecionadas(arq.inspecoes), partesAtivas(partes), cob.olhadas, codigo, { ...(git ? { git } : {}), ...(leitura ? { leitura } : {}) }) : undefined;
   const desatualizadas = mudouNoAr?.areas ?? new Map<string, string[]>();
   const partesVelhas = mudouNoAr?.partes ?? new Set<string>();
+  // De que serviço é a leitura do histórico do git: o do remoto do repositório (GitHub, GitLab...), lido do git local.
+  // Só é perguntado quando essa leitura aparece no painel; com a memória em dia, a resposta guardada vale.
+  const comHistorico = registros['historico-do-git'] !== undefined && registros['historico-do-git'].estado !== 'nao-se-aplica';
+  const remotoDoAr = codigo?.remoto ?? producao?.remoto;
+  const hospedagem = !comHistorico || opcoes.semGit ? undefined : git ? git.hospedagem(remotoDoAr, servicoDoRemoto) : servicoDoRemoto(enderecoDoRemoto(oGit, remotoDoAr));
   // O git não é mais consultado daqui para baixo: o que ele respondeu de novo fica para a próxima montagem.
   if (git) {
     leitura?.guardar();
@@ -838,7 +843,7 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       ...(c.estado === 'apagada' && c.apagada ? { detalhe: c.apagada.como, apagadaEm: c.apagada.em } : {}),
       ...(c.estado === 'mantida' && c.mantida ? { detalhe: c.mantida.motivo } : {}),
     })),
-    conexoes: conexoesNoPainel(registros, opcoes.agora ?? new Date(), codigo?.curto, achadosCitados, historico, sugestoes),
+    conexoes: conexoesNoPainel(registros, opcoes.agora ?? new Date(), codigo?.curto, achadosCitados, historico, sugestoes, hospedagem),
     fechadas: { total: listaDeFechadas.length, protegidas: listaDeFechadas.filter((f) => f.teste?.existe).length, lista: listaDeFechadas },
     avisos,
   };

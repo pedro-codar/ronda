@@ -197,7 +197,9 @@ vêm na ordem do que pede atenção: com vulnerabilidade aberta, com número for
 "Dá para conectar", mais leves, os serviços que o seu sistema usa e ainda não têm nada ligado: "dá para conectar
 agora" é só o que o Claude conseguiu ler; nos outros, o que falta. As logos são desenhos embutidos na página (do
 projeto Simple Icons, em domínio público; o serviço sem logo aparece com a inicial do nome): nada é buscado na
-internet.
+internet. A leitura do histórico do git fica no cartão do serviço onde o seu repositório está hospedado (o GitHub,
+por exemplo, lido do git deste computador, sem rede), e o cartão do provedor leva o nome e a logo dele quando o
+Claude sabe qual é.
 
 ### As leituras que a inspeção já faz sozinha
 

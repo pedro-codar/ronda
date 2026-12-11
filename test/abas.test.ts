@@ -324,12 +324,14 @@ test('a vulnerabilidade que veio de uma conexão: o cartão completo na aba Cone
   assert.match(git, /<div class="resolver" data-id="resolver:historico-do-git"><div class="pedido"><b>Para corrigir, peça<\/b> <span class="frase">“Ronda, corrija as vulnerabilidades que vieram da conexão Histórico do git\.”<\/span><\/div><\/div>/);
   assert.equal(vezes(conexoes, 'class="resolver"'), 2);
   assert.deepEqual(s.conexoes.conectadas.map((c) => [c.id, c.selo, Boolean(c.pedidoDeConserto)]), [['auditoria-de-pacotes', 'vulnerabilidades', true], ['historico-do-git', 'vulnerabilidades', true]]);
-  // As duas leituras são do mesmo serviço: um cartão só, com as duas dentro. E tudo vem fechado, também com vulnerabilidade.
+  // O histórico do git é do serviço onde o repositório está hospedado; aqui não há remoto, e o cartão é "Repositório".
+  // O de vulnerabilidade crítica vem antes. E tudo vem fechado, também com vulnerabilidade.
   assert.deepEqual(servicos(html), [
-    ['este-computador', '2 ligadas · 2 vulnerabilidades abertas (1 crítica)', 'st-vulneravel=Vulnerabilidade crítica;', '', 'fechado'],
+    ['repositorio', '1 ligada · 1 vulnerabilidade aberta', 'st-vulneravel=Vulnerabilidade crítica;', '', 'fechado'],
+    ['este-computador', '1 ligada · 1 vulnerabilidade aberta', 'st-vulneravel=Vulnerabilidade alta;', '', 'fechado'],
     ['github', 'nada ligado ainda · falta um passo antes', 'st-falta=Falta ligar;', 'leve', 'fechado'],
   ]);
-  assert.deepEqual(leituras(doServico(html, 'este-computador')), [['auditoria-de-pacotes', false], ['historico-do-git', false]]);
+  assert.deepEqual([leituras(doServico(html, 'este-computador')), leituras(doServico(html, 'repositorio'))], [[['auditoria-de-pacotes', false]], [['historico-do-git', false]]]);
 
   // Citada por mais de uma conexão: o cartão aparece uma vez, na primeira; a outra aponta para ele.
   p.leitura('alertas-de-biblioteca', { fonte: 'os alertas de dependência do repositório', alertas: [{ pacote: 'leitor-de-imagem', versao: '2.1.0', id: 'GHSA-xxxx-yyyy-zzzz', escopo: 'producao', alcance: 'alcanca', parte: 'rota comprovante', achado: p.biblioteca }] });
@@ -338,7 +340,7 @@ test('a vulnerabilidade que veio de uma conexão: o cartão completo na aba Cone
   assert.equal(vezes(html, `id="achado-${p.biblioteca}"`), 1);
   assert.ok(grupo(html, 'alertas-de-biblioteca').includes(`id="achado-${p.biblioteca}"`));
   // O GitHub passou a ter uma leitura ligada e outra por ligar: as duas dentro do mesmo cartão, que sobe para os ligados (depois do serviço que tem a vulnerabilidade crítica).
-  assert.deepEqual(servicos(html).map((x) => [x[0], x[1], x[3]]), [['este-computador', '2 ligadas · 1 vulnerabilidade aberta', ''], ['github', '1 ligada · falta 1 · 1 vulnerabilidade aberta', '']]);
+  assert.deepEqual(servicos(html).map((x) => [x[0], x[1], x[3]]), [['repositorio', '1 ligada · 1 vulnerabilidade aberta', ''], ['github', '1 ligada · falta 1 · 1 vulnerabilidade aberta', ''], ['este-computador', '1 ligada · dentro do normal', '']]);
   assert.equal(vezes(secao(html, 'conexoes'), 'id="servico-github"'), 1);
   assert.ok(doServico(html, 'github').includes('<div class="svc-bloco" data-id="ligado:github"><h3>Ligado</h3>') && doServico(html, 'github').includes('<div class="svc-bloco" data-id="falta-ligar:github"><h3>Falta ligar</h3>'));
   assert.ok(grupo(html, 'auditoria-de-pacotes').includes(`<li><a href="#achado-${p.biblioteca}"><span class="fid">${p.biblioteca}</span> O comprovante enviado passa por uma biblioteca com falha conhecida</a> <span class="pequeno">· o cartão dela está em “Alertas de biblioteca do GitHub”, nesta aba</span>`));
@@ -394,7 +396,7 @@ test('a aba Conexões mostra só o que está conectado, um cartão por serviço 
     ['GitHub', 'Alertas de biblioteca'],
     ['Este computador', 'Auditoria de pacotes'],
     ['GitHub', 'Alertas de segredo'],
-    ['Este computador', 'Histórico do git'],
+    ['Repositório', 'Histórico do git'],
     ['Provedor do sistema', 'O que está ligado no provedor'],
     ['Site publicado', 'O sistema visto de fora'],
   ]);
@@ -406,15 +408,17 @@ test('a aba Conexões mostra só o que está conectado, um cartão por serviço 
   assert.deepEqual(s.conexoes.conectadas.map((c) => [c.id, c.selo]), [['auditoria-de-pacotes', 'vulnerabilidades'], ['historico-do-git', 'lida']]);
   const html = paginaDaSituacao(s);
   const aba = secao(html, 'conexoes');
-  // Um cartão por serviço: as duas leituras ligadas são deste computador; as duas do GitHub, desligadas, ficam num
-  // cartão só, mais leve, em "Dá para conectar". Cada cabeçalho tem um selo, e nenhum cartão vem aberto.
+  // Um cartão por serviço: a auditoria é deste computador e o histórico do git, do repositório (sem remoto conhecido);
+  // as duas do GitHub, desligadas, ficam num cartão só, mais leve, em "Dá para conectar". Cada cabeçalho tem um selo,
+  // e nenhum cartão vem aberto.
   assert.deepEqual(servicos(html), [
-    ['este-computador', '2 ligadas · 1 vulnerabilidade aberta', 'st-vulneravel=Vulnerabilidade alta;', '', 'fechado'],
+    ['este-computador', '1 ligada · 1 vulnerabilidade aberta', 'st-vulneravel=Vulnerabilidade alta;', '', 'fechado'],
+    ['repositorio', '1 ligada · dentro do normal', 'st-limpa=Dentro do normal;', '', 'fechado'],
     ['github', 'nada ligado ainda · falta um passo antes', 'st-falta=Falta ligar;', 'leve', 'fechado'],
   ]);
   for (const x of servicos(html)) assert.equal(vezes(x[2]!, ';'), 1, x[0]);
   assert.deepEqual(leituras(aba), [['auditoria-de-pacotes', false], ['historico-do-git', false]]);
-  assert.deepEqual(leituras(doServico(html, 'este-computador')), [['auditoria-de-pacotes', false], ['historico-do-git', false]]);
+  assert.deepEqual([leituras(doServico(html, 'este-computador')), leituras(doServico(html, 'repositorio'))], [[['auditoria-de-pacotes', false]], [['historico-do-git', false]]]);
   assert.equal(vezes(aba, 'data-id="conexao:'), 2);
   // A desligada, a que não se aplica e a ainda não verificada não têm linha de leitura, nem etiqueta de estado na frente.
   for (const id of ['alertas-de-biblioteca', 'alertas-de-segredo', 'provedor', 'visao-de-fora']) assert.ok(!aba.includes(`data-id="conexao:${id}"`), id);

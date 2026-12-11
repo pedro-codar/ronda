@@ -10,9 +10,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { addFinding, loadFindingStates } from '../plugin/src/achados.ts';
 import { rodar } from '../plugin/src/cli.ts';
-import { conectar, gravarLeitura, gravarSugestoes, idDoServico, lerConexoes, lerSugestoes, marcarConexoes, registrarFalha } from '../plugin/src/conexoes.ts';
+import { comServicoDito, conectar, definicaoDe, gravarLeitura, gravarSugestoes, HOSPEDEIROS_DE_REPOSITORIO, idDoServico, lerConexoes, lerSugestoes, marcarConexoes, RECEITAS_CONHECIDAS, registrarFalha, servicoDoRemoto, servicoNoPainel } from '../plugin/src/conexoes.ts';
 import { arquivoDaAba, gravarPainel } from '../plugin/src/painel/arquivo.ts';
-import { lerSituacao, type ServicoNoPainel } from '../plugin/src/painel/dados.ts';
+import { conexoesNoPainel, lerSituacao, type ServicoNoPainel } from '../plugin/src/painel/dados.ts';
 import { inicialDoServico, LOGOS_DE_MARCA, logoDoServico, SERVICOS_DO_RONDA } from '../plugin/src/painel/logos.ts';
 import { ABAS, CSP_DA_FOTO, fraseComDestaque, fraseDoServico, seloDaVulnerabilidade, paginaDaSituacao, ROTULO_DO_SERVICO, TITULO_DO_QUE_DA_PARA_CONECTAR } from '../plugin/src/painel/pagina.ts';
 import { abrirPasta } from '../plugin/src/projeto.ts';
@@ -399,6 +399,114 @@ test('o serviço de uma conexão aberta vem da receita aprovada; as leituras do 
     ['login-e-cadastro', '1 ligada · dentro do normal', ['Dentro do normal']],
   ]);
   assert.ok(cabecalho(cartao(html, 'banco-de-dados')).includes('<span class="svc-nome">Banco de dados</span>'));
+});
+
+test('o histórico do git é do serviço onde o repositório está hospedado: o endereço do remoto diz qual, e só o nome do serviço sai dele', () => {
+  // O endereço do remoto, nas formas que o git aceita. A senha que ele pode trazer não importa: só o servidor é lido.
+  assert.equal(servicoDoRemoto('https://github.com/padaria/loja.git'), 'GitHub');
+  assert.equal(servicoDoRemoto('https://caixa:senha-de-teste@github.com/padaria/loja.git'), 'GitHub');
+  assert.equal(servicoDoRemoto('git@github.com:padaria/loja.git'), 'GitHub');
+  assert.equal(servicoDoRemoto('ssh://git@github.com:22/padaria/loja.git'), 'GitHub');
+  assert.equal(servicoDoRemoto('https://codigo.github.padaria.example/padaria/loja'), 'GitHub');
+  assert.equal(servicoDoRemoto('git@gitlab.com:padaria/loja.git'), 'GitLab');
+  assert.equal(servicoDoRemoto('https://gitlab.padaria.example/padaria/loja.git'), 'GitLab');
+  assert.equal(servicoDoRemoto('https://bitbucket.org/padaria/loja.git'), 'Bitbucket');
+  assert.equal(servicoDoRemoto('https://dev.azure.com/padaria/loja/_git/loja'), 'Azure DevOps');
+  assert.equal(servicoDoRemoto('https://codeberg.org/padaria/loja.git'), 'Codeberg');
+  // Servidor desconhecido, nome parecido, caminho local ou nada: sem resposta (o cartão é "Repositório").
+  for (const e of ['https://git.padaria.example/loja.git', 'https://meugithub.example/loja.git', 'https://example.com/github/loja.git', '/srv/git/loja.git', 'C:\\repos\\loja.git', 'C:/repos/loja.git', '../loja.git', 'file:///srv/git/loja.git', '', undefined]) assert.equal(servicoDoRemoto(e), undefined, String(e));
+  assert.deepEqual([...new Set(HOSPEDEIROS_DE_REPOSITORIO.map((h) => h.servico))], ['GitHub', 'GitLab', 'Bitbucket', 'Azure DevOps', 'Codeberg']);
+  // Só a leitura marcada como "do remoto" muda de cartão; as outras ficam no serviço da definição.
+  const historico = RECEITAS_CONHECIDAS.find((c) => c.id === 'historico-do-git')!;
+  const auditoria = RECEITAS_CONHECIDAS.find((c) => c.id === 'auditoria-de-pacotes')!;
+  assert.deepEqual(RECEITAS_CONHECIDAS.filter((c) => c.servicoVem).map((c) => [c.id, c.servicoVem]), [['historico-do-git', 'remoto'], ['provedor', 'dito']]);
+  assert.deepEqual([servicoNoPainel(historico, 'GitHub'), servicoNoPainel(historico, undefined), servicoNoPainel(auditoria, 'GitHub')], ['GitHub', 'Repositório', 'Este computador']);
+
+  // O caso que pediu a mudança: o histórico do git lido, com uma chave achada, e os dois alertas do GitHub por ligar.
+  const p = projeto();
+  p.marca(['alertas-de-biblioteca', 'alertas-de-segredo'], 'desligada', 'os alertas não estão ligados no repositório do sistema');
+  p.marca(['auditoria-de-pacotes', 'historico-do-git'], 'ligada');
+  p.le('auditoria-de-pacotes', { fonte: 'o comando de auditoria do gerenciador de pacotes', alertas: [] });
+  const chave = p.achado('rota pagar', 'pagamentos', 'A chave do meio de pagamento está no histórico do repositório', 'critico');
+  p.le('historico-do-git', { fonte: 'o histórico do git deste computador', segredos: [{ tipo: 'chave secreta do meio de pagamento', arquivo: 'config/exemplo.env', commit: 'abc1234', valido: 'sim', acesso: 'cobrar em nome da padaria', achado: chave }] });
+  const conexoes = (hospedagem?: string) => {
+    const s = p.situacao();
+    return { ...s, conexoes: conexoesNoPainel(lerConexoes(p.conexoes), agora, undefined, new Map(s.conexoes.conectadas.flatMap((c) => c.vulnerabilidades.flatMap((v) => (v.cartao ? [[v.id, { titulo: v.cartao.titulo, cartao: v.cartao }] as const] : [])))), {}, [], hospedagem) };
+  };
+  // Remoto do GitHub: o GitHub no topo, com o histórico em "Ligado" e os dois alertas em "Falta ligar". A auditoria
+  // continua em "Este computador".
+  let html = paginaDaSituacao(conexoes('GitHub'));
+  assert.deepEqual(cartoes(html), [
+    { id: 'github', frase: '1 ligada · faltam 2 · 1 vulnerabilidade aberta', selos: ['Vulnerabilidade crítica'], leve: false, aberto: false },
+    { id: 'este-computador', frase: '1 ligada · dentro do normal', selos: ['Dentro do normal'], leve: false, aberto: false },
+  ]);
+  const github = cartao(html, 'github');
+  assert.match(github, /<div class="svc-bloco" data-id="ligado:github"><h3>Ligado<\/h3><details class="lt" id="conexao-historico-do-git"/);
+  assert.ok(github.includes('<span class="lt-nome">Histórico do git</span>') && github.includes(`id="achado-${chave}"`));
+  assert.deepEqual([...github.matchAll(/<li class="ft" data-id="falta:([a-z-]+)">/g)].map((m) => m[1]), ['alertas-de-biblioteca', 'alertas-de-segredo']);
+  assert.ok(cartao(html, 'este-computador').includes('id="conexao-auditoria-de-pacotes"') && !cartao(html, 'este-computador').includes('historico-do-git'));
+  assert.equal(vezes(aba(html), 'id="servico-github"'), 1);
+  // Outro hospedeiro: o cartão dele, com a logo dele; os alertas do GitHub ficam no cartão do GitHub, sem nada ligado.
+  html = paginaDaSituacao(conexoes('GitLab'));
+  assert.deepEqual(cartoes(html).map((x) => [x.id, x.frase, x.leve]), [
+    ['gitlab', '1 ligada · 1 vulnerabilidade aberta', false],
+    ['este-computador', '1 ligada · dentro do normal', false],
+    ['github', 'nada ligado ainda · falta um passo antes', true],
+  ]);
+  assert.ok(cabecalho(cartao(html, 'gitlab')).includes(`<path d="${LOGOS_DE_MARCA.find((l) => l.nome === 'GitLab')!.d}"/>`));
+  // Sem remoto reconhecido: um cartão "Repositório", com a inicial (não há logo para ele).
+  html = paginaDaSituacao(conexoes(undefined));
+  assert.deepEqual(cartoes(html).map((x) => [x.id, x.frase, x.leve]), [
+    ['repositorio', '1 ligada · 1 vulnerabilidade aberta', false],
+    ['este-computador', '1 ligada · dentro do normal', false],
+    ['github', 'nada ligado ainda · falta um passo antes', true],
+  ]);
+  assert.ok(cabecalho(cartao(html, 'repositorio')).includes('<span class="logo inicial" aria-hidden="true">R</span>') && cabecalho(cartao(html, 'repositorio')).includes('<span class="svc-nome">Repositório</span>'));
+  // O histórico desligado (por ligar) também vai para o cartão do hospedeiro.
+  p.marca(['historico-do-git'], 'desligada', 'a pasta ainda não é um repositório git');
+  assert.deepEqual([...cartao(paginaDaSituacao(conexoes('GitHub')), 'github').matchAll(/<li class="ft" data-id="falta:([a-z-]+)">/g)].map((m) => m[1]), ['alertas-de-biblioteca', 'alertas-de-segredo', 'historico-do-git']);
+  // O comando diz onde a leitura fica, sem prometer um nome de serviço que ele não sabe.
+  assert.equal(p.cli('conexao', 'desligada', 'historico-do-git', '--motivo', 'a pasta ainda não é um repositório git'), 0);
+  assert.match(p.saida.join('\n'), /Histórico do git: desligada\. No painel, ela fica em "Falta ligar", no cartão do serviço onde o repositório está hospedado, na aba Conexões/);
+});
+
+test('o provedor do projeto: com o nome dito pela sessão, o cartão leva o nome e a logo dele; sem o nome, "Provedor do sistema"', () => {
+  const p = projeto();
+  const MOTIVO = 'esta sessão não tem um conector do provedor ligado';
+  // Sem o nome: o cartão genérico, com o desenho da nuvem.
+  p.marca(['provedor'], 'desligada', MOTIVO);
+  let html = paginaDaSituacao(p.situacao());
+  assert.deepEqual(cartoes(html).map((x) => [x.id, x.frase]), [['provedor-do-sistema', 'nada ligado ainda · falta um passo antes']]);
+  assert.ok(cabecalho(cartao(html, 'provedor-do-sistema')).includes(`<path d="${SERVICOS_DO_RONDA.find((l) => l.nome === 'Provedor do sistema')!.d}"/>`));
+  // Com o nome (a sessão sabe qual é o provedor pelo próprio projeto): o cartão é o do provedor, com a logo dele.
+  assert.equal(p.cli('conexao', 'desligada', 'provedor', '--motivo', MOTIVO, '--servico', 'Supabase'), 0);
+  assert.match(p.saida.join('\n'), /O que está ligado no provedor: desligada\. No painel, ela fica em "Falta ligar", no cartão do serviço "Supabase", na aba Conexões/);
+  assert.equal(lerConexoes(p.conexoes).provedor!.servico, 'Supabase');
+  html = paginaDaSituacao(p.situacao());
+  assert.deepEqual(cartoes(html).map((x) => [x.id, x.frase]), [['supabase', 'nada ligado ainda · falta um passo antes']]);
+  const fechado = cabecalho(cartao(html, 'supabase'));
+  assert.ok(fechado.includes('<span class="svc-nome">Supabase</span>') && fechado.includes(`<path d="${LOGOS_DE_MARCA.find((l) => l.nome === 'Supabase')!.d}"/>`));
+  assert.ok(cartao(html, 'supabase').includes('data-id="falta:provedor"') && !aba(html).includes('Provedor do sistema'));
+  // O nome fica: registrar de novo sem dizer não o apaga, e a leitura gravada também não.
+  p.marca(['provedor'], 'ligada');
+  assert.equal(lerConexoes(p.conexoes).provedor!.servico, 'Supabase');
+  p.le('provedor', { fonte: 'o conector do provedor desta sessão, só as leituras', pode_escrever: false, comparado: '3 tabelas, 2 funções e a configuração de cadastro', itens: [] });
+  assert.equal(lerConexoes(p.conexoes).provedor!.servico, 'Supabase');
+  // E junta com as conexões abertas do mesmo serviço: um cartão só.
+  p.conecta('Banco de dados', receita('supabase'));
+  p.le('banco-de-dados', lido());
+  html = paginaDaSituacao(p.situacao());
+  assert.deepEqual(cartoes(html).map((x) => [x.id, x.frase]), [['supabase', '2 ligadas · tudo dentro do normal']]);
+  assert.ok(cartao(html, 'supabase').includes('id="conexao-provedor"') && cartao(html, 'supabase').includes('id="conexao-banco-de-dados"'));
+  assert.ok(leitura(html, 'provedor').includes('<span class="lt-nome">O que está ligado no provedor</span>'));
+  // Quem diz o serviço é só a receita cujo serviço não é fixo; e o nome passa pela mesma conferência dos outros textos.
+  assert.throws(() => marcarConexoes(p.conexoes, p.travas, ['auditoria-de-pacotes'], 'ligada', undefined, dia(9), undefined, 'Supabase'), /o serviço já é conhecido/);
+  assert.throws(() => marcarConexoes(p.conexoes, p.travas, ['provedor'], 'ligada', undefined, dia(9), undefined, 'conta de caixa@padaria.example'), /e-mail|endereço/);
+  assert.equal(lerConexoes(p.conexoes).provedor!.servico, 'Supabase');
+  // O serviço dito troca: é o último que a sessão disse.
+  marcarConexoes(p.conexoes, p.travas, ['provedor'], 'ligada', undefined, dia(9), undefined, 'Firebase');
+  assert.equal(definicaoDe('provedor', lerConexoes(p.conexoes))!.servico, 'Firebase');
+  assert.equal(comServicoDito(RECEITAS_CONHECIDAS.find((c) => c.id === 'provedor')!, undefined).servico, 'Provedor do sistema');
 });
 
 test('a logo do serviço: a marca conhecida em SVG em linha, o desenho do Ronda para o que não é marca, e a inicial para o serviço sem logo', () => {
