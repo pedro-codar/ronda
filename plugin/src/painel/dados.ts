@@ -2,7 +2,9 @@
 //
 // O painel reflete o que está no ar: a versão vem de src/producao.ts, um conserto só conta como publicado quando
 // o commit dele chega à branch de produção, e uma parte só conta como conferida se a olhada dela ainda vale para o
-// código do ar. Nada aqui grava; arquivo estragado vira aviso, nunca erro.
+// código do ar. Nada aqui grava dado: o único arquivo que a leitura escreve é a memória do que o git respondeu
+// (.ronda/dados/producao/leitura-do-git.json, src/producao.ts), para a montagem seguinte não perguntar de novo. Arquivo
+// estragado vira aviso, nunca erro.
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { DANGERS, ehSuspeita, estaAberto, loadFindingStates, loadInspections, nivelDe, type Danger, type FindingState, type Nivel } from '../achados.ts';
@@ -18,7 +20,7 @@ import { areasAntigas, olhadasAntigas } from '../legado.ts';
 import { estadoDaRegra, lerNegocio, type EstadoDaRegra } from '../negocio.ts';
 import { lerPartesSe, partesAtivas, PROJETO_INTEIRO, type AreaDoSistema } from '../partes.ts';
 import { lerPendencias, naCaixa } from '../pendencias.ts';
-import { areasDesatualizadas, ConsultasAoGit, correcoesNoAr, fraseDoAr, gitDe, lerCodigoLido, lerProducao, partesDesatualizadas, type CodigoLido, type Git } from '../producao.ts';
+import { ConsultasAoGit, correcoesNoAr, desatualizadasNoAr, fraseDoAr, gitDe, LeituraDoQueMudou, lerCodigoLido, lerProducao, pastasDaProducao, type CodigoLido, type Git } from '../producao.ts';
 import { caminhos, nomeDoProjeto, type Pasta } from '../projeto.ts';
 import { julgarSinais, lerSinais, type Historico, type SituacaoDoSinal, type TipoDeSinal } from '../sinais.ts';
 import { areasParaConferir, versoesInspecionadas } from '../comandos/producao.ts';
@@ -356,6 +358,10 @@ export interface OpcoesDoPainel {
   semGit?: boolean;
   /** Nos testes: o git do projeto (para contar os processos). */
   git?: Git;
+  /** Sem a memória do que o git já respondeu (.ronda/dados/producao/leitura-do-git.json): pergunta tudo e não grava. */
+  semMemoria?: boolean;
+  /** Nos testes e no perfil: recebe as consultas ao git desta montagem, depois de pronta. */
+  aoConsultar?: (consultas: ConsultasAoGit) => void;
   /** A pasta do catálogo do Ronda (por padrão, a do plugin). */
   catalogo?: string;
 }
@@ -516,8 +522,10 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
   const areaDe = (f: FindingState): string => (arquivadasNomes.has(f.area) ? (areaDaParte.get(f.target) ?? f.area) : f.area);
 
   // As consultas ao git desta montagem: todas em lote, uma vez só (num projeto grande, um processo por achado ou por
-  // versão olhada levava segundos).
-  const git = !opcoes.semGit && codigo?.origem === 'producao' && codigo.commit ? new ConsultasAoGit(opcoes.git ?? gitDe(p.raiz)) : undefined;
+  // versão olhada levava segundos), e com a memória do que o git já respondeu a uma montagem anterior: enquanto o
+  // commit de produção e o HEAD forem os mesmos, a montagem abre um processo do git (o que confere o HEAD) e mais nenhum.
+  const oGit = opcoes.git ?? gitDe(p.raiz);
+  const git = !opcoes.semGit && codigo?.origem === 'producao' && codigo.commit ? (opcoes.semMemoria ? new ConsultasAoGit(oGit) : ConsultasAoGit.comMemoria(oGit, { arquivo: pastasDaProducao(p.dadosDir).leituraDoGit, raiz: p.raiz, producao: codigo.commit })) : undefined;
   const producao = lerProducao(p.rondaDir);
   // A publicação do conserto: o commit dele chegou à branch de produção? Todos os consertos de uma vez.
   const consertos = [...new Set(achados.flatMap((f) => (f.status === 'corrigido' && f.correcao ? [f.correcao.commit] : [])))];
@@ -587,9 +595,19 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
   const nomes = new Set([...base.map((a) => a.nome), ...arquivadasNomes]);
   const extras = [...new Set(achados.map(areaDe))].filter((a) => !nomes.has(a));
   const comProducao = partes && codigo?.origem === 'producao' && !opcoes.semGit;
-  const desatualizadas = comProducao ? areasDesatualizadas(p.raiz, areasParaConferir(partes), versoesInspecionadas(arq.inspecoes), codigo, git ? { git } : {}) : new Map<string, string[]>();
-  // A parte olhada numa versão anterior cujo código mudou no ar volta a contar como não conferida.
-  const partesVelhas = comProducao ? partesDesatualizadas(p.raiz, partesAtivas(partes), cob.olhadas, codigo, desatualizadas, git ? { git } : {}) : new Set<string>();
+  // O que mudou no ar depois das olhadas: os arquivos que mudaram são pedidos ao git numa pergunta só e os esquemas são
+  // lidos uma vez, para as áreas e para as partes. A parte olhada numa versão anterior cujo código mudou no ar volta a
+  // contar como não conferida.
+  const leitura = comProducao ? new LeituraDoQueMudou(codigo.pasta, git) : undefined;
+  const mudouNoAr = comProducao ? desatualizadasNoAr(p.raiz, areasParaConferir(partes), versoesInspecionadas(arq.inspecoes), partesAtivas(partes), cob.olhadas, codigo, { ...(git ? { git } : {}), ...(leitura ? { leitura } : {}) }) : undefined;
+  const desatualizadas = mudouNoAr?.areas ?? new Map<string, string[]>();
+  const partesVelhas = mudouNoAr?.partes ?? new Set<string>();
+  // O git não é mais consultado daqui para baixo: o que ele respondeu de novo fica para a próxima montagem.
+  if (git) {
+    leitura?.guardar();
+    git.guardar();
+    opcoes.aoConsultar?.(git);
+  }
   const todas: Array<AreaDoSistema & { fora: boolean }> = [...base.map((a) => ({ ...a, fora: false })), ...extras.map((nome) => ({ nome, titulo: nome === PROJETO_INTEIRO ? 'Projeto inteiro' : nome, fora: true }))];
   const areas: AreaNoPainel[] = todas.map((a): AreaNoPainel => {
     const minhas = abertos.filter((f) => f.area === a.nome);

@@ -13,21 +13,25 @@
 //
 // O custo: saber se os dados mudaram são alguns `stat` (a marca dos dados, a mesma do painel ao vivo), sem processo
 // nenhum. Montar a página custa a leitura do .ronda/ e as consultas ao git, uma vez por comando, nunca dentro de laço.
+// Desde a 1.19.1, o que o git respondeu fica guardado (.ronda/dados/producao/leitura-do-git.json, src/producao.ts):
+// enquanto o commit de produção e o HEAD forem os mesmos, a montagem abre um processo do git e mais nenhum.
 // Com vários comandos ao mesmo tempo, a trava deixa um montar por vez, e o que esperou confere de novo antes de montar:
 // se o outro já gravou com tudo, não monta de novo.
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { readFileSettled, withLock, writeFileAtomic } from '../lock.ts';
+import { ARQUIVO_DA_LEITURA_DO_GIT } from '../producao.ts';
 import { caminhos, type Pasta } from '../projeto.ts';
 import { lerSituacao, type Situacao } from './dados.ts';
 import { ABAS, ARQUIVO_DA_ABA, paginaDaSituacao, type Aba } from './pagina.ts';
 
 /**
- * O que não muda o painel: o código extraído da produção, as travas, o que o próprio painel escreve, o aviso da
- * abertura da sessão e o aprendizado (nenhum dos dois aparece na página).
+ * O que não muda o painel: o código extraído da produção, a memória do que o git respondeu (a montagem do painel a
+ * escreve: dentro da marca, o painel regravaria por causa dele mesmo), as travas, o que o próprio painel escreve, o
+ * aviso da abertura da sessão e o aprendizado (nenhum dos dois aparece na página).
  */
-const FORA_DA_MARCA = ['dados/producao/codigo', 'dados/producao/indice-git', 'dados/travas', 'dados/painel.json', ...Object.values(ARQUIVO_DA_ABA).map((a) => `dados/${a}`), 'dados/painel-para-enviar.html', 'dados/painel-gravado.json', 'dados/aviso.json', 'aprendizado.json'];
+const FORA_DA_MARCA = ['dados/producao/codigo', 'dados/producao/indice-git', `dados/producao/${ARQUIVO_DA_LEITURA_DO_GIT}`, 'dados/travas', 'dados/painel.json', ...Object.values(ARQUIVO_DA_ABA).map((a) => `dados/${a}`), 'dados/painel-para-enviar.html', 'dados/painel-gravado.json', 'dados/aviso.json', 'aprendizado.json'];
 
 /**
  * A marca dos dados do painel: o nome, o tamanho e a hora de cada arquivo do .ronda/ que o painel lê (a descoberta da

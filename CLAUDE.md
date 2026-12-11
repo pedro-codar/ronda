@@ -24,7 +24,13 @@ O arquivo se recarrega sozinho a cada 5 minutos com um `<meta refresh>`, sem scr
 arquivo (`situacao.html`, `situacao-conexoes.html`, `situacao-fechadas.html`), porque o navegador não recarrega a
 página que tem `#aba` no endereço. Todo comando que muda dado regrava o arquivo no fim, uma vez (o CLI, em
 `MANTEM_O_PAINEL`), só se a página sairia diferente, e a falha ao regravar nunca derruba o comando. O "Atualizado
-em" é a hora da última gravação. O gancho de início de sessão não regrava nada. Desde a 1.20, as conexões são
+em" é a hora da última gravação. O gancho de início de sessão não regrava nada.
+Desde a 1.19.1, montar o painel num repositório grande custa décimos de segundo, não segundos: o que o git respondeu
+fica em `.ronda/dados/producao/leitura-do-git.json` (`ConsultasAoGit.comMemoria`, em `src/producao.ts`), amarrado ao
+commit de produção e ao HEAD, fora da marca dos dados; mudou um dos dois, tudo é relido. O que o git não achou nunca é
+guardado como certo. E a conta de quais áreas e partes mudaram no ar (`LeituraDoQueMudou`) usa um índice no lugar de
+perguntar a `tocaAArea` parte por parte: o resultado é o mesmo (o teste `test/leitura-do-git.test.ts` compara os dois).
+Desde a 1.20, as conexões são
 abertas e trazem sinais: não há lista fechada, qualquer nome é aceito (`ronda conexao conecta`), e as seis das
 versões anteriores viraram receitas conhecidas (`RECEITAS_CONHECIDAS` em `src/conexoes.ts`, com as mesmas regras). A
 receita de uma conexão aberta é a lista de sinais que a pessoa aprovou (o nome em linguagem de negócio, o tipo

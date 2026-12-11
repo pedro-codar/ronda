@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { estaAberto, loadFindingStates, type FindingState } from '../achados.ts';
 import { lerCobertura, type Olhada } from '../cobertura.ts';
 import { candidatosDoArquivo, candidatosSemParte, lerPartesSe, partesAtivas, type Candidato, type Parte, type Partes } from '../partes.ts';
-import { areasDesatualizadas, ConsultasAoGit, gitDe, lerCodigoLido, partesDesatualizadas, type CodigoLido, type Git } from '../producao.ts';
+import { areasDesatualizadas, ConsultasAoGit, gitDe, LeituraDoQueMudou, lerCodigoLido, partesDesatualizadas, type CodigoLido, type Git } from '../producao.ts';
 import { naoRodaNoAr, tocaAArea } from '../toca.ts';
 import { plural, projetoDe, UsageError, type Projeto, type Saida } from './comum.ts';
 import { SAIDA_COM_PROBLEMA } from './mapa.ts';
@@ -120,8 +120,9 @@ export function mudouNoAr(p: Projeto, partes: Partes, c: CodigoLido & { commit: 
   const ativas = partesAtivas(partes);
   const olhadas = lerCobertura(p.arquivos.cobertura).olhadas;
   const inspecionadas = versoesInspecionadas(p.arquivos.inspecoes);
-  const velhas = areasDesatualizadas(p.raiz, areasParaConferir(partes), inspecionadas, c, { git: consultas });
-  const ids = partesDesatualizadas(p.raiz, ativas, olhadas, c, velhas, { git: consultas });
+  const leitura = new LeituraDoQueMudou(c.pasta);
+  const velhas = areasDesatualizadas(p.raiz, areasParaConferir(partes), inspecionadas, c, { git: consultas, leitura });
+  const ids = partesDesatualizadas(p.raiz, ativas, olhadas, c, velhas, { git: consultas, leitura });
   const achados = existsSync(p.arquivos.achados) ? loadFindingStates(p.arquivos.achados) : [];
   const ler = leitor(c.pasta);
   // As mudanças de cada versão já foram perguntadas ao git (ficam guardadas nas consultas): aqui é só leitura.
