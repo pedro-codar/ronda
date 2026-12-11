@@ -17,11 +17,12 @@
 //
 // A correção só vale no ar: o commit da correção precisa estar na branch de produção (`correcaoPublicada`).
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { mascarar } from './guard.ts';
 import { writeFileAtomic } from './lock.ts';
-import { naoRodaNoAr, tocaAArea, type AreaParaConferir } from './toca.ts';
+import { caminhoLimpo, ehEsquema, naoRodaNoAr, nomeParaCitar, tocaAArea, type AreaParaConferir } from './toca.ts';
 
 export { naoRodaNoAr, tocaAArea, type AreaParaConferir };
 
@@ -55,25 +56,197 @@ function tenta(git: Git, args: string[], o?: Parameters<Git>[1]): string | undef
 //
 // Num projeto grande (milhares de partes, dezenas de achados), perguntar ao git uma coisa por vez custa um processo
 // por pergunta, e o painel levava segundos para montar. Aqui as perguntas vão juntas: a existência e o conteúdo de
-// muitos objetos num `cat-file --batch-check` só, a história da produção num `rev-list` só, os arquivos de vários
-// commits num `diff-tree --stdin` só e as mudanças entre várias versões em outro. O que foi perguntado fica guardado
-// até o fim da rodada (um comando, uma montagem do painel): o git não muda no meio dela.
+// muitos objetos num `cat-file --batch-check` só, quais commits estão na história da produção num `rev-list` só, os
+// arquivos de vários commits num `diff-tree --stdin` só e as mudanças entre várias versões em outro. O que foi
+// perguntado fica guardado até o fim da rodada (um comando, uma montagem do painel): o git não muda no meio dela. E,
+// com a memória do projeto (abaixo), de um comando para o outro.
 
 /** Uma linha que não pode ir ao stdin de um comando em lote (quebra de linha, NUL). */
 const linhaSegura = (s: string) => !/[\r\n\0]/.test(s);
 
-export class ConsultasAoGit {
+const ID_INTEIRO = /^[0-9a-f]{40,64}$/;
+
+// ---------------------------------------------------------------------------------------------------------
+// O que o git já respondeu, guardado de um comando para o outro
+//
+// Num repositório grande, cada processo do git custa de 0,1 a 0,4 s, e o painel é montado no fim de todo comando que
+// muda dado. As respostas do git às perguntas do painel não mudam enquanto o commit de produção e o HEAD são os
+// mesmos: ficam em .ronda/dados/producao/leitura-do-git.json e a montagem seguinte as reaproveita. Abrir a memória
+// custa um processo só (o `cat-file` que diz o HEAD de agora), e com ela em dia o resto da montagem não chama o git.
+//
+//   - A chave: a pasta do projeto, o commit de produção lido (o de estado.json) e o que o git diz agora do HEAD e de
+//     cada nome que não é um commit (a branch de onde o banco publica). Mudou qualquer um, a memória inteira é
+//     descartada e tudo é relido.
+//   - O que fica guardado são só respostas que não mudam com a chave parada: o id de um nome que começa por um commit,
+//     se um commit está na história de outro, os arquivos de um commit, os arquivos que mudaram entre duas versões.
+//   - O que o git não achou (o commit que este computador ainda não tem) nunca é dado como certo: o nome fica na
+//     lista dos desconhecidos e é perguntado de novo ao abrir, no mesmo processo que confere o HEAD. Uma resposta que
+//     o git não deu (erro, tempo esgotado) não é guardada.
+//   - O arquivo guarda ids do git e nomes de arquivo do repositório, os mesmos que já estão na árvore extraída ao lado
+//     (codigo/). Nenhum conteúdo de arquivo. Por serem ids e caminhos, não passam pelo `mascarar` (que apagaria o
+//     próprio id do commit).
+//   - Arquivo estragado, de outro formato ou de outro projeto é ignorado: a montagem pergunta tudo de novo e o
+//     regrava. Falha ao gravar não derruba nada: o próximo comando pergunta de novo.
+
+/** O nome do arquivo, em .ronda/dados/producao/. */
+export const ARQUIVO_DA_LEITURA_DO_GIT = 'leitura-do-git.json';
+/** O formato do arquivo: o de outro número é ignorado. Sobe quando uma pergunta ao git muda de sentido. */
+export const VERSAO_DA_LEITURA_DO_GIT = 1;
+
+interface LeituraGuardada {
+  versao: number;
+  chave: { raiz: string; producao: string; nomes: Record<string, string | null> };
+  prefixo?: string;
+  /** O id de cada nome que começa por um commit (`abc123^{tree}`, `abc123:pasta/arq.sql`). */
+  objetos: Record<string, string>;
+  /** Os nomes que o git não achou: perguntados de novo a cada abertura. */
+  desconhecidos: string[];
+  /** Por commit de referência: o commit está na história dele? */
+  historia: Record<string, Record<string, boolean>>;
+  /** Por commit: [status, arquivo]. */
+  arquivos: Record<string, Array<[string, string]>>;
+  /** Os caminhos citados em `mudancas`, uma vez cada. */
+  caminhos: string[];
+  /** Por par `de para`: os arquivos que mudaram, como posições em `caminhos`. */
+  mudancas: Record<string, number[]>;
+  /**
+   * O que cada esquema da versão do ar cita, para um conjunto de nomes de parte (`de` é o resumo desse conjunto):
+   * por arquivo, os nomes citados, como posições em `nomes`. Mudou o conjunto (partes.json), é lido de novo.
+   */
+  citacoes?: { de: string; nomes: string[]; arquivos: Record<string, number[]> };
+}
+
+/** Quem guarda, de um comando para o outro, o que cada esquema do ar cita (as consultas com a memória do projeto). */
+export interface MemoriaDasCitacoes {
+  citacoesGuardadas(de: string): Map<string, Set<string>> | undefined;
+  guardarCitacoes(de: string, porArquivo: ReadonlyMap<string, ReadonlySet<string>>): void;
+}
+
+/** O nome cuja resposta não muda: começa pelo id de um commit (inteiro ou curto). O resto (HEAD, uma branch) muda. */
+const NOME_FIXO = /^[0-9a-f]{7,64}(?:\^\{[a-z]+\}|:.*)?$/;
+
+const ehObjeto = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+const ehId = (x: unknown): x is string => typeof x === 'string' && ID_INTEIRO.test(x);
+
+/** Lê a memória e confere a forma inteira; qualquer coisa fora do lugar e ela não vale (undefined). */
+export function lerLeituraDoGit(arquivo: string): LeituraGuardada | undefined {
+  try {
+    const g = JSON.parse(readFileSync(arquivo, 'utf8')) as unknown;
+    if (!ehObjeto(g) || g.versao !== VERSAO_DA_LEITURA_DO_GIT) return undefined;
+    const { chave, prefixo, objetos, desconhecidos, historia, arquivos, caminhos, mudancas, citacoes } = g;
+    // Sem o HEAD na chave, a memória não teria como saber que ele mudou.
+    if (!ehObjeto(chave) || typeof chave.raiz !== 'string' || !ehId(chave.producao) || !ehObjeto(chave.nomes) || !Object.hasOwn(chave.nomes, 'HEAD')) return undefined;
+    if (!Object.entries(chave.nomes).every(([n, id]) => linhaSegura(n) && n !== '' && (id === null || ehId(id)))) return undefined;
+    if (prefixo !== undefined && typeof prefixo !== 'string') return undefined;
+    if (!ehObjeto(objetos) || !Object.entries(objetos).every(([n, id]) => NOME_FIXO.test(n) && linhaSegura(n) && ehId(id))) return undefined;
+    if (!Array.isArray(desconhecidos) || !desconhecidos.every((n) => typeof n === 'string' && NOME_FIXO.test(n) && linhaSegura(n))) return undefined;
+    if (!ehObjeto(historia) || !Object.entries(historia).every(([ref, m]) => ehId(ref) && ehObjeto(m) && Object.entries(m).every(([id, v]) => ehId(id) && typeof v === 'boolean'))) return undefined;
+    const par = (a: unknown) => Array.isArray(a) && a.length === 2 && typeof a[0] === 'string' && typeof a[1] === 'string';
+    if (!ehObjeto(arquivos) || !Object.entries(arquivos).every(([id, l]) => ehId(id) && Array.isArray(l) && l.every(par))) return undefined;
+    if (!Array.isArray(caminhos) || !caminhos.every((c) => typeof c === 'string')) return undefined;
+    const posicao = (i: unknown) => Number.isInteger(i) && (i as number) >= 0 && (i as number) < caminhos.length;
+    if (!ehObjeto(mudancas) || !Object.values(mudancas).every((l) => Array.isArray(l) && l.every(posicao))) return undefined;
+    if (citacoes !== undefined) {
+      if (!ehObjeto(citacoes) || typeof citacoes.de !== 'string' || !Array.isArray(citacoes.nomes) || !citacoes.nomes.every((n) => typeof n === 'string') || !ehObjeto(citacoes.arquivos)) return undefined;
+      const quantos = citacoes.nomes.length;
+      if (!Object.values(citacoes.arquivos).every((l) => Array.isArray(l) && l.every((i) => Number.isInteger(i) && i >= 0 && i < quantos))) return undefined;
+    }
+    return g as unknown as LeituraGuardada;
+  } catch {
+    return undefined;
+  }
+}
+
+export class ConsultasAoGit implements MemoriaDasCitacoes {
   readonly git: Git;
   #prefixo: string | undefined;
   readonly #objetos = new Map<string, string | undefined>();
-  readonly #ancestrais = new Map<string, Set<string> | undefined>();
+  readonly #historia = new Map<string, Map<string, boolean>>();
   readonly #arquivos = new Map<string, Array<{ status: string; arquivo: string }>>();
   readonly #mudancas = new Map<string, string[] | undefined>();
   /** Quantos processos do git esta rodada abriu (para os testes e o perfil). */
   processos = 0;
+  /** A memória entre comandos: o arquivo e o que vai para ele. Sem ela, as consultas valem só por esta rodada. */
+  #memoria: { arquivo: string; guardada: LeituraGuardada; posicoes: Map<string, number>; desconhecidos: Set<string>; mudou: boolean } | undefined;
+  /** A memória de antes valia (a mesma pasta, o mesmo commit de produção, o mesmo HEAD) e foi reaproveitada. */
+  reaproveitou = false;
 
   constructor(git: Git) {
     this.git = git;
+  }
+
+  /**
+   * As consultas com a memória do projeto (.ronda/dados/producao/leitura-do-git.json): o que o git já respondeu com
+   * este commit de produção e este HEAD é reaproveitado; mudou um deles, tudo é relido. Um processo do git para abrir.
+   * Depois da montagem, `guardar()` grava o que foi perguntado de novo.
+   */
+  static comMemoria(git: Git, o: { arquivo: string; raiz: string; producao: string }): ConsultasAoGit {
+    const c = new ConsultasAoGit(git);
+    if (!ID_INTEIRO.test(o.producao)) return c;
+    const antes = lerLeituraDoGit(o.arquivo);
+    const mesma = antes && antes.chave.raiz === o.raiz && antes.chave.producao === o.producao ? antes : undefined;
+    // Um processo só: o HEAD de agora, os outros nomes que mudam (a branch do banco) e o que o git não tinha achado.
+    const perguntar = [...new Set(['HEAD', ...(mesma ? [...Object.keys(mesma.chave.nomes), ...mesma.desconhecidos] : [])])];
+    const agora = c.#perguntar(perguntar);
+    if (!agora) return c; // o git não respondeu: sem memória nesta rodada, e nada é gravado
+    const vale = mesma !== undefined && Object.entries(mesma.chave.nomes).every(([n, id]) => (agora.get(n) ?? null) === id);
+    const guardada: LeituraGuardada = vale
+      ? mesma
+      : { versao: VERSAO_DA_LEITURA_DO_GIT, chave: { raiz: o.raiz, producao: o.producao, nomes: { HEAD: agora.get('HEAD') ?? null } }, objetos: {}, desconhecidos: [], historia: {}, arquivos: {}, caminhos: [], mudancas: {} };
+    c.#memoria = { arquivo: o.arquivo, guardada, posicoes: new Map(guardada.caminhos.map((x, i) => [x, i])), desconhecidos: new Set(guardada.desconhecidos), mudou: !vale };
+    if (!vale) return c;
+    c.reaproveitou = true;
+    c.#prefixo = guardada.prefixo;
+    for (const [n, id] of Object.entries(guardada.objetos)) c.#objetos.set(n, id);
+    for (const n of Object.keys(guardada.chave.nomes)) c.#objetos.set(n, agora.get(n));
+    // O que o git não tinha achado: a resposta de agora. O que apareceu passa a ser guardado.
+    for (const n of guardada.desconhecidos) {
+      c.#objetos.set(n, agora.get(n));
+      if (agora.get(n)) c.#lembrarObjeto(n, agora.get(n));
+    }
+    for (const [ref, m] of Object.entries(guardada.historia)) c.#historia.set(ref, new Map(Object.entries(m)));
+    for (const [id, l] of Object.entries(guardada.arquivos)) c.#arquivos.set(id, l.map(([status, arquivo]) => ({ status, arquivo })));
+    for (const [k, l] of Object.entries(guardada.mudancas)) c.#mudancas.set(k, l.map((i) => guardada.caminhos[i]!));
+    return c;
+  }
+
+  /** Grava a memória, se esta rodada perguntou algo novo ao git. Nunca lança: sem gravar, o próximo comando pergunta de novo. */
+  guardar(): boolean {
+    const m = this.#memoria;
+    if (!m?.mudou) return false;
+    try {
+      m.guardada.desconhecidos = [...m.desconhecidos];
+      writeFileAtomic(m.arquivo, `${JSON.stringify(m.guardada)}\n`);
+      m.mudou = false;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** O que cada esquema do ar cita, guardado por uma montagem anterior para este mesmo conjunto de nomes. */
+  citacoesGuardadas(de: string): Map<string, Set<string>> | undefined {
+    const c = this.reaproveitou ? this.#memoria?.guardada.citacoes : undefined;
+    if (!c || c.de !== de) return undefined;
+    return new Map(Object.entries(c.arquivos).map(([f, l]) => [f, new Set(l.map((i) => c.nomes[i]!))]));
+  }
+
+  /** Deixa para a próxima montagem o que cada esquema do ar cita (vai para o arquivo no `guardar`). */
+  guardarCitacoes(de: string, porArquivo: ReadonlyMap<string, ReadonlySet<string>>): void {
+    const m = this.#memoria;
+    if (!m) return;
+    const nomes: string[] = [];
+    const posicao = new Map<string, number>();
+    const arquivos: Record<string, number[]> = {};
+    for (const [f, citados] of porArquivo) {
+      arquivos[f] = [...citados].map((n) => {
+        let i = posicao.get(n);
+        if (i === undefined) posicao.set(n, (i = nomes.push(n) - 1));
+        return i;
+      });
+    }
+    m.guardada.citacoes = { de, nomes, arquivos };
+    m.mudou = true;
   }
 
   #roda(args: string[], o?: Parameters<Git>[1]): string | undefined {
@@ -81,9 +254,40 @@ export class ConsultasAoGit {
     return tenta(this.git, args, o);
   }
 
+  /** O id de cada nome, num processo; undefined se o git não respondeu. */
+  #perguntar(nomes: readonly string[]): Map<string, string | undefined> | undefined {
+    const out = this.#roda(['cat-file', '--batch-check=%(objectname)'], { entrada: `${nomes.join('\n')}\n`, timeout: 120_000 });
+    if (out === undefined) return undefined;
+    const linhas = out.split('\n');
+    return new Map(
+      nomes.map((n, i) => {
+        const l = (linhas[i] ?? '').trim();
+        return [n, ID_INTEIRO.test(l) ? l : undefined];
+      }),
+    );
+  }
+
+  #lembrarObjeto(nome: string, id: string | undefined): void {
+    const m = this.#memoria;
+    if (!m) return;
+    if (!NOME_FIXO.test(nome)) m.guardada.chave.nomes[nome] = id ?? null;
+    else if (id) {
+      m.guardada.objetos[nome] = id;
+      m.desconhecidos.delete(nome);
+    } else m.desconhecidos.add(nome);
+    m.mudou = true;
+  }
+
   /** A pasta do projeto dentro do repositório (num monorepo), com a barra no fim; '' na raiz. */
   prefixo(): string {
-    this.#prefixo ??= (this.#roda(['rev-parse', '--show-prefix']) ?? '').replace(/\\/g, '/');
+    if (this.#prefixo === undefined) {
+      const out = this.#roda(['rev-parse', '--show-prefix']);
+      this.#prefixo = (out ?? '').replace(/\\/g, '/');
+      if (out !== undefined && this.#memoria) {
+        this.#memoria.guardada.prefixo = this.#prefixo;
+        this.#memoria.mudou = true;
+      }
+    }
     return this.#prefixo;
   }
 
@@ -93,28 +297,43 @@ export class ConsultasAoGit {
     const seguros = faltam.filter(linhaSegura);
     for (const n of faltam) if (!linhaSegura(n)) this.#objetos.set(n, undefined);
     if (seguros.length) {
-      const out = this.#roda(['cat-file', '--batch-check=%(objectname)'], { entrada: `${seguros.join('\n')}\n`, timeout: 120_000 });
-      const linhas = out === undefined ? [] : out.split('\n');
-      seguros.forEach((n, i) => {
-        const l = (linhas[i] ?? '').trim();
-        this.#objetos.set(n, /^[0-9a-f]{40,64}$/.test(l) ? l : undefined);
-      });
+      const agora = this.#perguntar(seguros);
+      for (const n of seguros) {
+        this.#objetos.set(n, agora?.get(n));
+        if (agora) this.#lembrarObjeto(n, agora.get(n));
+      }
     }
     return new Map(nomes.map((n) => [n, this.#objetos.get(n)]));
   }
 
-  /** Todos os commits da história de `commit` (ele incluído), ou undefined se o git não respondeu. */
-  ancestrais(commit: string): Set<string> | undefined {
-    if (!this.#ancestrais.has(commit)) {
-      const out = this.#roda(['rev-list', commit], { timeout: 120_000 });
-      this.#ancestrais.set(commit, out === undefined ? undefined : new Set(out.split(/\r?\n/).map((x) => x.trim()).filter(Boolean)));
+  /**
+   * Quais destes commits (ids inteiros) estão na história de `ref` (id inteiro); undefined se o git não respondeu.
+   * Uma pergunta só, e só do que está fora: o git lista o que cada commit tem e a produção não tem, sem percorrer a
+   * história inteira dela (num repositório de dezenas de milhares de commits, a lista inteira levava mais que o resto
+   * todo). O commit que não aparece na lista está na história.
+   */
+  naHistoria(ref: string, ids: readonly string[]): Map<string, boolean> | undefined {
+    if (!ID_INTEIRO.test(ref)) return undefined;
+    const sabidos = this.#historia.get(ref) ?? new Map<string, boolean>();
+    this.#historia.set(ref, sabidos);
+    const faltam = [...new Set(ids)].filter((id) => ID_INTEIRO.test(id) && !sabidos.has(id));
+    if (faltam.length) {
+      const out = this.#roda(['rev-list', '--stdin'], { entrada: `${faltam.join('\n')}\n^${ref}\n`, timeout: 120_000 });
+      if (out === undefined) return undefined;
+      const fora = new Set(out.split(/\r?\n/).map((x) => x.trim()).filter(Boolean));
+      const m = this.#memoria;
+      for (const id of faltam) {
+        sabidos.set(id, !fora.has(id));
+        if (m) (m.guardada.historia[ref] ??= {})[id] = !fora.has(id);
+      }
+      if (m) m.mudou = true;
     }
-    return this.#ancestrais.get(commit);
+    return new Map(ids.map((id) => [id, sabidos.get(id) ?? false]));
   }
 
   /** O que cada commit criou (A), mudou (M) ou apagou (D), caminhos a partir do topo do repositório. */
   arquivosDosCommits(commits: readonly string[]): Map<string, Array<{ status: string; arquivo: string }>> {
-    const faltam = [...new Set(commits)].filter((c) => !this.#arquivos.has(c) && /^[0-9a-f]{40,64}$/.test(c));
+    const faltam = [...new Set(commits)].filter((c) => !this.#arquivos.has(c) && ID_INTEIRO.test(c));
     if (faltam.length) {
       const out = this.#roda(['diff-tree', '--stdin', '-r', '-z', '--name-status', '--no-renames'], { entrada: `${faltam.join('\n')}\n`, timeout: 120_000 });
       for (const c of faltam) this.#arquivos.set(c, []);
@@ -133,6 +352,11 @@ export class ConsultasAoGit {
           const arquivo = t[i + 1];
           i++;
           if (atual && arquivo !== undefined) this.#arquivos.get(atual)!.push({ status: x.charAt(0), arquivo: arquivo.replace(/\\/g, '/') });
+        }
+        const m = this.#memoria;
+        if (m) {
+          for (const c of faltam) m.guardada.arquivos[c] = this.#arquivos.get(c)!.map((a) => [a.status, a.arquivo]);
+          m.mudou = true;
         }
       }
     }
@@ -177,7 +401,22 @@ export class ConsultasAoGit {
           const f = l.trim().replace(/\\/g, '/');
           return prefixo && f.startsWith(prefixo) ? f.slice(prefixo.length) : f;
         };
-        for (const v of validos) this.#mudancas.set(v.k, out === undefined ? undefined : (porArvores.get(`${v.a} ${v.b}`) ?? []).map(tira).filter(Boolean));
+        const mem = this.#memoria;
+        for (const v of validos) {
+          const lista = out === undefined ? undefined : (porArvores.get(`${v.a} ${v.b}`) ?? []).map(tira).filter(Boolean);
+          this.#mudancas.set(v.k, lista);
+          if (lista && mem) {
+            mem.guardada.mudancas[v.k] = lista.map((f) => {
+              let i = mem.posicoes.get(f);
+              if (i === undefined) {
+                i = mem.guardada.caminhos.push(f) - 1;
+                mem.posicoes.set(f, i);
+              }
+              return i;
+            });
+            mem.mudou = true;
+          }
+        }
       }
     }
     return new Map(pares.map(([de, para]) => [chave(de, para), this.#mudancas.get(chave(de, para))]));
@@ -747,7 +986,7 @@ export interface CodigoLido {
 
 export function pastasDaProducao(dadosDir: string) {
   const dir = join(dadosDir, 'producao');
-  return { dir, estado: join(dir, 'estado.json'), codigo: join(dir, 'codigo'), indice: join(dir, 'indice-git') };
+  return { dir, estado: join(dir, 'estado.json'), codigo: join(dir, 'codigo'), indice: join(dir, 'indice-git'), leituraDoGit: join(dir, ARQUIVO_DA_LEITURA_DO_GIT) };
 }
 
 export function lerCodigoLido(dadosDir: string): CodigoLido | undefined {
@@ -971,13 +1210,273 @@ export function mudouEntre(git: GitOuConsultas, de: string, para: string): strin
   return consultasDe(git).mudancas([[de, para]]).get(`${de} ${para}`);
 }
 
-/** O texto de cada arquivo da versão do ar, lido uma vez só por rodada (muitas partes perguntam pelo mesmo esquema). */
-function leitorDoAr(pasta: string): (arq: string) => string | undefined {
-  const lidos = new Map<string, string | undefined>();
-  return (f) => {
-    if (!lidos.has(f)) lidos.set(f, texto(join(pasta, ...f.split('/'))));
-    return lidos.get(f);
-  };
+// O que toca cada área e cada parte, entre os arquivos que mudaram. A regra é a de `tocaAArea` (src/toca.ts), e o
+// resultado é o mesmo, arquivo por arquivo. O que muda é a conta: perguntar a `tocaAArea` por parte custa (partes ×
+// arquivos que mudaram) testes, e num projeto de milhares de partes e de versões olhadas há semanas isso era a maior
+// fatia da montagem do painel (segundos). Aqui cada lista de arquivos é arrumada uma vez (o que roda no ar, em ordem
+// de caminho, para achar a pasta de uma parte sem percorrer a lista) e cada esquema é lido uma vez, guardando só quais
+// nomes de parte ele cita.
+
+/** Um nome de parte que um esquema pode citar, do jeito que `tocaAArea` o procura (sem olhar a caixa). */
+const nomeCitavel = (nome: string): string | undefined => nomeParaCitar(nome)?.toLowerCase();
+/** O nome que se acha pelas palavras do texto: letras, números e _ em pedaços ligados por hífen. */
+const NOME_EM_PEDACOS = /^[a-z0-9_]+(?:-+[a-z0-9_]+)*$/;
+/** Até quantos pedaços um nome com hífen pode ter para ser achado pelas palavras; acima disso, pelo texto inteiro. */
+const MAXIMO_DE_PEDACOS = 8;
+const escaparRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Os nomes de parte que os esquemas podem citar, e a leitura de um texto que diz quais ele cita. */
+class NomesCitaveis {
+  /** Os que se acham pelas palavras do texto. */
+  readonly #pelasPalavras = new Set<string>();
+  /** Os outros (começam ou terminam com hífen, ou têm pedaços demais): a mesma expressão de `tocaAArea`, um por um. */
+  readonly #peloTexto: Array<{ nome: string; re: RegExp }> = [];
+  #pedacos = 1;
+  readonly todos = new Set<string>();
+  #resumo: string | undefined;
+
+  /** O resumo do conjunto de nomes: o que um esquema cita só vale de novo para o mesmo conjunto. */
+  resumo(): string {
+    this.#resumo ??= createHash('sha256').update([...this.todos].sort().join('\n')).digest('hex');
+    return this.#resumo;
+  }
+
+  constructor(nomes: Iterable<string>) {
+    for (const n of nomes) {
+      if (this.todos.has(n)) continue;
+      this.todos.add(n);
+      const pedacos = NOME_EM_PEDACOS.test(n) ? n.split(/-+/).length : 0;
+      if (pedacos >= 1 && pedacos <= MAXIMO_DE_PEDACOS) {
+        this.#pelasPalavras.add(n);
+        this.#pedacos = Math.max(this.#pedacos, pedacos);
+      } else this.#peloTexto.push({ nome: n, re: new RegExp(`(^|[^A-Za-z0-9_])(${escaparRe(n)})(?![A-Za-z0-9_])`, 'i') });
+    }
+  }
+
+  /** Os nomes (em minúsculas) que o texto cita: inteiros, sem letra, número ou _ colado antes ou depois. */
+  citados(t: string): Set<string> {
+    const out = new Set<string>();
+    const nomes = this.#pelasPalavras;
+    if (nomes.size) {
+      // Cada cadeia de palavras ligadas por hífen; um nome com hífen é um trecho dela, de palavra inteira a palavra inteira.
+      const cadeia = this.#pedacos > 1 ? /[A-Za-z0-9_]+(?:-+[A-Za-z0-9_]+)*/g : /[A-Za-z0-9_]+/g;
+      for (let m = cadeia.exec(t); m; m = cadeia.exec(t)) {
+        const c = m[0];
+        if (this.#pedacos === 1 || !c.includes('-')) {
+          if (c.length >= 3) {
+            const x = c.toLowerCase();
+            if (nomes.has(x)) out.add(x);
+          }
+          continue;
+        }
+        const baixo = c.toLowerCase();
+        const limites: Array<[number, number]> = [];
+        const palavra = /[a-z0-9_]+/g;
+        for (let w = palavra.exec(baixo); w; w = palavra.exec(baixo)) limites.push([w.index, w.index + w[0].length]);
+        for (let i = 0; i < limites.length; i++) {
+          for (let j = i; j < limites.length && j < i + this.#pedacos; j++) {
+            const x = baixo.slice(limites[i]![0], limites[j]![1]);
+            if (nomes.has(x)) out.add(x);
+          }
+        }
+      }
+    }
+    for (const { nome, re } of this.#peloTexto) if (re.test(t)) out.add(nome);
+    return out;
+  }
+}
+
+/** A primeira posição de `lista` (em ordem) que não vem antes de `x`. */
+function primeiraNaoMenor(lista: readonly string[], x: string): number {
+  let a = 0;
+  let b = lista.length;
+  while (a < b) {
+    const m = (a + b) >> 1;
+    if (lista[m]! < x) a = m + 1;
+    else b = m;
+  }
+  return a;
+}
+
+/** Uma lista de arquivos que mudaram, arrumada para responder por muitas áreas e partes. */
+class ListaDoQueMudou {
+  /** Os que rodam no ar, na ordem em que vieram. */
+  readonly rodam: string[];
+  /** Os mesmos, em ordem de caminho, e a posição de cada um em `rodam`. */
+  readonly #emOrdem: string[];
+  readonly #posicao: number[];
+  /** As posições, em `rodam`, dos arquivos de esquema. */
+  readonly esquemas: number[] = [];
+  /** Os nomes citados por algum esquema da lista, e de que leitura dos nomes isso saiu. */
+  citados?: { de: NomesCitaveis; nomes: Set<string> };
+
+  constructor(arquivos: readonly string[], naoRoda: (f: string) => boolean) {
+    this.rodam = arquivos.filter((f) => !naoRoda(f));
+    const ordem = this.rodam.map((_, i) => i).sort((x, y) => (this.rodam[x]! < this.rodam[y]! ? -1 : this.rodam[x]! > this.rodam[y]! ? 1 : 0));
+    this.#emOrdem = ordem.map((i) => this.rodam[i]!);
+    this.#posicao = ordem;
+    this.rodam.forEach((f, i) => {
+      if (ehEsquema(f)) this.esquemas.push(i);
+    });
+  }
+
+  /** As posições (em `rodam`) do arquivo `x` e do que está dentro da pasta `x`. `so` para no primeiro. */
+  noCaminho(x: string, em: Set<number>, so = false): boolean {
+    let achou = false;
+    for (let i = primeiraNaoMenor(this.#emOrdem, x); i < this.#emOrdem.length && this.#emOrdem[i] === x; i++) {
+      em.add(this.#posicao[i]!);
+      achou = true;
+      if (so) return true;
+    }
+    const pasta = `${x}/`;
+    for (let i = primeiraNaoMenor(this.#emOrdem, pasta); i < this.#emOrdem.length && this.#emOrdem[i]!.startsWith(pasta); i++) {
+      em.add(this.#posicao[i]!);
+      achou = true;
+      if (so) return true;
+    }
+    return achou;
+  }
+}
+
+/**
+ * O que uma rodada sabe dos arquivos que mudaram no ar: cada lista arrumada uma vez, cada arquivo julgado uma vez
+ * (roda no ar?) e cada esquema lido uma vez. Responde o mesmo que `tocaAArea`, para muitas áreas e partes.
+ */
+export class LeituraDoQueMudou {
+  readonly #pasta: string;
+  readonly #naoRoda = new Map<string, boolean>();
+  readonly #listas = new WeakMap<readonly string[], ListaDoQueMudou>();
+  readonly #memoria: MemoriaDasCitacoes | undefined;
+  #nomes = new NomesCitaveis([]);
+  #citados = new Map<string, Set<string>>();
+  /** O que uma montagem anterior deixou guardado para estes nomes (null: nada); undefined: ainda não olhou. */
+  #guardados: Map<string, Set<string>> | null | undefined;
+  #leuAlgum = false;
+  /** Quantos arquivos de esquema esta rodada leu do disco (para os testes e o perfil). */
+  lidos = 0;
+
+  /**
+   * `pasta`: onde está o código da versão nova (a árvore do que está no ar). `memoria`: quem guarda, de um comando
+   * para o outro, o que cada esquema cita (as consultas com a memória do projeto, amarradas ao commit dessa árvore).
+   */
+  constructor(pasta: string, memoria?: MemoriaDasCitacoes) {
+    this.#pasta = pasta;
+    this.#memoria = memoria;
+  }
+
+  /** Deixa na memória o que esta rodada leu de novo dos esquemas (quem grava o arquivo é o `guardar` das consultas). */
+  guardar(): void {
+    if (!this.#memoria || !this.#leuAlgum) return;
+    this.#memoria.guardarCitacoes(this.#nomes.resumo(), new Map([...(this.#guardados ?? []), ...this.#citados]));
+    this.#leuAlgum = false;
+  }
+
+  /** Avisa de antemão os nomes das partes: assim cada esquema é lido uma vez só para todas elas. */
+  conhecer(nomes: Iterable<string>): void {
+    const novos: string[] = [];
+    for (const n of nomes) {
+      const x = nomeCitavel(n);
+      if (x !== undefined && !this.#nomes.todos.has(x)) novos.push(x);
+    }
+    if (!novos.length) return;
+    // Um nome novo: os esquemas já lidos não foram perguntados por ele.
+    this.#nomes = new NomesCitaveis([...this.#nomes.todos, ...novos]);
+    this.#citados = new Map();
+    this.#guardados = undefined;
+    this.#leuAlgum = false;
+  }
+
+  #lista(arquivos: readonly string[]): ListaDoQueMudou {
+    let l = this.#listas.get(arquivos);
+    if (!l) {
+      l = new ListaDoQueMudou(arquivos, (f) => {
+        let r = this.#naoRoda.get(f);
+        if (r === undefined) this.#naoRoda.set(f, (r = naoRodaNoAr(f)));
+        return r;
+      });
+      this.#listas.set(arquivos, l);
+    }
+    return l;
+  }
+
+  /** Os nomes de parte que o esquema cita, na versão nova. O arquivo que não dá para ler não cita nada. */
+  #citadosPor(arquivo: string): Set<string> {
+    let c = this.#citados.get(arquivo);
+    if (!c) {
+      if (this.#guardados === undefined) this.#guardados = this.#memoria?.citacoesGuardadas(this.#nomes.resumo()) ?? null;
+      c = this.#guardados?.get(arquivo);
+      if (!c) {
+        this.lidos++;
+        this.#leuAlgum = true;
+        const t = texto(join(this.#pasta, ...arquivo.split('/')));
+        c = t === undefined ? new Set() : this.#nomes.citados(t);
+      }
+      this.#citados.set(arquivo, c);
+    }
+    return c;
+  }
+
+  #citaveis(a: AreaParaConferir): string[] {
+    const nomes = a.nomes.map(nomeCitavel).filter((n): n is string => n !== undefined);
+    this.conhecer(a.nomes);
+    return nomes;
+  }
+
+  /** Os arquivos, entre os que mudaram, que tocam a área: o mesmo que `tocaAArea(a, arquivos, ler)`, na mesma ordem. */
+  tocados(a: AreaParaConferir, arquivos: readonly string[]): string[] {
+    if (!arquivos.length) return [];
+    const l = this.#lista(arquivos);
+    const em = new Set<number>();
+    for (const p of a.caminhos) {
+      const x = caminhoLimpo(p);
+      if (x !== '') l.noCaminho(x, em);
+    }
+    const nomes = this.#citaveis(a);
+    if (nomes.length) {
+      for (const i of l.esquemas) {
+        if (em.has(i)) continue;
+        const c = this.#citadosPor(l.rodam[i]!);
+        if (c.size && nomes.some((n) => c.has(n))) em.add(i);
+      }
+    }
+    return [...em].sort((x, y) => x - y).map((i) => l.rodam[i]!);
+  }
+
+  /** Algum arquivo, entre os que mudaram, toca a área? O mesmo que `tocaAArea(...).length > 0`, sem montar a lista. */
+  toca(a: AreaParaConferir, arquivos: readonly string[]): boolean {
+    if (!arquivos.length) return false;
+    const l = this.#lista(arquivos);
+    const em = new Set<number>();
+    for (const p of a.caminhos) {
+      const x = caminhoLimpo(p);
+      if (x !== '' && l.noCaminho(x, em, true)) return true;
+    }
+    const nomes = this.#citaveis(a);
+    if (!nomes.length || !l.esquemas.length) return false;
+    // Os nomes citados por algum esquema da lista, juntos: a pergunta de cada parte vira uma consulta.
+    if (l.citados?.de !== this.#nomes) {
+      const juntos = new Set<string>();
+      for (const i of l.esquemas) for (const n of this.#citadosPor(l.rodam[i]!)) juntos.add(n);
+      l.citados = { de: this.#nomes, nomes: juntos };
+    }
+    const juntos = l.citados.nomes;
+    return nomes.some((n) => juntos.has(n));
+  }
+}
+
+/** As versões (commits) em que as áreas foram inspecionadas e que não são a do ar. */
+function versoesDasAreas(areas: readonly AreaParaConferir[], olhadas: ReadonlyMap<string, { commit?: string }>, para: string): string[] {
+  return [...new Set(areas.map((a) => olhadas.get(a.nome)?.commit).filter((de): de is string => Boolean(de) && de !== para))];
+}
+
+/** As versões das olhadas das partes (a pulada não conta) que não são a do ar. */
+function versoesDasPartes(partes: readonly ParteParaConferir[], olhadas: Readonly<Record<string, { versao?: string; resultado: string }>>, atual: CodigoLido & { commit: string }): string[] {
+  const versoes = new Set<string>();
+  for (const p of partes) {
+    const o = olhadas[p.id];
+    if (o && o.resultado !== 'pulada' && o.versao && !atual.commit.startsWith(o.versao) && o.versao !== atual.curto) versoes.add(o.versao);
+  }
+  return [...versoes];
 }
 
 /**
@@ -989,22 +1488,23 @@ export function areasDesatualizadas(
   areas: readonly AreaParaConferir[],
   olhadas: ReadonlyMap<string, { commit?: string }>,
   atual: CodigoLido | undefined,
-  opcoes: { git?: GitOuConsultas } = {},
+  opcoes: { git?: GitOuConsultas; leitura?: LeituraDoQueMudou } = {},
 ): Map<string, string[]> {
   const out = new Map<string, string[]>();
   if (atual?.origem !== 'producao' || !atual.commit) return out;
   const para = atual.commit;
-  const pares = [...new Set(areas.map((a) => olhadas.get(a.nome)?.commit).filter((de): de is string => Boolean(de) && de !== para))].map((de) => [de, para] as const);
+  const pares = versoesDasAreas(areas, olhadas, para).map((de) => [de, para] as const);
   if (!pares.length) return out;
   // Uma consulta só para todas as versões em que as áreas foram olhadas.
   const porCommit = consultasDe(opcoes.git ?? gitDe(raiz)).mudancas(pares);
-  const ler = leitorDoAr(atual.pasta);
+  const leitura = opcoes.leitura ?? new LeituraDoQueMudou(atual.pasta);
+  leitura.conhecer(areas.flatMap((a) => a.nomes));
   for (const a of areas) {
     const de = olhadas.get(a.nome)?.commit;
     if (!de || de === para) continue;
     const mudou = porCommit.get(`${de} ${para}`);
     if (!mudou?.length) continue;
-    const tocados = tocaAArea(a, mudou, ler);
+    const tocados = leitura.tocados(a, mudou);
     if (tocados.length) out.set(a.nome, tocados);
   }
   return out;
@@ -1031,21 +1531,17 @@ export function partesDesatualizadas(
   olhadas: Readonly<Record<string, { versao?: string; resultado: string }>>,
   atual: CodigoLido | undefined,
   areasVelhas: ReadonlyMap<string, unknown>,
-  opcoes: { git?: GitOuConsultas } = {},
+  opcoes: { git?: GitOuConsultas; leitura?: LeituraDoQueMudou } = {},
 ): Set<string> {
   const out = new Set<string>();
   if (atual?.origem !== 'producao' || !atual.commit) return out;
   const para = atual.commit;
-  const vale = (v: string | undefined): v is string => Boolean(v) && !para.startsWith(v!) && v !== atual.curto;
   // As versões das olhadas que não são a do ar, todas numa consulta só.
-  const versoes = new Set<string>();
-  for (const p of partes) {
-    const o = olhadas[p.id];
-    if (o && o.resultado !== 'pulada' && vale(o.versao)) versoes.add(o.versao);
-  }
-  const porVersao = versoes.size ? consultasDe(opcoes.git ?? gitDe(raiz)).mudancas([...versoes].map((v) => [v, para] as const)) : new Map<string, string[] | undefined>();
+  const versoes = versoesDasPartes(partes, olhadas, { ...atual, commit: para });
+  const porVersao = versoes.length ? consultasDe(opcoes.git ?? gitDe(raiz)).mudancas(versoes.map((v) => [v, para] as const)) : new Map<string, string[] | undefined>();
   const mudouDesde = (v: string) => porVersao.get(`${v} ${para}`);
-  const ler = leitorDoAr(atual.pasta);
+  const leitura = opcoes.leitura ?? new LeituraDoQueMudou(atual.pasta);
+  if (versoes.length) leitura.conhecer(partes.map((p) => p.nome));
   for (const p of partes) {
     const o = olhadas[p.id];
     if (!o || o.resultado === 'pulada') continue;
@@ -1057,10 +1553,33 @@ export function partesDesatualizadas(
       continue;
     }
     if (!mudou.length) continue;
-    const tocados = tocaAArea({ nome: p.id, caminhos: p.onde ?? [], nomes: [p.nome] }, mudou, ler);
-    if (tocados.length || (!p.onde?.length && areasVelhas.has(p.area))) out.add(p.id);
+    if ((!p.onde?.length && areasVelhas.has(p.area)) || leitura.toca({ nome: p.id, caminhos: p.onde ?? [], nomes: [p.nome] }, mudou)) out.add(p.id);
   }
   return out;
+}
+
+/**
+ * As áreas e as partes desatualizadas, juntas: o mesmo que `areasDesatualizadas` e, com o resultado dela,
+ * `partesDesatualizadas`. As mudanças de todas as versões (as das inspeções e as das olhadas) são pedidas ao git numa
+ * pergunta só, e os esquemas do ar são lidos uma vez para as duas contas.
+ */
+export function desatualizadasNoAr(
+  raiz: string,
+  areas: readonly AreaParaConferir[],
+  inspecionadas: ReadonlyMap<string, { commit?: string }>,
+  partes: readonly ParteParaConferir[],
+  olhadas: Readonly<Record<string, { versao?: string; resultado: string }>>,
+  atual: CodigoLido | undefined,
+  opcoes: { git?: GitOuConsultas; leitura?: LeituraDoQueMudou } = {},
+): { areas: Map<string, string[]>; partes: Set<string> } {
+  if (atual?.origem !== 'producao' || !atual.commit) return { areas: new Map(), partes: new Set() };
+  const para = atual.commit;
+  const git = consultasDe(opcoes.git ?? gitDe(raiz));
+  const leitura = opcoes.leitura ?? new LeituraDoQueMudou(atual.pasta);
+  const versoes = [...versoesDasAreas(areas, inspecionadas, para), ...versoesDasPartes(partes, olhadas, { ...atual, commit: para })];
+  if (versoes.length) git.mudancas(versoes.map((v) => [v, para] as const));
+  const velhas = areasDesatualizadas(raiz, areas, inspecionadas, atual, { git, leitura });
+  return { areas: velhas, partes: partesDesatualizadas(raiz, partes, olhadas, atual, velhas, { git, leitura }) };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -1071,7 +1590,7 @@ export function partesDesatualizadas(
  * na branch (está na história dela) ou, depois de um squash, de um rebase ou de um commit de release com a mesma
  * árvore e outra história, se cada arquivo que ele criou ou mudou está na produção com o mesmo conteúdo. undefined
  * quando não dá para saber (sem git, commit que não existe aqui). Todos de uma vez: no máximo quatro processos do git,
- * qualquer que seja o número de achados.
+ * qualquer que seja o número de achados, e nenhum quando as consultas já têm as respostas (a memória entre comandos).
  */
 export function correcoesPublicadas(git: GitOuConsultas, commits: readonly string[], ref: string): Map<string, boolean | undefined> {
   const c = consultasDe(git);
@@ -1085,10 +1604,10 @@ export function correcoesPublicadas(git: GitOuConsultas, commits: readonly strin
     else existentes.set(x, id);
   }
   if (!existentes.size) return out;
-  const historia = c.ancestrais(doRef!);
+  const historia = c.naHistoria(doRef!, [...existentes.values()]);
   // Fora da história da produção: pode ter entrado por squash, rebase ou num commit de release.
-  const fora = [...existentes].filter(([, id]) => !historia?.has(id));
-  for (const [x, id] of existentes) if (historia?.has(id)) out.set(x, true);
+  const fora = [...existentes].filter(([, id]) => !historia?.get(id));
+  for (const [x, id] of existentes) if (historia?.get(id)) out.set(x, true);
   if (!fora.length) return out;
   const arquivos = c.arquivosDosCommits(fora.map(([, id]) => id));
   const criados = new Map(fora.map(([, id]) => [id, (arquivos.get(id) ?? []).filter((a) => a.status === 'A' || a.status === 'M').map((a) => a.arquivo)]));

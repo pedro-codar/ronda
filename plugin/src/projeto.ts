@@ -9,7 +9,8 @@
 //     achados.json, inspecoes/, cobertura.json, rodada.json, autorizacao.json, contas-de-teste.json (as contas
 //     que o Ronda criou no sistema da pessoa, src/contas.ts), conexoes.json (o que as fontes de fora disseram,
 //     src/conexoes.ts), o painel em arquivo (situacao.html, situacao-conexoes.html, situacao-fechadas.html e
-//     painel-gravado.json, src/painel/arquivo.ts), producao/, travas/,
+//     painel-gravado.json, src/painel/arquivo.ts), producao/ (o código do ar, o estado do que foi lido e
+//     leitura-do-git.json, a memória do que o git respondeu: src/producao.ts), travas/,
 //     agenda.json e agenda/ (a atualização automática, src/agenda.ts)
 //
 // Nada aqui sabe de stack: o Ronda serve a qualquer projeto, com ou sem banco, com ou sem Docker.

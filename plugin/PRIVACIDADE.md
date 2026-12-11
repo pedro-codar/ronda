@@ -98,7 +98,10 @@ Tudo fica na pasta `.ronda/` do projeto, no computador da pessoa:
   o registro das contas de teste que ele criou no sistema da pessoa (o e-mail de teste, a data, a área e se já foi
   apagada; nunca a senha, e nunca o e-mail de uma pessoa: só domínio de teste), o que as conexões disseram
   (`conexoes.json`: o estado de cada uma, a data da leitura e o resumo julgado, sem valor de segredo), as
-  pendências, o painel em arquivo e o que o aviso da abertura da sessão já disse (códigos e números).
+  pendências, o painel em arquivo, o que o aviso da abertura da sessão já disse (códigos e números), o código do
+  que está no ar (`producao/codigo/`, tirado do git do próprio projeto) e a memória do que esse git respondeu
+  (`producao/leitura-do-git.json`: ids de commit e nomes de arquivo do repositório, para o painel não perguntar
+  de novo a cada comando; nenhum conteúdo de arquivo).
 
 O teste de regressão que o conserto deixa (com o sim da pessoa) é um arquivo do projeto dela, junto dos outros
 testes: sem segredo e sem dado real, só com contas de teste ou os dados de exemplo do projeto. O Ronda guarda só o

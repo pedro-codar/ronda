@@ -25,6 +25,11 @@ arquivo (`situacao.html`, `situacao-conexoes.html`, `situacao-fechadas.html`), p
 página que tem `#aba` no endereço. Todo comando que muda dado regrava o arquivo no fim, uma vez (o CLI, em
 `MANTEM_O_PAINEL`), só se a página sairia diferente, e a falha ao regravar nunca derruba o comando. O "Atualizado
 em" é a hora da última gravação. O gancho de início de sessão não regrava nada. O desenho está no documento do dono (link na memória da sessão, não aqui).
+Desde a 1.19.1, montar o painel num repositório grande custa décimos de segundo, não segundos: o que o git respondeu
+fica em `.ronda/dados/producao/leitura-do-git.json` (`ConsultasAoGit.comMemoria`, em `src/producao.ts`), amarrado ao
+commit de produção e ao HEAD, fora da marca dos dados; mudou um dos dois, tudo é relido. O que o git não achou nunca é
+guardado como certo. E a conta de quais áreas e partes mudaram no ar (`LeituraDoQueMudou`) usa um índice no lugar de
+perguntar a `tocaAArea` parte por parte: o resultado é o mesmo (o teste `test/leitura-do-git.test.ts` compara os dois).
 
 ## Regras
 

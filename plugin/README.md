@@ -265,8 +265,13 @@ Peça ao Claude "abre o painel do Ronda". O painel é um arquivo do seu computad
 - **Sem abrir janela:** `ronda painel --sem-abrir` (ou `RONDA_SEM_ABRIR=1`) grava o arquivo e imprime o caminho: é o
   que os testes usam.
 - **O custo:** conferir se o painel está em dia são alguns milésimos de segundo por comando. Regravar custa de
-  alguns centésimos de segundo (um projeto pequeno) a dois décimos (dezenas de vulnerabilidades), e perto de um
-  segundo num projeto com milhares de partes. É uma vez por comando, no fim, nunca dentro de laço.
+  alguns centésimos de segundo (um projeto pequeno) a alguns décimos (um repositório de dezenas de milhares de
+  commits, com milhares de partes). É uma vez por comando, no fim, nunca dentro de laço. Num repositório grande, o
+  que pesa é perguntar ao git o que está no ar; por isso o Ronda guarda o que o git respondeu
+  (`.ronda/dados/producao/leitura-do-git.json`) e o reaproveita enquanto o commit de produção e o seu `HEAD` forem
+  os mesmos: a montagem abre um processo do git, o que confere o `HEAD`, e mais nenhum. Quando um dos dois muda, a
+  primeira montagem pergunta tudo de novo (um a três segundos num repositório desse tamanho) e o painel mostra o
+  que o git disser. Apagar esse arquivo não perde nada: ele é refeito.
 
 ### O painel ao vivo
 
@@ -355,7 +360,7 @@ O que o Ronda lê, manda e guarda está também na [política de privacidade](PR
 | `.ronda/partes.json` | as áreas e as partes do sistema |
 | `.ronda/aprendizado.json` | o que o Ronda aprendeu deste projeto |
 | `.ronda/producao.json` | de onde sai o que está no ar (só quando a pessoa corrige) |
-| `.ronda/dados/` | fora do git: os achados, as evidências, a cobertura, a autorização, as contas de teste que o Ronda criou no sistema (`contas-de-teste.json`: o e-mail de teste, a data, a área e se já foi apagada, nunca a senha), o que as conexões disseram (`conexoes.json`: o estado de cada uma, a data da leitura e o resumo julgado, nunca o valor de um segredo), as pendências, os briefs de conserto, o painel em arquivo (`situacao.html`, `situacao-conexoes.html` e `situacao-fechadas.html`, um por aba; `painel-gravado.json`, que diz quando e de que dados ele foi gravado; e `painel-para-enviar.html`, a cópia num arquivo só, quando pedida), a última leitura do ar (`atualizacao.json`), o que o aviso da abertura da sessão já disse (`aviso.json`: códigos e números, sem texto do projeto) e o endereço do painel ao vivo enquanto ele está aberto (`painel.json`) |
+| `.ronda/dados/` | fora do git: os achados, as evidências, a cobertura, a autorização, as contas de teste que o Ronda criou no sistema (`contas-de-teste.json`: o e-mail de teste, a data, a área e se já foi apagada, nunca a senha), o que as conexões disseram (`conexoes.json`: o estado de cada uma, a data da leitura e o resumo julgado, nunca o valor de um segredo), as pendências, os briefs de conserto, o painel em arquivo (`situacao.html`, `situacao-conexoes.html` e `situacao-fechadas.html`, um por aba; `painel-gravado.json`, que diz quando e de que dados ele foi gravado; e `painel-para-enviar.html`, a cópia num arquivo só, quando pedida), a última leitura do ar (`atualizacao.json`), o código do que está no ar e a memória do que o git do projeto respondeu (`producao/codigo/` e `producao/leitura-do-git.json`: ids de commit e nomes de arquivo do repositório, para o painel não perguntar de novo; nenhum conteúdo de arquivo), o que o aviso da abertura da sessão já disse (`aviso.json`: códigos e números, sem texto do projeto) e o endereço do painel ao vivo enquanto ele está aberto (`painel.json`) |
 
 `.ronda/` vai para o git do projeto (o git desfaz qualquer engano). Um `.ronda/` da 0.x continua legível: os achados
 antigos aparecem no painel e as áreas antigas valem até existir o `partes.json`.
