@@ -150,7 +150,7 @@ sinais, os números que uma conexão traz):
     comum, pelas regras 1 a 12.
 22. **Sinal fora do normal não é vulnerabilidade.** O número que saiu da faixa (as tentativas de entrada recusadas
     que dobraram, o espaço do banco que passou do limite, a proteção que apareceu desligada) é um **aviso**: o
-    painel o mostra na faixa do topo e no grupo da conexão, e você o diz à pessoa como aviso, em linguagem de
+    painel o mostra na faixa do topo e na leitura da conexão, e você o diz à pessoa como aviso, em linguagem de
     negócio. Ele nunca vira `achado novo` por estar alto, nem suspeita por parecer estranho, e não entra no placar
     das vulnerabilidades. Quem decide se está fora do normal é o código do Ronda, pelo limite que a pessoa aprovou
     ou pela comparação com as leituras anteriores: você não opina, não arredonda para caber e não muda a receita

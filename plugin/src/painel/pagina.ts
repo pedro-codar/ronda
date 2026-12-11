@@ -20,12 +20,16 @@
 //     regras dela; a que saiu do sistema fica numa lista curta, com o histórico. Cada vulnerabilidade mostra, nos
 //     detalhes técnicos, a prova gravada (o controle e a tentativa, sem corpo de resposta). As áreas mostram as
 //     vulnerabilidades da inspeção; a que veio de uma conexão deixa na área só uma linha, que leva à aba Conexões;
-//   - Conexões: só o que está conectado, um grupo por conexão, que abre e fecha (<details>, sem script). Fechado: o
-//     selo, o nome, até três números e "lido há X". Aberto: os sinais em dois blocos (segurança e abuso; saúde do
-//     sistema), cada um com o valor e a faixa normal ao lado, e as vulnerabilidades que vieram dela, cada uma com o
-//     cartão completo (o mesmo das áreas, uma vez só na página) e a frase para pedir o conserto dali mesmo. O grupo
-//     com algo fora do normal ou com vulnerabilidade já vem aberto. No fim, a linha de sugestões: o que o sistema usa
-//     e ainda não está conectado. Na aba Painel, uma faixa no topo mostra os sinais fora do normal, só quando há;
+//   - Conexões: um cartão por serviço (GitHub, o provedor do banco, a hospedagem, este computador, o site publicado),
+//     que abre e fecha (<details>, sem script) e vem sempre fechado. Fechado, uma linha: a logo do serviço (SVG em
+//     linha, só enfeite), o nome, a frase de situação e um selo só. Aberto, dois blocos: "Ligado", uma linha por
+//     leitura (o nome, "lido há X" e até três números), que abre para os sinais em dois blocos (segurança e abuso;
+//     saúde do sistema), cada um com o valor e a faixa normal ao lado, e para as vulnerabilidades que vieram dela,
+//     cada uma com o cartão completo (o mesmo das áreas, uma vez só na página) e a frase para pedir o conserto dali
+//     mesmo; e "Falta ligar", com o que falta em uma frase e a frase para pedir a ligação. Um número aparece uma vez:
+//     o que está na linha não volta no detalhe. A ordem dos cartões: com vulnerabilidade aberta, com sinal fora do
+//     normal, ligado e normal; os serviços sem nada ligado ficam no fim, em "Dá para conectar", mais leves. Na aba
+//     Painel, uma faixa no topo mostra os sinais fora do normal, só quando há, cada um com o link para a linha dele;
 //   - Fechadas: quais correções estão guardadas por um teste automático e quais podem ser desfeitas sem ninguém ver.
 //
 // As abas são só CSS, porque a foto não roda script: cada aba é um link (#painel, #conexoes, #fechadas) e a seção
@@ -45,11 +49,12 @@
 // "vulnerabilidade" e "comprovação". O mapa do negócio e o aprendizado continuam em .ronda/, fora da página.
 import { DANGERS, O_QUE_DEFINE_A_GRAVIDADE } from '../achados.ts';
 import { fraseDoErro } from '../atualizacao.ts';
-import { DIAS_DA_LEITURA, PEDIDO_DAS_CONEXOES, PEDIDO_DAS_SUGESTOES } from '../conexoes.ts';
+import { DIAS_DA_LEITURA, idDoServico, PEDIDO_DAS_CONEXOES, PEDIDO_DAS_SUGESTOES } from '../conexoes.ts';
 import { mascarar } from '../guard.ts';
 import { ROTULO_DA_REGRA } from '../negocio.ts';
 import { NOME_DO_TIPO, SINAIS_A_VISTA, TIPOS_DE_SINAL } from '../sinais.ts';
-import { ehVulnerabilidadeAberta, ROTULO_DO_STATUS, type AchadoNoPainel, type AreaNoPainel, type ConexaoNoPainel, type FechadaNoPainel, type SeloDaConexao, type SinalNoPainel, type Situacao, type SugestaoNoPainel } from './dados.ts';
+import { ehVulnerabilidadeAberta, ROTULO_DO_STATUS, type AchadoNoPainel, type AreaNoPainel, type ConexaoNoPainel, type FechadaNoPainel, type SeloDoServico, type ServicoNoPainel, type SinalNoPainel, type Situacao, type SugestaoNoPainel } from './dados.ts';
+import { inicialDoServico, logoDoServico } from './logos.ts';
 
 export const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 export const texto = (s: string): string => esc(mascarar(s)).replace(/`([^`]+)`/g, '<code>$1</code>');
@@ -131,6 +136,10 @@ export const ARQUIVO_DA_ABA: Readonly<Record<Aba, string>> = { painel: 'situacao
 export const ancoraDoAchado = (id: string): string => `achado-${esc(id)}`;
 export const ancoraDaFechada = (id: string): string => `fechada-${esc(id)}`;
 export const ancoraDaConexao = (id: string): string => `conexao-${esc(id)}`;
+/** A âncora do cartão de um serviço, na aba Conexões. */
+export const ancoraDoServico = (id: string): string => `servico-${esc(id)}`;
+/** A âncora de um sinal, na tabela da leitura dele: é para onde leva a faixa do fora do normal. */
+export const ancoraDoSinal = (conexao: string, sinal: string): string => `sinal-${esc(conexao)}-${esc(sinal)}`;
 
 /** O que o leitor de tela ouve, a mais, no link da aba que está aberta. */
 export const ABA_ABERTA = '(aba aberta)';
@@ -256,26 +265,16 @@ function area(a: AreaNoPainel): string {
 /** O título do que não deu para ver numa área, e o da aba das conexões. */
 export const NAO_DEU_PARA_VER_TITULO = 'Não deu para ver só pelo código';
 export const TITULO_DAS_CONEXOES = 'Conexões';
-/** O que é uma conexão, em duas linhas: o topo da aba. */
+/** O que é uma conexão, em duas linhas: o topo da aba, só enquanto nenhum serviço está ligado. */
 export const INTRO_DAS_CONEXOES =
   'Uma conexão é a leitura que o Ronda faz, pelo Claude Code, de um serviço que o seu sistema usa (o banco, a hospedagem, a proteção na borda, o GitHub): só leitura, com o acesso que você já tem. De cada uma você escolhe os números que quer ver aqui, de segurança e de saúde do sistema, e o Ronda avisa quando um deles sai do normal.';
 export const NENHUMA_CONEXAO = 'Nenhuma conexão ainda.';
 /** O critério do selo "leitura antiga", dito na aba. */
 export const O_QUE_E_LEITURA_ANTIGA = `Leitura antiga é a que tem ${DIAS_DA_LEITURA} dias ou mais.`;
-export const TITULO_DAS_SUGESTOES = 'O seu sistema também usa';
+/** O título da parte de baixo da aba: os serviços que ainda não têm nada ligado. */
+export const TITULO_DO_QUE_DA_PARA_CONECTAR = 'Dá para conectar';
 export const TITULO_DO_FORA_DO_NORMAL = 'Fora do normal';
 export const FORA_DO_NORMAL_NAO_E_VULNERABILIDADE = 'Um número fora do normal é um aviso, não uma vulnerabilidade: quem decide o que é normal é o limite que você aprovou, ou a comparação com as leituras anteriores.';
-
-/** O selo de uma conexão, como a pessoa lê. */
-export const ROTULO_DO_SELO: Record<Exclude<SeloDaConexao, 'vulnerabilidades' | 'fora'>, string> = {
-  'nao-leu': 'Não deu para ler',
-  'nao-lida': 'Ainda não lida',
-  antiga: 'Leitura antiga',
-  normal: 'Dentro do normal',
-  'sem-base': 'Ainda sem base de comparação',
-  lida: 'Lida',
-};
-const CLASSE_DO_SELO: Record<SeloDaConexao, string> = { vulnerabilidades: 'st-nunca', fora: 'st-aviso', 'nao-leu': 'st-nunca', 'nao-lida': 'st-andamento', antiga: 'st-nunca', normal: 'st-limpa', 'sem-base': 'st-andamento', lida: 'st-limpa' };
 
 /** "lido há 3 dias": os dias contam de 24 em 24 horas desde a leitura. */
 export const lidoHa = (dias: number): string => (dias === 0 ? 'lido há menos de 1 dia' : dias === 1 ? 'lido há 1 dia' : `lido há ${dias} dias`);
@@ -320,20 +319,21 @@ function resumoDasConexoes(c: Situacao['conexoes'] | undefined): string {
 }
 
 /**
- * A faixa do topo da aba Painel: os sinais fora do normal, de segurança ou de saúde, cada um com o link para a
- * conexão dele. Sem nada fora do normal, a faixa não aparece.
+ * A faixa do topo da aba Painel: os sinais fora do normal, de segurança ou de saúde, cada um com o link para a linha
+ * dele, dentro do cartão do serviço, na aba Conexões (o navegador abre o cartão e a leitura ao chegar; no que não
+ * abre, o cartão do serviço fica com a borda marcada). Sem nada fora do normal, a faixa não aparece.
  */
 function faixaDoForaDoNormal(c: Situacao['conexoes'] | undefined): string {
   const fora = c?.foraDoNormal ?? [];
   if (!fora.length) return '';
   return `<div class="fora-do-normal" data-id="fora-do-normal"><b>${esc(TITULO_DO_FORA_DO_NORMAL)} (${fora.length})</b><ul>${fora
-    .map((x) => `<li><a href="#${ancoraDaConexao(x.conexao.id)}" data-id="fora:${esc(x.conexao.id)}:${esc(x.sinal.id)}"><b>${texto(x.sinal.nome)}: ${esc(x.sinal.valor)}</b> <span>normal: ${esc(x.sinal.faixa)} · ${esc(NOME_DO_TIPO[x.sinal.tipo].toLowerCase())} · ${texto(x.conexao.nome)}</span></a></li>`)
+    .map((x) => `<li><a href="#${ancoraDoSinal(x.conexao.id, x.sinal.id)}" data-id="fora:${esc(x.conexao.id)}:${esc(x.sinal.id)}"><b>${texto(x.sinal.nome)}: ${esc(x.sinal.valor)}</b> <span>normal: ${esc(x.sinal.faixa)} · ${esc(NOME_DO_TIPO[x.sinal.tipo].toLowerCase())} · ${texto(x.conexao.nome)}</span></a></li>`)
     .join('')}</ul><span class="pequeno">${esc(FORA_DO_NORMAL_NAO_E_VULNERABILIDADE)}</span></div>`;
 }
 
 /**
- * Uma vulnerabilidade na conexão que a trouxe. Em aberto, é o cartão completo (o mesmo componente das áreas), com o
- * que a fonte disse dela logo abaixo; na conexão que só repete um achado de outra, um link para o cartão. A já
+ * Uma vulnerabilidade na leitura que a trouxe. Em aberto, é o cartão completo (o mesmo componente das áreas), com o
+ * que a fonte disse dela logo abaixo; na leitura que só repete um achado de outra, um link para o cartão. A já
  * fechada leva à linha dela na aba Fechadas.
  */
 function vulnerabilidadeDaConexao(v: ConexaoNoPainel['vulnerabilidades'][number]): string {
@@ -345,105 +345,198 @@ function vulnerabilidadeDaConexao(v: ConexaoNoPainel['vulnerabilidades'][number]
   return `<li>${rotulo} <span class="pequeno">· não está mais em aberto</span>${origem}</li>`;
 }
 
-/** Um sinal: o nome, o valor e a faixa normal ao lado; o que está fora do normal diz em que sentido. */
-function sinal(s: SinalNoPainel): string {
-  const estado =
-    s.situacao === 'fora'
-      ? `<span class="status st-aviso">Fora do normal${s.porque ? ` · ${esc(s.porque)}` : ''}</span>`
-      : s.situacao === 'nao-leu'
-        ? `<span class="pequeno">${texto(s.motivo ?? '')}</span>`
-        : '';
-  return `<li class="sinal${s.situacao === 'fora' ? ' fora' : ''}" data-id="sinal:${esc(s.id)}"><span class="s-nome">${texto(s.nome)}</span><b class="s-valor">${esc(s.valor)}</b><span class="s-faixa">${s.situacao === 'sem-base' ? esc(s.faixa) : `normal: ${esc(s.faixa)}`}</span>${estado}</li>`;
+/**
+ * Um sinal, numa linha da tabela: o nome, o valor e a faixa normal, nas mesmas colunas da linha da leitura. O que está
+ * fora do normal diz em que sentido, em texto com a cor do estado (não é etiqueta).
+ */
+function sinal(s: SinalNoPainel, conexao: string): string {
+  const estado = s.situacao === 'fora' ? `<span class="s-estado">${esc(s.porque ?? 'fora do normal')}</span>` : s.situacao === 'nao-leu' ? `<span class="s-motivo">${texto(s.motivo ?? '')}</span>` : '';
+  return `<li class="sinal${s.situacao === 'fora' ? ' fora' : ''}" id="${ancoraDoSinal(conexao, s.id)}" data-id="sinal:${esc(conexao)}:${esc(s.id)}"><span class="s-nome">${texto(s.nome)}</span><span class="s-dados"><b class="s-valor">${esc(s.valor)}</b><span class="s-faixa">${s.situacao === 'sem-base' ? esc(s.faixa) : `normal: ${esc(s.faixa)}`}${estado ? ` · ${estado}` : ''}</span></span></li>`;
 }
 
 /** Os dois blocos de sinais: "Segurança e abuso" em cima e "Saúde do sistema" embaixo. O bloco vazio não aparece. */
-function blocosDeSinais(sinais: readonly SinalNoPainel[]): string {
+function blocosDeSinais(sinais: readonly SinalNoPainel[], conexao: string): string {
   return TIPOS_DE_SINAL.map((tipo) => {
     const meus = sinais.filter((s) => s.tipo === tipo);
-    return meus.length ? `<div class="bloco" data-id="sinais:${tipo}"><h4>${esc(NOME_DO_TIPO[tipo])}</h4><ul class="sinais">${meus.map(sinal).join('')}</ul></div>` : '';
+    return meus.length ? `<div class="bloco" data-id="sinais:${tipo}"><h4>${esc(NOME_DO_TIPO[tipo])}</h4><ul class="sinais">${meus.map((s) => sinal(s, conexao)).join('')}</ul></div>` : '';
   }).join('');
 }
 
+/** A logo de um serviço: o desenho da marca, em uma cor, ou a inicial do nome num selo redondo. É enfeite. */
+function logo(nome: string): string {
+  const l = logoDoServico(nome);
+  if (!l) return `<span class="logo inicial" aria-hidden="true">${esc(inicialDoServico(nome))}</span>`;
+  return `<span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"${l.traco ? ' fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"' : ' fill="currentColor"'}><path d="${l.d}"/></svg></span>`;
+}
+
+/** O que a linha de uma leitura diz abaixo do nome: quando foi lida e, em palavras com a cor do estado, o que pede atenção. */
+function situacaoDaLeitura(x: ConexaoNoPainel): string {
+  const quando = x.lidaEm && x.dias !== undefined ? `<span title="${esc(dataBr(x.lidaEm))}">${esc(lidoHa(x.dias))}</span>` : '';
+  const estado =
+    x.selo === 'vulnerabilidades'
+      ? `<span class="e-vuln">${x.abertas === 1 ? 'vulnerabilidade aberta' : 'vulnerabilidades abertas'}</span>${x.foraDoNormal ? ` · <span class="e-fora">${esc(foraDoNormal(x.foraDoNormal))}</span>` : ''}`
+      : x.selo === 'fora'
+        ? `<span class="e-fora">${esc(foraDoNormal(x.foraDoNormal))}</span>`
+        : x.selo === 'nao-leu'
+          ? 'a última leitura não deu certo'
+          : x.selo === 'nao-lida'
+            ? 'ainda não lida'
+            : x.selo === 'sem-base'
+              ? 'ainda sem base de comparação'
+              : '';
+  // A leitura que não deu certo já diz que os números são velhos: "leitura antiga" seria repetir.
+  const antiga = x.antiga && x.selo !== 'nao-leu' ? 'leitura antiga' : '';
+  return [quando, estado, antiga].filter(Boolean).join(' · ');
+}
+
 /**
- * Uma conexão conectada: um grupo que abre e fecha. Fechado, o selo, o nome, até três números e "lido há X"; aberto, os
- * sinais nos dois blocos (até SINAIS_A_VISTA à vista, o resto atrás de "ver todos"), o que a leitura disse e os
- * cartões das vulnerabilidades que vieram dela. Vem aberto o que tem algo fora do normal ou um cartão dentro.
+ * Uma leitura ligada, dentro do cartão do serviço: uma linha que abre e fecha. Fechada: o nome, quando foi lida e até
+ * três números, em colunas alinhadas com as outras linhas. Aberta: os sinais com a faixa normal (segurança em cima,
+ * saúde embaixo; até SINAIS_A_VISTA à vista, o resto atrás de "ver todos"), os cartões das vulnerabilidades que vieram
+ * dela e a frase para pedir o conserto. Cada número aparece uma vez: os da linha que são sinais somem quando ela abre,
+ * porque a tabela dos sinais os mostra com a faixa normal.
  */
-function conexao(x: ConexaoNoPainel): string {
+function leitura(x: ConexaoNoPainel): string {
   const cartoes = x.vulnerabilidades.flatMap((v) => (v.cartao ? [v.cartao] : []));
   const emAberto = cartoes.filter(ehVulnerabilidadeAberta);
-  const grave = emAberto.some((c) => c.perigo === 'critico' || c.perigo === 'alto');
-  const selo =
-    x.selo === 'vulnerabilidades'
-      ? `<span class="status ${grave ? 'st-vulneravel' : 'st-nunca'}">${esc(plural(x.abertas, 'vulnerabilidade em aberto', 'vulnerabilidades em aberto'))}</span>`
-      : x.selo === 'fora'
-        ? `<span class="status st-aviso">${esc(foraDoNormal(x.foraDoNormal))}</span>`
-        : `<span class="status ${CLASSE_DO_SELO[x.selo]}">${esc(ROTULO_DO_SELO[x.selo])}</span>`;
-  // O selo é um só; o que ele deixou de dizer vai numa etiqueta ao lado.
-  const etiquetas = [x.selo === 'vulnerabilidades' && x.foraDoNormal ? foraDoNormal(x.foraDoNormal) : '', x.antiga && x.selo !== 'antiga' ? ROTULO_DO_SELO.antiga : ''].filter(Boolean).map((e) => `<span class="chip-velha">${esc(e)}</span>`).join('');
-  const numeros = x.numeros.length ? `<span class="cx-nums">${x.numeros.map((n) => `<span class="cx-num${n.fora ? ' fora' : ''}"><b>${esc(n.valor)}</b> ${texto(n.rotulo)}</span>`).join('')}</span>` : '';
-  const quando = x.lidaEm ? `${x.dias !== undefined ? `${lidoHa(x.dias)} · ` : ''}${dataBr(x.lidaEm)}` : '';
+  const numeros = x.numeros.length
+    ? `<span class="lt-nums${x.sinais.length ? ' na-tabela' : ''}">${x.numeros.map((n) => `<span class="lt-num${n.fora ? ' fora' : ''}"><b>${esc(n.valor)}</b> <span>${texto(n.rotulo)}</span></span>`).join('')}</span>`
+    : '';
   // Até SINAIS_A_VISTA sinais à vista: os que estão fora do normal e, depois, os primeiros da receita.
   const aVista = new Set([...x.sinais.filter((s) => s.situacao === 'fora'), ...x.sinais.filter((s) => s.situacao !== 'fora')].slice(0, SINAIS_A_VISTA).map((s) => s.id));
   const resto = x.sinais.filter((s) => !aVista.has(s.id));
   const sinais = x.sinais.length
-    ? `${blocosDeSinais(x.sinais.filter((s) => aVista.has(s.id)))}${resto.length ? `<details class="tecnico ver-todos" data-id="ver-todos:${esc(x.id)}"${resto.some((s) => s.situacao === 'fora') ? ' open' : ''}><summary>Ver todos os ${x.sinais.length} sinais (mais ${resto.length})</summary><div class="cx-resto">${blocosDeSinais(resto)}</div></details>` : ''}`
+    ? `${blocosDeSinais(x.sinais.filter((s) => aVista.has(s.id)), x.id)}${resto.length ? `<details class="tecnico ver-todos" data-id="ver-todos:${esc(x.id)}"${resto.some((s) => s.situacao === 'fora') ? ' open' : ''}><summary>Ver todos os ${x.sinais.length} sinais (mais ${resto.length})</summary><div class="cx-resto">${blocosDeSinais(resto, x.id)}</div></details>` : ''}`
     : '';
   const soSuspeitas = x.vulnerabilidades.length > 0 && x.vulnerabilidades.every((v) => v.cartao?.nivel === 'suspeita forte');
-  const titulo = soSuspeitas ? (x.vulnerabilidades.length === 1 ? 'A suspeita que veio daqui' : 'As suspeitas que vieram daqui') : x.vulnerabilidades.length === 1 ? 'A vulnerabilidade que veio daqui' : 'As vulnerabilidades que vieram daqui';
-  const vulns = x.vulnerabilidades.length ? `<div class="cx-vulns"><b>${titulo}</b><ul class="lista">${x.vulnerabilidades.map(vulnerabilidadeDaConexao).join('\n')}</ul></div>` : '';
-  const resolver = x.pedidoDeConserto ? `<div class="resolver" data-id="resolver:${esc(x.id)}"><span class="pequeno">Para resolver de uma vez ${emAberto.length === 1 ? 'a que veio' : `as ${emAberto.length} que vieram`} daqui:</span>${pedido(x.pedidoDeConserto)}</div>` : '';
+  const titulo = soSuspeitas ? (x.vulnerabilidades.length === 1 ? 'Suspeita que veio daqui' : 'Suspeitas que vieram daqui') : x.vulnerabilidades.length === 1 ? 'Vulnerabilidade que veio daqui' : 'Vulnerabilidades que vieram daqui';
+  const resolver = x.pedidoDeConserto ? `<div class="resolver" data-id="resolver:${esc(x.id)}">${pedido(x.pedidoDeConserto, emAberto.length === 1 ? 'Para corrigir, peça' : `Para corrigir as ${emAberto.length} de uma vez, peça`)}</div>` : '';
+  const vulns = x.vulnerabilidades.length ? `<div class="cx-vulns"><h4>${titulo}</h4><ul class="lista">${x.vulnerabilidades.map(vulnerabilidadeDaConexao).join('\n')}</ul>${resolver}</div>` : '';
   const contados = x.contados.length ? `<details class="tecnico contados" data-id="contados:${esc(x.id)}"><summary>O que ficou só contado (${x.contados.length}), com o porquê</summary><ul class="lista">${x.contados.map((c) => `<li>${texto(c)}</li>`).join('')}</ul></details>` : '';
-  const falha = x.falha ? `<div class="aviso" data-id="falha:${esc(x.id)}">A última tentativa de leitura, em ${esc(dia(x.falha.em))}, não deu certo: ${texto(x.falha.motivo)}${x.lidaEm ? ` Os números abaixo são da leitura anterior, de ${esc(dia(x.lidaEm))}.` : ''}</div>` : '';
-  const semLeitura = !x.lidaEm && !x.falha ? `<p class="pequeno">Esta conexão ainda não foi lida. ${texto(x.destrava)}</p>` : '';
-  const rodape = [x.le ? `Lê com: ${texto(x.le)}` : '', x.aprovada ? `Lista de sinais aprovada por ${texto(x.aprovada.por)} em ${esc(dia(x.aprovada.em))}` : '', x.conhecida ? '' : `Para tirar esta conexão: “${texto(x.pedidoDeDesconectar)}”`].filter(Boolean).join(' · ');
-  const abre = x.foraDoNormal > 0 || cartoes.length > 0;
-  return `<details class="cx" id="${ancoraDaConexao(x.id)}" data-id="conexao:${esc(x.id)}"${abre ? ' open' : ''}>
-    <summary>${selo}<span class="nome">${texto(x.nome)}</span>${etiquetas}${numeros}${quando ? `<span class="rodape">${esc(quando)}</span>` : ''}</summary>
-    <div class="cx-corpo">
-      ${falha}${semLeitura}${sinais}${x.fatos.length ? `<ul class="fatos">${x.fatos.map((f) => `<li>${texto(f)}</li>`).join('')}</ul>` : ''}${vulns}${resolver}${x.podeEscrever ? '<div class="pequeno">O que foi usado para ler também consegue escrever no provedor: o Ronda usou só as leituras e não alterou nada no ar.</div>' : ''}${contados}
-      ${pedido(x.pedido, 'Para ler de novo')}${rodape ? `<p class="pequeno cx-rodape">${rodape}</p>` : ''}
+  const falha = x.falha ? `<p class="lt-nota" data-id="falha:${esc(x.id)}">A última tentativa de leitura, em ${esc(dia(x.falha.em))}, não deu certo: ${texto(x.falha.motivo.replace(/[.\s]+$/, ''))}.${x.lidaEm ? ` Os números são da leitura anterior, de ${esc(dia(x.lidaEm))}.` : ''}</p>` : '';
+  const semLeitura = !x.lidaEm && !x.falha ? `<p class="pequeno">Esta conexão ainda não foi lida.${x.conhecida ? ` ${texto(x.destrava)}` : ''}</p>` : '';
+  const sobre = [
+    x.lidaEm ? `Lida em ${esc(dataBr(x.lidaEm))}.` : '',
+    x.comparado ? `Comparado com o repositório: ${texto(x.comparado)}.` : '',
+    x.le ? `Lê com: ${texto(x.le)}.` : '',
+    x.podeEscrever ? 'O que foi usado para ler também consegue escrever no provedor: o Ronda usou só as leituras e não alterou nada no ar.' : '',
+    x.aprovada ? `Lista de sinais aprovada por ${texto(x.aprovada.por)} em ${esc(dia(x.aprovada.em))}.` : '',
+    x.conhecida ? '' : `Para ler de novo: <span class="frase">“${texto(x.pedido)}”</span>`,
+    x.conhecida ? '' : `Para tirar esta conexão: <span class="frase">“${texto(x.pedidoDeDesconectar)}”</span>`,
+  ].filter(Boolean);
+  const situacao = situacaoDaLeitura(x);
+  return `<details class="lt" id="${ancoraDaConexao(x.id)}" data-id="conexao:${esc(x.id)}">
+    <summary><span class="lt-cab"><span class="lt-nome">${texto(x.leitura)}</span>${situacao ? `<span class="lt-sub">${situacao}</span>` : ''}</span>${numeros}</summary>
+    <div class="lt-corpo">
+      ${falha}${semLeitura}${sinais}${vulns}${contados}
+      <details class="tecnico sobre" data-id="sobre:${esc(x.id)}"><summary>Sobre esta leitura</summary><div class="tecnico-corpo">${sobre.map((s) => `<div>${s}</div>`).join('')}</div></details>
     </div>
   </details>`;
 }
 
-/** A linha de uma sugestão: a tecnologia, se já dá para conectar (ou o que falta) e a frase para pedir. */
-function sugestao(s: SugestaoNoPainel): string {
-  const estado = s.pronta ? '<span class="status st-limpa">Pronta para conectar</span>' : '<span class="status st-nunca">Falta um jeito de ler</span>';
-  const detalhe = s.detalhe ? `<span class="pequeno">${s.pronta ? 'O Ronda já conseguiu ler: ' : 'O que falta: '}${texto(s.detalhe)}</span>` : '';
-  const ligar = s.ligar ? `<details class="tecnico"><summary>Como ligar</summary>${s.serve ? `<div class="pequeno">Para que serve: ${texto(s.serve)}</div>` : ''}<div class="pequeno">${texto(s.ligar)}</div></details>` : '';
-  return `<li data-id="sugestao:${esc(s.nome)}"><div><b>${texto(s.nome)}</b> ${estado}</div>${detalhe}${ligar}<span class="pequeno">${s.pronta ? 'Para conectar' : 'Depois, é só pedir'}: <span class="frase">“${texto(s.pedido)}”</span></span></li>`;
+/** Uma linha de "Falta ligar": o que é, o que falta em uma frase e a frase para pedir a ligação. */
+function faltaLigar(s: SugestaoNoPainel): string {
+  const oQue = s.detalhe ? `<span class="ft-oque">${s.pronta ? 'O Ronda já conseguiu ler: ' : 'O que falta: '}${texto(s.detalhe)}</span>` : '';
+  const ligar = s.ligar ? `<details class="tecnico" data-id="como-ligar:${esc(s.id)}"><summary>Como ligar</summary><div class="tecnico-corpo">${s.serve ? `<div>Para que serve: ${texto(s.serve)}</div>` : ''}<div>${texto(s.ligar)}</div></div></details>` : '';
+  // A sugestão que é o próprio serviço não repete o nome dele: a linha fica só com o que falta e a frase.
+  const nome = s.servico.id === idDoServico(s.nome) ? '' : `<span class="lt-nome">${texto(s.leitura)}</span>`;
+  return `<li class="ft${nome ? '' : ' so'}" data-id="falta:${esc(s.id)}">${nome}<div class="ft-corpo">${oQue}${pedido(s.pedido, s.pronta ? 'Para conectar, peça' : 'Feito isso, peça')}${ligar}</div></li>`;
 }
 
+/** O selo do cartão de um serviço, como a pessoa lê, e a cor dele: só a vulnerabilidade, o fora do normal e o normal têm cor. */
+export const ROTULO_DO_SERVICO: Record<Exclude<SeloDoServico, 'vulnerabilidades'>, string> = {
+  fora: 'Fora do normal',
+  'nao-leu': 'Não deu para ler',
+  antiga: 'Leitura antiga',
+  'nao-lida': 'Ainda não lida',
+  normal: 'Dentro do normal',
+  'sem-base': 'Sem base de comparação',
+  falta: 'Falta ligar',
+};
+const CLASSE_DO_SERVICO: Record<SeloDoServico, string> = { vulnerabilidades: 'st-vulneravel', fora: 'st-aviso', 'nao-leu': 'st-nunca', antiga: 'st-nunca', 'nao-lida': 'st-nunca', normal: 'st-limpa', 'sem-base': 'st-nunca', falta: 'st-falta' };
+
 /**
- * A linha de sugestões do fim da aba: as tecnologias que o sistema usa e ainda não estão conectadas, com a frase para
- * pedir. Quem as grava é a sessão (`ronda conexao sugere`), porque só ela sabe o que consegue ler; sem nenhuma, fica a
- * frase para descobrir.
+ * Na frase do cartão, o que a pessoa pode fazer (o que falta ligar, o que dá para conectar agora) vai com o peso do texto
+ * comum, sem cor e sem um segundo selo: é o que o olho precisa achar de relance além do estado.
  */
-function sugestoes(c: Situacao['conexoes'] | undefined): string {
-  const lista = c?.sugestoes ?? [];
-  if (!lista.length) return `<div class="sugestoes" data-id="sugestoes"><span class="pequeno">Para saber o que mais dá para conectar neste sistema:</span>${pedido(FRASES.sugestoes)}</div>`;
-  return `<div class="sugestoes" data-id="sugestoes"><b>${esc(TITULO_DAS_SUGESTOES)}</b><span class="pequeno">Tecnologias que o Ronda viu no seu sistema e que ainda não estão conectadas. Você pode conectar qualquer outra: é só pedir pelo nome.</span><ul class="sug">${lista.map(sugestao).join('')}</ul></div>`;
+export const fraseComDestaque = (frase: string): string => esc(frase).replace(/(?<=^| · )(faltam? \d+|dá para conectar agora)(?= · |$)/, '<b>$1</b>');
+
+/** O selo do serviço com vulnerabilidade aberta diz a mais grave: é a primeira coisa que o olho pega no cartão fechado. */
+export const seloDaVulnerabilidade = (s: Pick<ServicoNoPainel, 'abertas' | 'criticas' | 'altas'>): string =>
+  s.criticas ? 'Vulnerabilidade crítica' : s.altas ? 'Vulnerabilidade alta' : s.abertas === 1 ? 'Vulnerabilidade aberta' : 'Vulnerabilidades abertas';
+
+/** A frase de situação do cartão de um serviço: quantas leituras estão ligadas, quantas faltam e o que pede atenção. */
+export function fraseDoServico(s: ServicoNoPainel): string {
+  const ligadas = s.ligadas.length;
+  if (!ligadas) return `nada ligado ainda · ${s.falta.some((f) => f.pronta) ? 'dá para conectar agora' : 'falta um passo antes'}`;
+  // O que falta ligar vem dito por extenso ("faltam 2"): ninguém precisa fazer a conta de "1 de 3".
+  const faltam = s.falta.length;
+  const conta = `${plural(ligadas, 'ligada', 'ligadas')}${faltam ? ` · ${faltam === 1 ? 'falta 1' : `faltam ${faltam}`}` : ''}`;
+  const fora = s.foraDoNormal ? plural(s.foraDoNormal, 'sinal fora do normal', 'sinais fora do normal') : '';
+  const antiga = s.ligadas.find((c) => c.antiga);
+  // A gravidade de uma só está no selo; de várias, a frase diz quantas são as mais graves.
+  const graves = s.abertas > 1 ? (s.criticas ? plural(s.criticas, 'crítica', 'críticas') : s.altas ? plural(s.altas, 'alta', 'altas') : '') : '';
+  const estado =
+    s.selo === 'vulnerabilidades'
+      ? [`${plural(s.abertas, 'vulnerabilidade aberta', 'vulnerabilidades abertas')}${graves ? ` (${graves})` : ''}`, fora].filter(Boolean).join(' · ')
+      : s.selo === 'fora'
+        ? fora
+        : s.selo === 'nao-leu'
+          ? 'a última leitura não deu certo'
+          : s.selo === 'antiga'
+            ? antiga?.dias !== undefined
+              ? `leitura de ${antiga.dias} dias atrás`
+              : ''
+            : s.selo === 'nao-lida'
+              ? 'à espera da primeira leitura'
+              : s.selo === 'sem-base'
+                ? 'ainda sem base de comparação'
+                : ligadas === 1
+                  ? 'dentro do normal'
+                  : 'tudo dentro do normal';
+  return [conta, estado].filter(Boolean).join(' · ');
 }
 
 /**
- * A aba Conexões: só o que está conectado, um grupo por conexão, o que pede atenção primeiro. O que não está conectado
- * não aparece na frente: fica na linha de sugestões do fim. Sem conexão nenhuma, a aba diz em duas linhas o que é uma
- * conexão e mostra as sugestões.
+ * O cartão de um serviço: fechado, uma linha só (a logo, o nome, a frase de situação e um selo). Aberto, dois blocos
+ * com título: "Ligado" (uma linha por leitura, que abre para o detalhe) e "Falta ligar" (o que falta e a frase para
+ * pedir). Vem sempre fechado.
+ */
+function servico(s: ServicoNoPainel): string {
+  const selo = s.selo === 'vulnerabilidades' ? seloDaVulnerabilidade(s) : ROTULO_DO_SERVICO[s.selo];
+  const ligado = s.ligadas.length ? `<div class="svc-bloco" data-id="ligado:${esc(s.id)}"><h3>Ligado</h3>${s.ligadas.map(leitura).join('\n')}</div>` : '';
+  const falta = s.falta.length ? `<div class="svc-bloco" data-id="falta-ligar:${esc(s.id)}"><h3>Falta ligar</h3><ul class="faltas">${s.falta.map(faltaLigar).join('')}</ul></div>` : '';
+  return `<details class="svc${s.ligadas.length ? '' : ' leve'}" id="${ancoraDoServico(s.id)}" data-id="servico:${esc(s.id)}">
+    <summary>${logo(s.nome)}<span class="svc-meio"><span class="svc-nome">${texto(s.nome)}</span><span class="svc-frase">${fraseComDestaque(fraseDoServico(s))}</span></span><span class="status ${CLASSE_DO_SERVICO[s.selo]}">${esc(selo)}</span></summary>
+    <div class="svc-corpo">
+      ${ligado}${falta}
+    </div>
+  </details>`;
+}
+
+/**
+ * A aba Conexões: um cartão por serviço, todos fechados. Primeiro os serviços com algo ligado (o que pede atenção na
+ * frente); depois, em "Dá para conectar", mais leves, os que ainda não têm nada ligado. Com serviço ligado, a aba não
+ * explica o que é uma conexão: a tela já mostra. Sem nenhum, explica em duas linhas e diz como pedir.
  */
 function abaDasConexoes(c: Situacao['conexoes'] | undefined): string {
-  const conectadas = c?.conectadas ?? [];
+  const servicos = c?.servicos ?? [];
+  const ligados = servicos.filter((s) => s.ligadas.length);
+  const porLigar = servicos.filter((s) => !s.ligadas.length);
+  const notas = [ligados.some((s) => s.foraDoNormal) ? FORA_DO_NORMAL_NAO_E_VULNERABILIDADE : '', ligados.some((s) => s.ligadas.some((x) => x.antiga)) ? O_QUE_E_LEITURA_ANTIGA : ''].filter(Boolean).join(' ');
   return `<section class="secao secao-b conexoes" id="conexoes" data-id="conexoes" tabindex="-1" aria-labelledby="t-conexoes">
     <h2 id="t-conexoes">${esc(TITULO_DAS_CONEXOES)}</h2>
-    <p class="explica">${esc(INTRO_DAS_CONEXOES)}</p>
     ${
-      conectadas.length
-        ? `<div class="cxs">${conectadas.map(conexao).join('\n')}</div>
-    <p class="pequeno">${esc(FORA_DO_NORMAL_NAO_E_VULNERABILIDADE)} ${esc(O_QUE_E_LEITURA_ANTIGA)}</p>
-    ${pedido(FRASES.conexoes)}`
-        : `<p class="vazio">${esc(NENHUMA_CONEXAO)} Para conectar um serviço, peça pelo nome dele ao Claude Code, por exemplo: <span class="frase">“Ronda, conecte o banco de dados.”</span> O Ronda vê se consegue ler, propõe os números e só grava depois do seu sim.</p>`
+      ligados.length
+        ? `<div class="svcs" data-id="servicos">${ligados.map(servico).join('\n')}</div>
+    <div class="cx-pe">${notas ? `<p class="pequeno">${esc(notas)}</p>` : ''}${pedido(FRASES.conexoes, 'Para ler todas de novo, peça')}</div>`
+        : `<p class="explica">${esc(INTRO_DAS_CONEXOES)}</p>
+    <p class="vazio">${esc(NENHUMA_CONEXAO)} Para conectar um serviço, peça pelo nome dele ao Claude Code, por exemplo: <span class="frase">“Ronda, conecte o banco de dados.”</span> O Ronda vê se consegue ler, propõe os números e só grava depois do seu sim.</p>`
     }
-    ${sugestoes(c)}
+    <div class="grupo sugestoes" data-id="sugestoes">
+      ${porLigar.length ? `<h3>${esc(TITULO_DO_QUE_DA_PARA_CONECTAR)}</h3><div class="svcs">${porLigar.map(servico).join('\n')}</div>` : ''}
+      ${pedido(FRASES.sugestoes, porLigar.length ? 'Para saber o que mais dá para conectar, peça' : 'Para saber o que dá para conectar neste sistema, peça')}
+    </div>
   </section>`;
 }
 
@@ -670,10 +763,10 @@ export const BUSCANDO = 'Buscando o que está no ar…';
 
 const CSS = `
   :root { --fundo:#f6f7f9; --cartao:#fff; --texto:#1b1f24; --apagado:#5b6470; --borda:#dfe3e8; --codigo:#eceef1; --destaque:#3f5f9e;
-    --verm-f:#f8ebea; --verm-t:#8a3a33; --verde-f:#e9f2ec; --verde-t:#2f5e40; --azul-f:#e9eef8; --azul-t:#36518a; --cinza-f:#eceef1; --cinza-t:#4a525c; --aviso:#f8f3e6; --pedido:#f3f6fb; --pedido-b:#d3dcec;
+    --verm-f:#f8ebea; --verm-t:#8a3a33; --ambar-t:#7a5200; --verde-f:#e9f2ec; --verde-t:#2f5e40; --azul-f:#e9eef8; --azul-t:#36518a; --cinza-f:#eceef1; --cinza-t:#4a525c; --aviso:#f8f3e6; --pedido:#f3f6fb; --pedido-b:#d3dcec;
     --g-critico:#cf968f; --g-alto:#e6c2bd; --g-medio:#c4cad2; --g-baixo:#dfe3e8; }
   @media (prefers-color-scheme: dark) { :root { --fundo:#111418; --cartao:#1a1e24; --texto:#e6e9ed; --apagado:#9aa3ae; --borda:#2c323a; --codigo:#232830; --destaque:#9fb4de;
-    --verm-f:#33201e; --verm-t:#e3aaa3; --verde-f:#19291f; --verde-t:#9ccbad; --azul-f:#1c2538; --azul-t:#aebfe3; --cinza-f:#2a3038; --cinza-t:#b8c0ca; --aviso:#302816; --pedido:#1b2230; --pedido-b:#2f3a4e;
+    --verm-f:#33201e; --verm-t:#e3aaa3; --ambar-t:#e0bd72; --verde-f:#19291f; --verde-t:#9ccbad; --azul-f:#1c2538; --azul-t:#aebfe3; --cinza-f:#2a3038; --cinza-t:#b8c0ca; --aviso:#302816; --pedido:#1b2230; --pedido-b:#2f3a4e;
     --g-critico:#8c4d46; --g-alto:#5f3d39; --g-medio:#4a525c; --g-baixo:#353b44; } }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--fundo); color:var(--texto); font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
@@ -744,8 +837,9 @@ const CSS = `
   .aba-atual { display:none; }
   @media (max-width:560px) { .aba { flex:1 1 0; flex-direction:column; align-items:flex-start; padding:6px 8px; } }
   .secao { display:flex; flex-direction:column; gap:16px; scroll-margin-top:100vh; } .secao:focus { outline:none; }
-  [id^="achado-"], [id^="conexao-"], [id^="fechada-"] { scroll-margin-top:84px; }
-  details.item:target, details.cx:target, ul.fech > li:target { outline:2px solid var(--destaque); outline-offset:2px; }
+  [id^="achado-"], [id^="conexao-"], [id^="servico-"], [id^="fechada-"] { scroll-margin-top:84px; } [id^="sinal-"] { scroll-margin-top:220px; }
+  details.item:target, details.svc:target, ul.fech > li:target { outline:2px solid var(--destaque); outline-offset:2px; }
+  details.lt:target > summary .lt-nome, li.sinal:target .s-nome { text-decoration:underline; text-decoration-color:var(--destaque); text-underline-offset:4px; }
   .conteudo[data-aba] > .secao { display:none; }
   .conteudo[data-aba="painel"] > #painel, .conteudo[data-aba="conexoes"] > #conexoes, .conteudo[data-aba="fechadas"] > #fechadas { display:flex; }
   .conteudo[data-aba="painel"] .aba[data-aba="painel"], .conteudo[data-aba="conexoes"] .aba[data-aba="conexoes"], .conteudo[data-aba="fechadas"] .aba[data-aba="fechadas"] { color:var(--texto); background:var(--cartao); border-color:var(--borda); box-shadow:inset 0 2px 0 var(--destaque); }
@@ -755,7 +849,7 @@ const CSS = `
     .conteudo:not([data-aba]) > .secao-b:target, .conteudo:not([data-aba]) > .secao-b:has(:target), .conteudo:not([data-aba]):not(:has(.secao-b:target, .secao-b :target)) > #painel { display:flex; }
     .conteudo:not([data-aba]):not(:has(.secao-b:target, .secao-b :target)) .aba[data-aba="painel"], .conteudo:not([data-aba]):has(#conexoes:target, #conexoes :target) .aba[data-aba="conexoes"], .conteudo:not([data-aba]):has(#fechadas:target, #fechadas :target) .aba[data-aba="fechadas"] { color:var(--texto); background:var(--cartao); border-color:var(--borda); box-shadow:inset 0 2px 0 var(--destaque); }
     .conteudo:not([data-aba]):not(:has(.secao-b:target, .secao-b :target)) .aba[data-aba="painel"] .aba-atual, .conteudo:not([data-aba]):has(#conexoes:target, #conexoes :target) .aba[data-aba="conexoes"] .aba-atual, .conteudo:not([data-aba]):has(#fechadas:target, #fechadas :target) .aba[data-aba="fechadas"] .aba-atual { display:block; position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-    details.area:has(:target) { border-color:var(--destaque); }
+    details.area:has(:target), details.svc:has(:target) { border-color:var(--destaque); }
   }
   .resumos { display:grid; gap:8px; }
   a.resumo { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 10px; background:var(--cartao); border:1px solid var(--borda); border-radius:10px; padding:9px 14px; color:var(--texto); text-decoration:none; font-size:14px; }
@@ -763,27 +857,53 @@ const CSS = `
   .secao-b > .explica { margin-top:0; max-width:820px; } .vazio { background:var(--cartao); border:1px solid var(--borda); border-radius:10px; padding:12px 14px; }
   .grupo { display:grid; gap:6px; } .grupo > h3 { font-size:16px; margin:6px 0 0; }
   ul.fech { list-style:none; padding:0; margin:2px 0 0; display:grid; gap:8px; } ul.fech > li { background:var(--cartao); border:1px solid var(--borda); border-radius:10px; padding:10px 14px; font-size:14px; }
-  .cxs { display:flex; flex-direction:column; gap:8px; }
-  details.cx { background:var(--cartao); border:1px solid var(--borda); border-radius:10px; }
-  details.cx > summary .nome { flex:0 1 auto; }
-  .cx-nums { flex:1 1 320px; display:flex; flex-wrap:wrap; gap:4px 6px; } .cx-num { background:var(--cinza-f); color:var(--cinza-t); border-radius:6px; padding:1px 8px; font-size:13px; overflow-wrap:anywhere; } .cx-num b { color:var(--texto); } .cx-num.fora { background:var(--aviso); color:var(--texto); }
-  .cx-corpo { padding:10px 14px 14px; border-top:1px solid var(--borda); display:flex; flex-direction:column; gap:10px; font-size:14px; }
-  .bloco { display:grid; gap:4px; } .bloco > h4 { margin:0; font-size:13px; color:var(--cinza-t); text-transform:uppercase; letter-spacing:.03em; }
-  ul.sinais { list-style:none; padding:0; margin:0; display:grid; gap:0; border:1px solid var(--borda); border-radius:8px; }
-  li.sinal { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 12px; padding:6px 10px; border-top:1px solid var(--borda); } li.sinal:first-child { border-top:0; }
-  li.sinal .s-nome { flex:1 1 220px; overflow-wrap:anywhere; } li.sinal .s-valor { flex:0 0 auto; font-size:15px; } li.sinal .s-faixa { flex:0 1 auto; color:var(--apagado); font-size:13px; }
-  li.sinal.fora { background:var(--aviso); } li.sinal.fora:first-child { border-radius:8px 8px 0 0; } li.sinal.fora:last-child { border-radius:0 0 8px 8px; } li.sinal.fora:only-child { border-radius:8px; }
+  .svcs { display:flex; flex-direction:column; gap:10px; }
+  details.svc { background:var(--cartao); border:1px solid var(--borda); border-radius:12px; }
+  details.svc > summary { display:grid; grid-template-columns:auto minmax(0,1fr) auto 10px; align-items:center; gap:4px 14px; padding:14px 18px 14px 16px; border-radius:12px; }
+  details.svc > summary::after, details.lt > summary::after { content:""; width:7px; height:7px; border-right:1.5px solid var(--apagado); border-bottom:1.5px solid var(--apagado); transform:rotate(45deg); justify-self:end; margin-top:-4px; }
+  details.svc[open] > summary::after, details.lt[open] > summary::after { transform:rotate(-135deg); margin-top:4px; }
+  details.svc > summary:focus-visible, details.lt > summary:focus-visible { outline:2px solid var(--destaque); outline-offset:2px; border-radius:8px; }
+  .logo { display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px; flex:none; color:var(--texto); }
+  .logo svg { display:block; width:24px; height:24px; }
+  .logo.inicial { border-radius:999px; background:var(--cinza-f); color:var(--cinza-t); font-size:14px; font-weight:700; }
+  .svc-meio { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 14px; min-width:0; }
+  .svc-nome { font-size:17px; font-weight:650; overflow-wrap:anywhere; } .svc-frase { color:var(--apagado); font-size:14px; } .svc-frase b { color:var(--texto); font-weight:600; }
+  details.svc.leve { background:transparent; } details.svc.leve .logo { color:var(--apagado); } details.svc.leve .svc-nome { font-weight:600; }
+  .st-falta { border:1px solid var(--borda); color:var(--cinza-t); padding:0 9px; }
+  .svc-corpo { border-top:1px solid var(--borda); padding:0 18px 16px 16px; display:flex; flex-direction:column; }
+  .svc-bloco > h3, .lt-corpo h4 { margin:16px 0 2px; font-size:12px; font-weight:600; letter-spacing:.05em; text-transform:uppercase; color:var(--apagado); }
+  .svc-bloco > details.lt + details.lt, ul.faltas > li + li { border-top:1px solid var(--borda); }
+  details.lt > summary, li.ft, li.sinal { display:grid; grid-template-columns:minmax(0,5fr) minmax(0,11fr) 10px; gap:4px 20px; align-items:start; }
+  details.lt > summary { padding:10px 0; } details.lt > summary::after { grid-column:3; grid-row:1; margin-top:6px; } details.lt[open] > summary::after { margin-top:10px; }
+  .lt-cab { display:grid; gap:1px; min-width:0; } .lt-nome { font-size:15px; font-weight:600; overflow-wrap:anywhere; } .lt-sub { font-size:13px; color:var(--apagado); }
+  .e-vuln { color:var(--verm-t); font-weight:600; } .e-fora, li.sinal.fora .s-valor, .lt-num.fora b, .s-estado { color:var(--ambar-t); } .e-fora, .s-estado { font-weight:600; }
+  .lt-nums { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px 20px; min-width:0; }
+  .lt-num { display:grid; align-content:start; min-width:0; } .lt-num b { font-size:15px; font-weight:600; } .lt-num span { font-size:13px; color:var(--apagado); overflow-wrap:anywhere; }
+  details.lt[open] > summary .lt-nums.na-tabela { display:none; }
+  .lt-corpo { display:flex; flex-direction:column; gap:10px; padding:0 0 14px; } .lt-corpo h4 { margin-top:6px; }
+  .lt-nota { border-left:3px solid var(--borda); padding:2px 10px; color:var(--cinza-t); }
+  ul.sinais, ul.faltas { list-style:none; padding:0; margin:0; }
+  li.sinal { padding:4px 0; align-items:baseline; } li.sinal .s-nome { overflow-wrap:anywhere; }
+  .s-dados { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 20px; align-items:baseline; min-width:0; } .s-valor { font-weight:600; } .s-faixa { grid-column:2 / 4; color:var(--apagado); font-size:13px; }
   details.ver-todos { border-top:0; padding-top:0; } .cx-resto { display:grid; gap:10px; padding-top:6px; }
-  .cx-rodape { overflow-wrap:anywhere; } details.cx details.contados { border-top:0; padding-top:0; }
-  .sugestoes { display:grid; gap:6px; background:var(--cartao); border:1px solid var(--borda); border-radius:10px; padding:12px 14px; font-size:14px; }
-  ul.sug { list-style:none; padding:0; margin:0; display:grid; gap:0; } ul.sug > li { display:grid; gap:2px; padding:8px 0; border-top:1px solid var(--borda); } ul.sug details.tecnico { border-top:0; padding-top:0; }
+  .cx-vulns { display:grid; gap:8px; } .cx-vulns > ul.lista { list-style:none; padding-left:0; margin:0; display:grid; gap:8px; } .cx-cartao { display:grid; gap:2px; } .cx-origem { padding:0; }
+  .cx-vulns a, ul.fech a { text-decoration:none; } .cx-vulns a:hover { text-decoration:underline; }
+  .conexoes .pedido { border:0; background:none; padding:0; border-radius:0; font-size:inherit; } .conexoes .pedido b { color:var(--apagado); font-size:13px; font-weight:400; align-self:baseline; }
+  .conexoes .st-aviso { color:var(--ambar-t); }
+  .conexoes details.tecnico { border-top:0; padding-top:0; }
+  li.ft { padding:10px 0; } li.ft.so { grid-template-columns:minmax(0,1fr); } .ft-corpo { display:grid; gap:3px; min-width:0; } .ft-oque { color:var(--cinza-t); }
+  .cx-pe { display:grid; gap:6px; } .sugestoes > h3 { color:var(--cinza-t); }
+  @media (max-width:640px) {
+    details.svc > summary { grid-template-columns:auto minmax(0,1fr) 10px; padding:12px 14px 12px 12px; } details.svc > summary > .status { grid-column:2; justify-self:start; }
+    details.svc > summary::after { grid-row:1; grid-column:3; } .svc-frase { flex-basis:100%; }
+    .svc-corpo { padding:0 14px 14px 12px; }
+    details.lt > summary { grid-template-columns:minmax(0,1fr) 10px; } .lt-nums { grid-column:1 / -1; grid-row:2; grid-template-columns:1fr; gap:2px; }
+    .lt-num { grid-template-columns:minmax(0,1fr) auto; gap:0 12px; align-items:baseline; } .lt-num b { order:2; text-align:right; }
+    li.ft { grid-template-columns:1fr; gap:2px; } li.sinal { grid-template-columns:1fr; gap:0; padding:6px 0; } .s-dados { grid-template-columns:auto minmax(0,1fr); gap:0 12px; } .s-faixa { grid-column:2; }
+  }
   .frase { user-select:all; }
   .fora-do-normal { display:grid; gap:4px; background:var(--aviso); border:1px solid var(--borda); border-left:4px solid var(--g-alto); border-radius:10px; padding:10px 14px; font-size:14px; }
   .fora-do-normal ul { list-style:none; padding:0; margin:0; display:grid; gap:2px; } .fora-do-normal a { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 10px; color:var(--texto); text-decoration:none; } .fora-do-normal a > span { color:var(--cinza-t); font-size:13px; } .fora-do-normal a:hover > b { text-decoration:underline; }
-  ul.fatos { list-style:none; padding:0; margin:0; display:flex; flex-wrap:wrap; gap:4px 6px; } ul.fatos > li { background:var(--cinza-f); color:var(--cinza-t); border-radius:6px; padding:1px 8px; font-size:13px; overflow-wrap:anywhere; }
-  .cx-vulns { border-left:3px solid var(--pedido-b); padding:2px 10px; } .cx-vulns a, ul.fech a { text-decoration:none; } .cx-vulns a:hover { text-decoration:underline; }
-  .cx-vulns { display:grid; gap:6px; } .cx-vulns > ul.lista { list-style:none; padding-left:0; margin:0; display:grid; gap:8px; } .cx-cartao { display:grid; gap:2px; } .cx-origem { padding:0 2px; }
-  .resolver { display:grid; gap:4px; }
   a.resumo.grave { border-left:4px solid var(--g-critico); }
   a.da-conexao { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 10px; border-left:3px solid var(--pedido-b); padding:4px 10px; font-size:14px; color:var(--texto); text-decoration:none; }
   a.da-conexao > span { flex:1 1 260px; color:var(--cinza-t); } a.da-conexao > .ir { flex:0 0 auto; color:var(--destaque); font-size:13px; font-weight:600; } a.da-conexao:hover > b { text-decoration:underline; }

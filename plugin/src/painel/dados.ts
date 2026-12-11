@@ -12,7 +12,7 @@ import { erroAtual, lerAtualizacao, type ErroDaAtualizacao } from '../atualizaca
 import { lerAutorizacao } from '../autorizacao.ts';
 import { PASTA_DOS_BRIEFS } from '../brief.ts';
 import { lerCobertura, lerRodada, NAO_DEU_PARA_VER, olhadaQueVale, percentualConferido, proximaArea } from '../cobertura.ts';
-import { achadosDaLeitura, definicaoDe, fatosDaLeitura, idDaConexao, leituraAntiga, lerConexoes, lerSugestoes, numerosDaLeitura, origemDosAchados, pedidoDeConserto, pedidoDeDesconectar, resumoDaLeitura, situacaoDasConexoes, soContados, type SituacaoDaConexao, type Sugestao } from '../conexoes.ts';
+import { achadosDaLeitura, definicaoDe, idDaConexao, idDoServico, LEITURA_DOS_SINAIS, leituraAntiga, lerConexoes, lerSugestoes, numerosDaLeitura, origemDosAchados, pedidoDeConserto, pedidoDeDesconectar, resumoDaLeitura, servicoDoRemoto, servicoNoPainel, situacaoDasConexoes, soContados, type SituacaoDaConexao, type Sugestao } from '../conexoes.ts';
 import { lerContas, type EstadoDaConta } from '../contas.ts';
 import { estimativaDaArea, minutosDe, tempoEmTexto } from '../estimativa.ts';
 import { lerEvidencias, passoEmTexto, type Evidencia } from '../evidencia.ts';
@@ -20,7 +20,7 @@ import { areasAntigas, olhadasAntigas } from '../legado.ts';
 import { estadoDaRegra, lerNegocio, type EstadoDaRegra } from '../negocio.ts';
 import { lerPartesSe, partesAtivas, PROJETO_INTEIRO, type AreaDoSistema } from '../partes.ts';
 import { lerPendencias, naCaixa } from '../pendencias.ts';
-import { ConsultasAoGit, correcoesNoAr, desatualizadasNoAr, fraseDoAr, gitDe, LeituraDoQueMudou, lerCodigoLido, lerProducao, pastasDaProducao, type CodigoLido, type Git } from '../producao.ts';
+import { ConsultasAoGit, correcoesNoAr, desatualizadasNoAr, enderecoDoRemoto, fraseDoAr, gitDe, LeituraDoQueMudou, lerCodigoLido, lerProducao, pastasDaProducao, type CodigoLido, type Git } from '../producao.ts';
 import { caminhos, nomeDoProjeto, type Pasta } from '../projeto.ts';
 import { julgarSinais, lerSinais, type Historico, type SituacaoDoSinal, type TipoDeSinal } from '../sinais.ts';
 import { areasParaConferir, versoesInspecionadas } from '../comandos/producao.ts';
@@ -218,6 +218,9 @@ export type SeloDaConexao = 'vulnerabilidades' | 'fora' | 'nao-leu' | 'nao-lida'
 export interface ConexaoNoPainel {
   id: string;
   nome: string;
+  /** O serviço de que ela é (o cartão em que aparece), e o nome dela dentro desse cartão. */
+  servico: { id: string; nome: string };
+  leitura: string;
   /** É uma receita conhecida (a inspeção cuida sozinha) ou uma conexão aberta (com a receita que a pessoa aprovou). */
   conhecida: boolean;
   situacao: SituacaoDaConexao;
@@ -240,8 +243,11 @@ export interface ConexaoNoPainel {
   /** A última tentativa de leitura não deu certo: quando, e o motivo. */
   falha?: { em: string; motivo: string };
   selo: SeloDaConexao;
-  /** Até três números para a linha do grupo fechado: o que está fora do normal primeiro. */
-  numeros: Array<{ rotulo: string; valor: string; fora?: boolean }>;
+  /**
+   * Até três números para a linha da leitura: o que está fora do normal primeiro. `sinal` é o id do sinal de onde o
+   * número vem (na conexão aberta): o mesmo número está na tabela dos sinais, que só aparece com a linha aberta.
+   */
+  numeros: Array<{ rotulo: string; valor: string; fora?: boolean; sinal?: string }>;
   /** Os sinais da receita, na ordem dela, já julgados. */
   sinais: SinalNoPainel[];
   /** Quantos sinais estão fora do normal, e quantas vulnerabilidades em aberto têm o cartão aqui. */
@@ -249,8 +255,8 @@ export interface ConexaoNoPainel {
   abertas: number;
   /** O que a leitura disse, numa frase. */
   resumo?: string;
-  /** O que a leitura disse, em frases curtas e sem id de achado (os achados vão em `vulnerabilidades`). */
-  fatos: string[];
+  /** Na leitura do provedor: o que foi comparado com o repositório, numa frase. */
+  comparado?: string;
   /** As vulnerabilidades que vieram desta conexão, com onde cada uma está no painel. */
   vulnerabilidades: VulnerabilidadeDaConexao[];
   /** O que ficou só contado, com o porquê (nunca como vulnerabilidade). */
@@ -263,9 +269,41 @@ export interface ConexaoNoPainel {
   pedidoDeDesconectar: string;
 }
 
-/** Uma tecnologia que o projeto usa e ainda não está conectada: a linha de sugestão do fim da aba. */
-export interface SugestaoNoPainel {
+/**
+ * O selo do cartão de um serviço, um só, do que mais pede atenção para o que menos: tem vulnerabilidade em aberto; tem
+ * sinal fora do normal; a última leitura não deu certo; a leitura é antiga; ainda não foi lida; está dentro do normal;
+ * ainda sem base de comparação; ou nada está ligado (falta ligar).
+ */
+export type SeloDoServico = 'vulnerabilidades' | 'fora' | 'nao-leu' | 'antiga' | 'nao-lida' | 'normal' | 'sem-base' | 'falta';
+
+/**
+ * Um serviço, para a aba Conexões: o cartão que junta tudo o que é dele. `ligadas` são as leituras que já estão
+ * ligadas, as que pedem atenção primeiro; `falta` é o que ainda falta ligar nele (a receita conhecida desligada e a
+ * sugestão que a sessão gravou).
+ */
+export interface ServicoNoPainel {
+  id: string;
   nome: string;
+  ligadas: ConexaoNoPainel[];
+  falta: SugestaoNoPainel[];
+  selo: SeloDoServico;
+  /** As vulnerabilidades em aberto com o cartão aqui, se alguma é crítica ou alta, e os sinais fora do normal. */
+  abertas: number;
+  grave: boolean;
+  /** Das vulnerabilidades em aberto do serviço, quantas são críticas e quantas são altas: o cartão fechado diz a mais grave. */
+  criticas: number;
+  altas: number;
+  foraDoNormal: number;
+}
+
+/** Uma tecnologia que o projeto usa e ainda não está conectada: uma linha de "Falta ligar" no cartão do serviço dela. */
+export interface SugestaoNoPainel {
+  /** O que identifica a linha na página: o id da receita conhecida, ou o do nome da sugestão. */
+  id: string;
+  nome: string;
+  /** O serviço de que ela é, e o nome dela dentro do cartão dele. */
+  servico: { id: string; nome: string };
+  leitura: string;
   /** A sessão conseguiu ler: dá para conectar agora. */
   pronta: boolean;
   /** Na pronta, com o que deu para ler; na outra, o que falta. */
@@ -329,13 +367,23 @@ export interface Situacao {
   /** As contas de teste que o Ronda criou no sistema da pessoa (as apagadas também, com quando). */
   contasDeTeste: ContaNoPainel[];
   /**
-   * As conexões. `conectadas` são as que aparecem na aba, um grupo cada (a conexão aberta com a receita aprovada, e a
-   * receita conhecida ligada), as que pedem atenção primeiro; `lista` tem também as que não estão conectadas, que não
-   * vão para a frente. `sugestoes` é a linha do fim da aba. `abertas` (as vulnerabilidades em aberto que vieram
-   * delas) e `foraDoNormal` (os sinais fora do normal, cada um com a conexão dele) são o que o rótulo da aba conta e o
-   * que a faixa do topo da aba Painel mostra. `verificadas` é false enquanto não há registro nenhum.
+   * As conexões. `servicos` é o que a aba mostra: um cartão por serviço, com o que está ligado e o que falta ligar
+   * nele; primeiro os que têm algo ligado (com vulnerabilidade em aberto, com sinal fora do normal, e os outros), depois
+   * os que não têm nada ligado. `conectadas` são as leituras ligadas (a conexão aberta com a receita aprovada, e a
+   * receita conhecida ligada), as que pedem atenção primeiro; `lista` tem também as que não estão conectadas.
+   * `sugestoes` é tudo o que falta ligar. `abertas` (as vulnerabilidades em aberto que vieram delas) e
+   * `foraDoNormal` (os sinais fora do normal, cada um com a conexão e o serviço dele) são o que o rótulo da aba conta
+   * e o que a faixa do topo da aba Painel mostra. `verificadas` é false enquanto não há registro nenhum.
    */
-  conexoes: { verificadas: boolean; lista: ConexaoNoPainel[]; conectadas: ConexaoNoPainel[]; sugestoes: SugestaoNoPainel[]; abertas: AbertasNasConexoes; foraDoNormal: Array<{ conexao: { id: string; nome: string }; sinal: SinalNoPainel }> };
+  conexoes: {
+    verificadas: boolean;
+    lista: ConexaoNoPainel[];
+    conectadas: ConexaoNoPainel[];
+    servicos: ServicoNoPainel[];
+    sugestoes: SugestaoNoPainel[];
+    abertas: AbertasNasConexoes;
+    foraDoNormal: Array<{ conexao: { id: string; nome: string }; servico: { id: string; nome: string }; sinal: SinalNoPainel }>;
+  };
   /**
    * As vulnerabilidades fechadas (as provadas; a suspeita descartada não entra): `protegidas` são as que deixaram um
    * teste de regressão cujo arquivo ainda existe no projeto.
@@ -389,13 +437,51 @@ export const ehVulnerabilidadeAberta = (f: Pick<AchadoNoPainel, 'nivel' | 'statu
 /** O que o painel sabe de um achado citado por uma conexão: o título, o cartão (em aberto) ou que já fechou. */
 export type AchadoCitado = { titulo: string; cartao?: AchadoNoPainel; fechada?: boolean };
 
+/** O selo de um serviço: o da leitura ligada que mais pede atenção; sem nenhuma ligada, "falta ligar". */
+const ORDEM_DO_SELO: readonly SeloDoServico[] = ['vulnerabilidades', 'fora', 'nao-leu', 'antiga', 'nao-lida', 'normal', 'sem-base', 'falta'];
+const seloNoServico = (c: ConexaoNoPainel): SeloDoServico => (c.selo === 'lida' ? 'normal' : c.selo);
+
+/**
+ * Os cartões da aba Conexões: cada serviço uma vez, com as leituras ligadas e o que falta ligar dentro dele. A ordem:
+ * com vulnerabilidade em aberto, com sinal fora do normal, os outros com algo ligado e, por último, os que não têm
+ * nada ligado (as sugestões prontas antes das que ainda dependem de algo). Dentro de cada faixa, a ordem de chegada.
+ */
+export function servicosNoPainel(conectadas: readonly ConexaoNoPainel[], faltam: readonly SugestaoNoPainel[]): ServicoNoPainel[] {
+  const porId = new Map<string, { id: string; nome: string; ligadas: ConexaoNoPainel[]; falta: SugestaoNoPainel[] }>();
+  const de = (s: { id: string; nome: string }) => {
+    const ja = porId.get(s.id);
+    if (ja) return ja;
+    const novo = { id: s.id, nome: s.nome, ligadas: [] as ConexaoNoPainel[], falta: [] as SugestaoNoPainel[] };
+    porId.set(s.id, novo);
+    return novo;
+  };
+  for (const c of conectadas) de(c.servico).ligadas.push(c);
+  for (const f of faltam) de(f.servico).falta.push(f);
+  const servicos = [...porId.values()].map((s): ServicoNoPainel => {
+    const cartoes = s.ligadas.flatMap((c) => c.vulnerabilidades.flatMap((v) => (v.cartao && ehVulnerabilidadeAberta(v.cartao) ? [v.cartao] : [])));
+    const selos = s.ligadas.map(seloNoServico);
+    return {
+      ...s,
+      selo: ORDEM_DO_SELO.find((x) => selos.includes(x)) ?? 'falta',
+      abertas: cartoes.length,
+      grave: cartoes.some((c) => c.perigo === 'critico' || c.perigo === 'alto'),
+      criticas: cartoes.filter((c) => c.perigo === 'critico').length,
+      altas: cartoes.filter((c) => c.perigo === 'alto').length,
+      foraDoNormal: s.ligadas.reduce((n, c) => n + c.foraDoNormal, 0),
+    };
+  });
+  const faixa = (s: ServicoNoPainel) => (!s.ligadas.length ? (s.falta.some((f) => f.pronta) ? 3 : 4) : s.abertas ? 0 : s.foraDoNormal ? 1 : 2);
+  // Entre os que têm vulnerabilidade aberta, o de mais críticas vem antes, e depois o de mais altas.
+  return servicos.map((s, i) => ({ s, i })).sort((a, b) => faixa(a.s) - faixa(b.s) || b.s.criticas - a.s.criticas || b.s.altas - a.s.altas || a.i - b.i).map((x) => x.s);
+}
+
 /**
  * As conexões, para a aba do painel: as conectadas, cada uma com os sinais já julgados, o que a leitura disse e as
  * vulnerabilidades que vieram dela; e as sugestões do que ainda dá para conectar (as que a sessão gravou, e as
  * receitas conhecidas que estão desligadas, com o que falta). `achados` diz, de cada achado, o título e o cartão dele
  * (o em aberto) ou que já fechou. O cartão do achado em aberto entra uma vez só, na conexão de origem.
  */
-export function conexoesNoPainel(registros: ReturnType<typeof lerConexoes>, agora: Date, commitDoAr?: string, achados: ReadonlyMap<string, AchadoCitado> = new Map(), historico: Historico = {}, sugestoes: readonly Sugestao[] = []): Situacao['conexoes'] {
+export function conexoesNoPainel(registros: ReturnType<typeof lerConexoes>, agora: Date, commitDoAr?: string, achados: ReadonlyMap<string, AchadoCitado> = new Map(), historico: Historico = {}, sugestoes: readonly Sugestao[] = [], hospedagem?: string): Situacao['conexoes'] {
   const situacoes = situacaoDasConexoes(registros, agora, commitDoAr);
   const origem = origemDosAchados(situacoes);
   const lista = situacoes.map((c): ConexaoNoPainel => {
@@ -432,13 +518,15 @@ export function conexoesNoPainel(registros: ReturnType<typeof lerConexoes>, agor
                   : 'sem-base';
     // A linha do grupo fechado: o que está fora do normal primeiro, depois na ordem da receita.
     const numeros = sinais.length
-      ? [...fora, ...lidos.filter((s) => s.situacao !== 'fora')].slice(0, 3).map((s) => ({ rotulo: s.nome, valor: s.valor, ...(s.situacao === 'fora' ? { fora: true } : {}) }))
+      ? [...fora, ...lidos.filter((s) => s.situacao !== 'fora')].slice(0, 3).map((s) => ({ rotulo: s.nome, valor: s.valor, sinal: s.id, ...(s.situacao === 'fora' ? { fora: true } : {}) }))
       : lida
         ? numerosDaLeitura(lida).map((n) => ({ rotulo: n.rotulo, valor: String(n.valor) }))
         : [];
     return {
       id: c.def.id,
       nome: c.def.nome,
+      servico: { id: idDoServico(servicoNoPainel(c.def, hospedagem)), nome: servicoNoPainel(c.def, hospedagem) },
+      leitura: c.def.leitura,
       conhecida: c.def.conhecida,
       situacao: c.situacao,
       destrava: c.def.destrava,
@@ -455,7 +543,7 @@ export function conexoesNoPainel(registros: ReturnType<typeof lerConexoes>, agor
       sinais,
       foraDoNormal: fora.length,
       abertas,
-      fatos: lida ? fatosDaLeitura(lida) : [],
+      ...(lida?.tipo === 'ar' ? { comparado: lida.comparado } : {}),
       vulnerabilidades,
       contados: lida ? soContados(lida) : [],
       ...(lida && (lida.tipo === 'ar' || lida.tipo === 'sinais') && lida.pode_escrever ? { podeEscrever: true } : {}),
@@ -468,24 +556,32 @@ export function conexoesNoPainel(registros: ReturnType<typeof lerConexoes>, agor
   const conectadas = lista.filter((c) => c.situacao === 'ligada').sort((a, b) => atencao(a) - atencao(b));
   // As sugestões: o que a sessão gravou e ainda não está conectado, e as receitas conhecidas desligadas (com o que falta).
   const jaConectadas = new Set(conectadas.map((c) => c.id));
-  const daSessao = sugestoes.filter((s) => !jaConectadas.has(idDaConexao(s.nome))).map((s): SugestaoNoPainel => ({ nome: s.nome, pronta: s.pronta, detalhe: (s.pronta ? s.como : s.falta) ?? '', pedido: s.pedido }));
+  const daSessao = sugestoes
+    .filter((s) => !jaConectadas.has(idDaConexao(s.nome)))
+    .map((s): SugestaoNoPainel => {
+      const servico = s.servico?.trim() || s.nome;
+      const noServico = idDoServico(servico) === idDoServico(s.nome);
+      return { id: idDaConexao(s.nome), nome: s.nome, servico: { id: idDoServico(servico), nome: servico }, leitura: noServico ? LEITURA_DOS_SINAIS : s.nome, pronta: s.pronta, detalhe: (s.pronta ? s.como : s.falta) ?? '', pedido: s.pedido };
+    });
   const desligadas = situacoes
     .filter((c) => c.def.conhecida && c.situacao === 'desligada' && !c.registro?.a_pedido)
-    .map((c): SugestaoNoPainel => ({ nome: c.def.nome, pronta: false, detalhe: c.registro?.motivo ?? '', pedido: c.def.pedido, ligar: c.def.ligar, serve: c.def.destrava }));
+    .map((c): SugestaoNoPainel => ({ id: c.def.id, nome: c.def.nome, servico: { id: idDoServico(servicoNoPainel(c.def, hospedagem)), nome: servicoNoPainel(c.def, hospedagem) }, leitura: c.def.leitura, pronta: false, detalhe: c.registro?.motivo ?? '', pedido: c.def.pedido, ligar: c.def.ligar, serve: c.def.destrava }));
   const cartoes = lista.flatMap((c) => c.vulnerabilidades.flatMap((v) => (v.cartao ? [v.cartao] : [])));
   const abertas = cartoes.filter(ehVulnerabilidadeAberta);
+  const faltam = [...daSessao.filter((s) => s.pronta), ...daSessao.filter((s) => !s.pronta), ...desligadas];
   return {
     verificadas: Object.keys(registros).length > 0 || sugestoes.length > 0,
     lista,
     conectadas,
-    sugestoes: [...daSessao.filter((s) => s.pronta), ...daSessao.filter((s) => !s.pronta), ...desligadas],
+    servicos: servicosNoPainel(conectadas, faltam),
+    sugestoes: faltam,
     abertas: {
       vulnerabilidades: abertas.length,
       criticas: abertas.filter((f) => f.perigo === 'critico').length,
       altas: abertas.filter((f) => f.perigo === 'alto').length,
       suspeitas: cartoes.filter((f) => f.nivel === 'suspeita forte').length,
     },
-    foraDoNormal: conectadas.flatMap((c) => c.sinais.filter((s) => s.situacao === 'fora').map((sinal) => ({ conexao: { id: c.id, nome: c.nome }, sinal }))),
+    foraDoNormal: conectadas.flatMap((c) => c.sinais.filter((s) => s.situacao === 'fora').map((sinal) => ({ conexao: { id: c.id, nome: c.nome }, servico: c.servico, sinal }))),
   };
 }
 
@@ -602,6 +698,11 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
   const mudouNoAr = comProducao ? desatualizadasNoAr(p.raiz, areasParaConferir(partes), versoesInspecionadas(arq.inspecoes), partesAtivas(partes), cob.olhadas, codigo, { ...(git ? { git } : {}), ...(leitura ? { leitura } : {}) }) : undefined;
   const desatualizadas = mudouNoAr?.areas ?? new Map<string, string[]>();
   const partesVelhas = mudouNoAr?.partes ?? new Set<string>();
+  // De que serviço é a leitura do histórico do git: o do remoto do repositório (GitHub, GitLab...), lido do git local.
+  // Só é perguntado quando essa leitura aparece no painel; com a memória em dia, a resposta guardada vale.
+  const comHistorico = registros['historico-do-git'] !== undefined && registros['historico-do-git'].estado !== 'nao-se-aplica';
+  const remotoDoAr = codigo?.remoto ?? producao?.remoto;
+  const hospedagem = !comHistorico || opcoes.semGit ? undefined : git ? git.hospedagem(remotoDoAr, servicoDoRemoto) : servicoDoRemoto(enderecoDoRemoto(oGit, remotoDoAr));
   // O git não é mais consultado daqui para baixo: o que ele respondeu de novo fica para a próxima montagem.
   if (git) {
     leitura?.guardar();
@@ -742,7 +843,7 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       ...(c.estado === 'apagada' && c.apagada ? { detalhe: c.apagada.como, apagadaEm: c.apagada.em } : {}),
       ...(c.estado === 'mantida' && c.mantida ? { detalhe: c.mantida.motivo } : {}),
     })),
-    conexoes: conexoesNoPainel(registros, opcoes.agora ?? new Date(), codigo?.curto, achadosCitados, historico, sugestoes),
+    conexoes: conexoesNoPainel(registros, opcoes.agora ?? new Date(), codigo?.curto, achadosCitados, historico, sugestoes, hospedagem),
     fechadas: { total: listaDeFechadas.length, protegidas: listaDeFechadas.filter((f) => f.teste?.existe).length, lista: listaDeFechadas },
     avisos,
   };

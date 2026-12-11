@@ -98,7 +98,7 @@ git dele) e em <projeto>/.ronda/dados/ (o que é desta máquina, fora do git).
   conexao [ver] | conexao conecta <nome> --arquivo <receita.json> --por "<quem aprovou>" | conexao receita <id> |
         conexao grava <id> --arquivo <json> | conexao nao-deu <id> --motivo "..." | conexao desconecta <id> |
         conexao sugere --arquivo <json> | conexao ligada <id> ... | conexao desligada <id> ... --motivo "..." |
-        conexao nao-se-aplica <id> ... --motivo "..."
+        conexao nao-se-aplica <id> ... --motivo "..."   (ligada e desligada do provedor: [--servico "<o nome do provedor>"])
         as conexões do projeto, num lugar só (.ronda/dados/conexoes.json; as leituras dos sinais em sinais.json).
         Qualquer nome é aceito: a pessoa conecta o que quiser (o banco gerenciado, a hospedagem, a proteção na
         borda). O conecta grava a receita que ela aprovou (os sinais em linguagem de negócio, como ler cada um e a
@@ -184,6 +184,7 @@ export const OPCOES = {
   nivel: { type: 'string' },
   prova: { type: 'string' },
   motivo: { type: 'string' },
+  servico: { type: 'string' },
   regra: { type: 'string' },
   classe: { type: 'string' },
   estado: { type: 'string' },
@@ -339,7 +340,7 @@ function executar(argv: string[], comProjeto: (pasta: string | undefined) => voi
           out,
         );
       case 'conexao':
-        return runConexao(projeto, sub, args, { ...(v.arquivo ? { arquivo: v.arquivo } : {}), ...(v.motivo ? { motivo: v.motivo } : {}), ...(v.por ? { por: v.por } : {}) }, out);
+        return runConexao(projeto, sub, args, { ...(v.arquivo ? { arquivo: v.arquivo } : {}), ...(v.motivo ? { motivo: v.motivo } : {}), ...(v.por ? { por: v.por } : {}), ...(v.servico ? { servico: v.servico } : {}) }, out);
       case 'aprendi':
         return runAprendi(projeto, { ...(v.texto ? { texto: v.texto } : {}), ...(v.tipo ? { tipo: v.tipo } : {}) }, out);
       case 'situacao':

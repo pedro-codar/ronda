@@ -30,7 +30,7 @@ import {
 } from '../plugin/src/conexoes.ts';
 import { arquivoDaAba, gravarPainel } from '../plugin/src/painel/arquivo.ts';
 import { lerSituacao } from '../plugin/src/painel/dados.ts';
-import { ABAS, CSP_DA_FOTO, FORA_DO_NORMAL_NAO_E_VULNERABILIDADE, FRASES, INTRO_DAS_CONEXOES, NENHUMA_CONEXAO, paginaDaSituacao } from '../plugin/src/painel/pagina.ts';
+import { ABAS, CSP_DA_FOTO, FORA_DO_NORMAL_NAO_E_VULNERABILIDADE, FRASES, INTRO_DAS_CONEXOES, NENHUMA_CONEXAO, O_QUE_E_LEITURA_ANTIGA, paginaDaSituacao, TITULO_DO_QUE_DA_PARA_CONECTAR } from '../plugin/src/painel/pagina.ts';
 import { abrirPasta } from '../plugin/src/projeto.ts';
 import { JANELA_DA_COMPARACAO, julgarSinal, juntarLeituras, lerSinais, limitesDoHistorico, MINIMO_PARA_COMPARAR, SINAIS_A_VISTA, TETO_DE_SINAIS, TETO_DO_HISTORICO, type LeituraDoSinal, type SinalDaReceita } from '../plugin/src/sinais.ts';
 
@@ -124,14 +124,30 @@ function secao(html: string, id: string): string {
   const fim = resto.search(/<section class="secao[^"]*" id="|<footer/);
   return html.slice(inicio, inicio + 1 + fim);
 }
-/** O grupo de uma conexão na aba Conexões: do `<details class="cx"` dela até o próximo grupo, ou o fim da lista. */
+/** Onde acaba um pedaço da aba Conexões: na próxima das marcas, ou no fim da aba. */
+function ate(c: string, inicio: number, marcas: readonly string[]): string {
+  const fim = marcas.map((m) => c.indexOf(m, inicio + 1)).filter((x) => x >= 0);
+  return c.slice(inicio, fim.length ? Math.min(...fim) : c.length);
+}
+/** A linha de uma leitura ligada, na aba Conexões: do `<details class="lt"` dela até a próxima linha, o bloco seguinte ou o próximo cartão. */
 function grupo(html: string, id: string): string {
   const c = secao(html, 'conexoes');
-  const inicio = c.indexOf(`<details class="cx" id="conexao-${id}"`);
-  assert.ok(inicio >= 0, `o grupo da conexão ${id} não está na aba`);
-  const fim = [c.indexOf('<details class="cx" ', inicio + 1), c.indexOf('<p class="pequeno">Um número fora do normal', inicio + 1), c.indexOf('data-id="sugestoes"', inicio + 1)].filter((x) => x >= 0);
-  return c.slice(inicio, Math.min(...fim));
+  const inicio = c.indexOf(`<details class="lt" id="conexao-${id}"`);
+  assert.ok(inicio >= 0, `a leitura da conexão ${id} não está na aba`);
+  return ate(c, inicio, ['<details class="lt" ', '<div class="svc-bloco" ', '<details class="svc', '<div class="cx-pe">', 'data-id="sugestoes"']);
 }
+/** O cartão de um serviço, na aba Conexões: do `<details class="svc"` dele até o próximo cartão, ou o fim da lista. */
+function cartao(html: string, id: string): string {
+  const c = secao(html, 'conexoes');
+  const inicio = c.search(new RegExp(`<details class="svc( leve)?" id="servico-${id}"`));
+  assert.ok(inicio >= 0, `o cartão do serviço ${id} não está na aba`);
+  return ate(c, inicio, ['<details class="svc', '<div class="cx-pe">', '<div class="pedido"><b>Para saber o que']);
+}
+/** O cabeçalho de um cartão ou de uma linha: o `<summary>` dele. */
+const cabecalho = (pedaco: string): string => pedaco.slice(0, pedaco.indexOf('</summary>'));
+/** A ordem dos cartões da aba, com o selo de cada um. */
+const cartoes = (html: string): string[][] =>
+  [...secao(html, 'conexoes').matchAll(/<details class="svc( leve)?" id="servico-([a-z0-9-]+)" data-id="servico:[a-z0-9-]+"( open)?>\s*<summary>.*?<span class="svc-frase">(.*?)<\/span><\/span>((?:<span class="status [^"]+">[^<]*<\/span>)*)<\/summary>/gs)].map((m) => [m[2]!, m[4]!.replace(/<\/?b>/g, ''), m[5]!.replace(/<span class="status ([^"]+)">([^<]*)<\/span>/g, '$1=$2;'), m[1] ? 'leve' : '', m[3] ? 'aberto' : 'fechado']);
 const vezes = (t: string, pedaco: string): number => t.split(pedaco).length - 1;
 /** O rótulo curto de cada aba, na ordem (vazio quando a aba não tem o que contar). */
 const rotulos = (html: string): string[] => {
@@ -388,8 +404,8 @@ test('o arquivo das versões 1.17 a 1.19 continua lendo sem perder nada: os esta
   assert.deepEqual([s.conexoes.abertas.vulnerabilidades, s.conexoes.abertas.criticas, s.numeros.vulnerabilidades], [3, 1, 3]);
   const html = paginaDaSituacao(s);
   for (const [id, achado] of [['alertas-de-biblioteca', 'F-001'], ['historico-do-git', 'F-002'], ['visao-de-fora', 'F-003']] as const) assert.ok(grupo(html, id).includes(`id="achado-${achado}"`), id);
-  assert.match(grupo(html, 'alertas-de-biblioteca'), /<ul class="fatos"><li>3 alertas abertos<\/li><li>1 alcança o seu sistema<\/li>/);
-  assert.match(grupo(html, 'visao-de-fora'), /9 requisições/);
+  assert.ok(grupo(html, 'alertas-de-biblioteca').includes('<span class="lt-nums"><span class="lt-num"><b>3</b> <span>alertas abertos</span></span><span class="lt-num"><b>1</b> <span>alcança o seu sistema</span></span>'));
+  assert.match(grupo(html, 'visao-de-fora'), /<b>9<\/b> <span>requisições ao seu sistema<\/span>/);
 
   // 3. A primeira gravação passa o arquivo para a versão 2, com todos os registros que não foram tocados iguais.
   marcarConexoes(p.conexoes, p.travas, ['auditoria-de-pacotes'], 'ligada', undefined, agoraDoAntigo);
@@ -476,7 +492,7 @@ test('o valor de um segredo e o texto com cara de chave nunca chegam ao .ronda/,
   assert.match(lerConexoes(p.conexoes)['banco-gerenciado']!.leitura!.fonte, /senha=<apagado>/);
 });
 
-test('a aba Conexões com zero, uma e várias conexões: fechado, o selo, o nome, até três números e "lido há X"; aberto, segurança em cima e saúde embaixo', () => {
+test('a aba Conexões com zero, uma e várias conexões: um cartão por serviço, todos fechados; na linha da leitura, o nome, "lido há X" e até três números; aberta, segurança em cima e saúde embaixo', () => {
   const p = projeto();
   // Zero: a aba explica em duas linhas o que é uma conexão e mostra como descobrir o que dá para conectar.
   let s = p.situacao();
@@ -484,53 +500,62 @@ test('a aba Conexões com zero, uma e várias conexões: fechado, o selo, o nome
   let aba = secao(html, 'conexoes');
   assert.ok(aba.includes(`<p class="explica">${INTRO_DAS_CONEXOES}</p>`) && aba.includes(`<p class="vazio">${NENHUMA_CONEXAO}`));
   assert.ok(aba.includes('“Ronda, conecte o banco de dados.”') && aba.includes(FRASES.sugestoes));
-  assert.equal(vezes(aba, '<details class="cx"'), 0);
+  assert.equal(vezes(aba, '<details class="svc'), 0);
   assert.deepEqual(rotulos(html), ['', '', '']);
   assert.doesNotMatch(html, /data-id="fora-do-normal"/);
 
-  // Uma, conectada e ainda não lida.
+  // Uma, conectada e ainda não lida. Sem "servico" na receita, o cartão leva o nome da conexão, e a leitura é "Sinais".
   p.conecta('Hospedagem', {
     le: 'o comando do provedor de hospedagem, já com a conta da pessoa',
     sinais: [sinal('publicacoes-com-falha', 'Publicações que falharam', 'saude', { ate: 0 }, 'na semana'), sinal('protecao-de-previa', 'Proteção das páginas de prévia', 'seguranca', { estados: ['ligado'] }), sinal('erros-do-servidor', 'Erros do servidor', 'saude', { ate: 1 }, '%')],
   });
   s = p.situacao();
   html = paginaDaSituacao(s);
-  assert.deepEqual(s.conexoes.conectadas.map((c) => [c.id, c.selo, c.numeros.length]), [['hospedagem', 'nao-lida', 0]]);
+  aba = secao(html, 'conexoes');
+  assert.deepEqual(s.conexoes.conectadas.map((c) => [c.id, c.selo, c.numeros.length, c.servico, c.leitura]), [['hospedagem', 'nao-lida', 0, { id: 'hospedagem', nome: 'Hospedagem' }, 'Sinais']]);
+  assert.deepEqual(cartoes(html), [['hospedagem', '1 ligada · à espera da primeira leitura', 'st-nunca=Ainda não lida;', '', 'fechado']]);
+  // Com um serviço ligado, a aba não explica mais o que é uma conexão: a tela já mostra.
+  assert.ok(!aba.includes(INTRO_DAS_CONEXOES) && !aba.includes(NENHUMA_CONEXAO));
   let g = grupo(html, 'hospedagem');
-  assert.match(g, /^<details class="cx" id="conexao-hospedagem" data-id="conexao:hospedagem">\s*<summary><span class="status st-andamento">Ainda não lida<\/span><span class="nome">Hospedagem<\/span><\/summary>/);
-  assert.ok(g.includes('Esta conexão ainda não foi lida.') && g.includes('“Ronda, leia a conexão Hospedagem.”'));
+  assert.match(g, /^<details class="lt" id="conexao-hospedagem" data-id="conexao:hospedagem">\s*<summary><span class="lt-cab"><span class="lt-nome">Sinais<\/span><span class="lt-sub">ainda não lida<\/span><\/span><\/summary>/);
+  assert.ok(g.includes('Esta conexão ainda não foi lida.') && g.includes('Para ler de novo: <span class="frase">“Ronda, leia a conexão Hospedagem.”</span>'));
   assert.ok(g.includes(`Lista de sinais aprovada por ${APROVOU.replace(/"/g, '&quot;')} em 01/12/2026`));
-  assert.ok(g.includes('Para tirar esta conexão: “Ronda, desconecte Hospedagem.”'));
+  assert.ok(g.includes('Para tirar esta conexão: <span class="frase">“Ronda, desconecte Hospedagem.”</span>'));
 
-  // Lida, tudo dentro do normal: o grupo vem fechado, com três números na linha e "lido há X".
+  // Lida, tudo dentro do normal: o cartão e a linha vêm fechados, a linha com três números e "lido há X".
   p.le('hospedagem', { pode_escrever: true, sinais: { 'publicacoes-com-falha': 0, 'protecao-de-previa': 'ligado', 'erros-do-servidor': 0.4 } }, dia(8));
   s = p.situacao();
   html = paginaDaSituacao(s);
   assert.deepEqual(s.conexoes.conectadas.map((c) => [c.id, c.selo, c.dias, c.antiga]), [['hospedagem', 'normal', 2, false]]);
+  assert.deepEqual(cartoes(html), [['hospedagem', '1 ligada · dentro do normal', 'st-limpa=Dentro do normal;', '', 'fechado']]);
   g = grupo(html, 'hospedagem');
   assert.match(
     g,
-    /^<details class="cx" id="conexao-hospedagem" data-id="conexao:hospedagem">\s*<summary><span class="status st-limpa">Dentro do normal<\/span><span class="nome">Hospedagem<\/span><span class="cx-nums"><span class="cx-num"><b>0 na semana<\/b> Publicações que falharam<\/span><span class="cx-num"><b>ligado<\/b> Proteção das páginas de prévia<\/span><span class="cx-num"><b>0,4%<\/b> Erros do servidor<\/span><\/span><span class="rodape">lido há 2 dias · 08\/12\/2026 \d\d:\d\d<\/span><\/summary>/,
+    /^<details class="lt" id="conexao-hospedagem" data-id="conexao:hospedagem">\s*<summary><span class="lt-cab"><span class="lt-nome">Sinais<\/span><span class="lt-sub"><span title="08\/12\/2026 \d\d:\d\d">lido há 2 dias<\/span><\/span><\/span><span class="lt-nums na-tabela"><span class="lt-num"><b>0 na semana<\/b> <span>Publicações que falharam<\/span><\/span><span class="lt-num"><b>ligado<\/b> <span>Proteção das páginas de prévia<\/span><\/span><span class="lt-num"><b>0,4%<\/b> <span>Erros do servidor<\/span><\/span><\/span><\/summary>/,
   );
-  // Aberto: "Segurança e abuso" em cima, "Saúde do sistema" embaixo, cada sinal com o valor e a faixa normal ao lado.
+  // Aberta: "Segurança e abuso" em cima, "Saúde do sistema" embaixo, cada sinal com o valor e a faixa normal ao lado.
   const seguranca = g.indexOf('<div class="bloco" data-id="sinais:seguranca"><h4>Segurança e abuso</h4>');
   const saude = g.indexOf('<div class="bloco" data-id="sinais:saude"><h4>Saúde do sistema</h4>');
   assert.ok(seguranca > 0 && saude > seguranca);
-  assert.ok(g.includes('<li class="sinal" data-id="sinal:erros-do-servidor"><span class="s-nome">Erros do servidor</span><b class="s-valor">0,4%</b><span class="s-faixa">normal: até 1%</span></li>'));
-  assert.ok(g.includes('<li class="sinal" data-id="sinal:protecao-de-previa"><span class="s-nome">Proteção das páginas de prévia</span><b class="s-valor">ligado</b><span class="s-faixa">normal: ligado</span></li>'));
+  assert.ok(g.includes('<li class="sinal" id="sinal-hospedagem-erros-do-servidor" data-id="sinal:hospedagem:erros-do-servidor"><span class="s-nome">Erros do servidor</span><span class="s-dados"><b class="s-valor">0,4%</b><span class="s-faixa">normal: até 1%</span></span></li>'));
+  assert.ok(g.includes('<li class="sinal" id="sinal-hospedagem-protecao-de-previa" data-id="sinal:hospedagem:protecao-de-previa"><span class="s-nome">Proteção das páginas de prévia</span><span class="s-dados"><b class="s-valor">ligado</b><span class="s-faixa">normal: ligado</span></span></li>'));
+  // Cada número aparece uma vez: os da linha são os sinais da tabela, e somem quando a linha abre (é o CSS que tira).
+  assert.ok(html.includes('details.lt[open] > summary .lt-nums.na-tabela { display:none; }'));
   // O que leu também escreve no provedor: o painel diz que só as leituras foram usadas.
   assert.ok(g.includes('o Ronda usou só as leituras e não alterou nada no ar'));
-  assert.doesNotMatch(g, /st-vulneravel|st-aviso|class="resolver"|class="sinal fora"/);
+  assert.doesNotMatch(g, /st-vulneravel|st-aviso|class="resolver"|class="sinal fora"|e-vuln|e-fora/);
+  assert.ok(!secao(html, 'conexoes').includes(O_QUE_E_LEITURA_ANTIGA) && !secao(html, 'conexoes').includes(FORA_DO_NORMAL_NAO_E_VULNERABILIDADE));
   assert.deepEqual(rotulos(html), ['', '', '']);
   assert.doesNotMatch(html, /data-id="fora-do-normal"/);
 
-  // A leitura antiga: sete dias ou mais. O selo muda, e os números continuam lá, com a data deles.
+  // A leitura antiga: sete dias ou mais. O selo do cartão muda, e os números continuam lá, com a data deles.
   s = p.situacao(dia(8 + DIAS_DA_LEITURA - 1));
   assert.deepEqual([s.conexoes.conectadas[0]!.selo, s.conexoes.conectadas[0]!.dias], ['normal', 6]);
   s = p.situacao(dia(8 + DIAS_DA_LEITURA));
   assert.deepEqual([s.conexoes.conectadas[0]!.selo, s.conexoes.conectadas[0]!.dias, s.conexoes.conectadas[0]!.antiga], ['antiga', 7, true]);
+  assert.deepEqual(cartoes(paginaDaSituacao(s)), [['hospedagem', '1 ligada · leitura de 7 dias atrás', 'st-nunca=Leitura antiga;', '', 'fechado']]);
   g = grupo(paginaDaSituacao(s), 'hospedagem');
-  assert.match(g, /<summary><span class="status st-nunca">Leitura antiga<\/span><span class="nome">Hospedagem<\/span><span class="cx-nums">.+<span class="rodape">lido há 7 dias · 08\/12\/2026/);
+  assert.match(g, /<span class="lt-sub"><span title="08\/12\/2026 \d\d:\d\d">lido há 7 dias<\/span> · leitura antiga<\/span><\/span><span class="lt-nums na-tabela">/);
   assert.ok(secao(paginaDaSituacao(s), 'conexoes').includes('Leitura antiga é a que tem 7 dias ou mais.'));
   assert.deepEqual(conexoesAFazer(situacaoDasConexoes(lerConexoes(p.conexoes), dia(8 + DIAS_DA_LEITURA))).filter((c) => !c.def.conhecida).map((c) => c.aFazer), ['ler-de-novo']);
 
@@ -553,45 +578,60 @@ test('a aba Conexões com zero, uma e várias conexões: fechado, o selo, o nome
   html = paginaDaSituacao(s);
   aba = secao(html, 'conexoes');
   assert.deepEqual(s.conexoes.conectadas.map((c) => [c.id, c.selo, c.abertas, c.foraDoNormal]), [['banco-gerenciado', 'vulnerabilidades', 1, 1], ['protecao-na-borda', 'fora', 0, 1], ['hospedagem', 'normal', 0, 0]]);
-  // O grupo com vulnerabilidade ou com algo fora do normal já vem aberto; o normal vem fechado.
-  assert.deepEqual([...aba.matchAll(/<details class="cx" id="conexao-([a-z-]+)" data-id="conexao:[a-z-]+"( open)?>/g)].map((m) => [m[1], Boolean(m[2])]), [['banco-gerenciado', true], ['protecao-na-borda', true], ['hospedagem', false]]);
+  // A ordem dos cartões: com vulnerabilidade aberta, depois com sinal fora do normal, depois o normal. Um selo em cada.
+  assert.deepEqual(cartoes(html), [
+    ['banco-gerenciado', '1 ligada · 1 vulnerabilidade aberta · 1 sinal fora do normal', 'st-vulneravel=Vulnerabilidade crítica;', '', 'fechado'],
+    ['protecao-na-borda', '1 ligada · 1 sinal fora do normal', 'st-aviso=Fora do normal;', '', 'fechado'],
+    ['hospedagem', '1 ligada · dentro do normal', 'st-limpa=Dentro do normal;', '', 'fechado'],
+  ]);
+  // Tudo vem fechado, também o cartão com vulnerabilidade e a linha da leitura dela.
+  assert.equal(vezes(aba, '<details class="svc'), 3);
+  assert.doesNotMatch(aba, /<details class="(svc|lt)[^>]* open/);
 
-  // A que tem vulnerabilidade: o selo da vulnerabilidade, a etiqueta do fora do normal, o cartão completo e a frase.
+  // A leitura com vulnerabilidade: o estado em palavras, o número fora do normal em destaque, o cartão completo e a frase.
   g = grupo(html, 'banco-gerenciado');
-  assert.match(g, /<summary><span class="status st-vulneravel">1 vulnerabilidade em aberto<\/span><span class="nome">Banco gerenciado<\/span><span class="chip-velha">1 fora do normal<\/span><span class="cx-nums"><span class="cx-num fora"><b>desligado<\/b> Proteção por linha nas tabelas<\/span><span class="cx-num"><b>11 por dia<\/b> Tentativas de entrada recusadas<\/span><span class="cx-num"><b>62%<\/b> Espaço usado do banco<\/span><\/span><span class="rodape">lido há 1 dia · 09\/12\/2026/);
-  assert.ok(g.includes('<li class="sinal fora" data-id="sinal:protecao-por-linha"><span class="s-nome">Proteção por linha nas tabelas</span><b class="s-valor">desligado</b><span class="s-faixa">normal: ligado</span><span class="status st-aviso">Fora do normal · diferente do esperado</span></li>'));
-  assert.ok(g.includes(`id="achado-${achado}"`) && g.includes('Um paciente lê a consulta de outro paciente'));
+  assert.match(
+    g,
+    /<summary><span class="lt-cab"><span class="lt-nome">Sinais<\/span><span class="lt-sub"><span title="09\/12\/2026 \d\d:\d\d">lido há 1 dia<\/span> · <span class="e-vuln">vulnerabilidade aberta<\/span> · <span class="e-fora">1 fora do normal<\/span><\/span><\/span><span class="lt-nums na-tabela"><span class="lt-num fora"><b>desligado<\/b> <span>Proteção por linha nas tabelas<\/span><\/span><span class="lt-num"><b>11 por dia<\/b> <span>Tentativas de entrada recusadas<\/span><\/span><span class="lt-num"><b>62%<\/b> <span>Espaço usado do banco<\/span><\/span><\/span><\/summary>/,
+  );
+  assert.ok(g.includes('<li class="sinal fora" id="sinal-banco-gerenciado-protecao-por-linha" data-id="sinal:banco-gerenciado:protecao-por-linha"><span class="s-nome">Proteção por linha nas tabelas</span><span class="s-dados"><b class="s-valor">desligado</b><span class="s-faixa">normal: ligado · <span class="s-estado">diferente do esperado</span></span></span></li>'));
+  assert.ok(g.includes('<h4>Vulnerabilidade que veio daqui</h4>') && g.includes(`id="achado-${achado}"`) && g.includes('Um paciente lê a consulta de outro paciente'));
   assert.ok(g.includes('O que a fonte disse: a proteção por linha da tabela de consultas está desligada no provedor'));
   assert.ok(g.includes(`“Ronda, corrija a vulnerabilidade ${achado} (Um paciente lê a consulta de outro paciente).”`));
-  assert.ok(g.includes('<div class="resolver" data-id="resolver:banco-gerenciado">') && g.includes('“Ronda, corrija as vulnerabilidades que vieram da conexão Banco gerenciado.”'));
+  assert.ok(g.includes('<div class="resolver" data-id="resolver:banco-gerenciado"><div class="pedido"><b>Para corrigir, peça</b> <span class="frase">“Ronda, corrija as vulnerabilidades que vieram da conexão Banco gerenciado.”</span>'));
   // O cartão está uma vez só na página; na área dela, na aba Painel, fica uma linha que leva até ele.
   assert.equal(vezes(html, `id="achado-${achado}"`), 1);
   assert.ok(secao(html, 'painel').includes(`href="#achado-${achado}"`));
 
-  // A que tem um sinal fora do normal, pelo histórico: o selo, o número em destaque e a faixa que o código calculou.
+  // A que tem um sinal fora do normal, pelo histórico: o número em destaque e a faixa que o código calculou.
   g = grupo(html, 'protecao-na-borda');
-  assert.match(g, /<summary><span class="status st-aviso">1 fora do normal<\/span><span class="nome">Proteção na borda<\/span><span class="cx-nums"><span class="cx-num fora"><b>480 por dia<\/b> Pedidos bloqueados<\/span>/);
-  assert.ok(g.includes('<li class="sinal fora" data-id="sinal:pedidos-bloqueados"><span class="s-nome">Pedidos bloqueados</span><b class="s-valor">480 por dia</b><span class="s-faixa">normal: até 82 por dia, pelas últimas leituras</span><span class="status st-aviso">Fora do normal · acima do normal</span></li>'));
-  assert.doesNotMatch(g, /st-vulneravel|class="resolver"|id="achado-/);
+  assert.match(g, /<span class="lt-sub"><span title="[^"]+">lido há 1 dia<\/span> · <span class="e-fora">1 fora do normal<\/span><\/span><\/span><span class="lt-nums na-tabela"><span class="lt-num fora"><b>480 por dia<\/b> <span>Pedidos bloqueados<\/span><\/span>/);
+  assert.ok(g.includes('<li class="sinal fora" id="sinal-protecao-na-borda-pedidos-bloqueados" data-id="sinal:protecao-na-borda:pedidos-bloqueados"><span class="s-nome">Pedidos bloqueados</span><span class="s-dados"><b class="s-valor">480 por dia</b><span class="s-faixa">normal: até 82 por dia, pelas últimas leituras · <span class="s-estado">acima do normal</span></span></span></li>'));
+  assert.doesNotMatch(g, /e-vuln|class="resolver"|id="achado-/);
   // A normal continua sem nada pintado.
-  assert.doesNotMatch(grupo(html, 'hospedagem'), /st-vulneravel|st-aviso|class="sinal fora"/);
+  assert.doesNotMatch(cartao(html, 'hospedagem'), /st-vulneravel|st-aviso|class="sinal fora"|e-vuln|e-fora/);
+  // Com algo fora do normal, o pé da aba diz que isso é aviso, não vulnerabilidade.
+  assert.ok(aba.includes(`<p class="pequeno">${FORA_DO_NORMAL_NAO_E_VULNERABILIDADE}</p>`));
 
-  // A faixa do topo da aba Painel: só os sinais fora do normal, de segurança ou de saúde, cada um com o link da conexão.
+  // A faixa do topo da aba Painel: só os sinais fora do normal, de segurança ou de saúde, cada um com o link que leva
+  // à linha dele, dentro do cartão do serviço certo.
   const painel = secao(html, 'painel');
   const faixa = painel.slice(painel.indexOf('data-id="fora-do-normal"'), painel.indexOf('</div>', painel.indexOf('data-id="fora-do-normal"')));
   assert.match(faixa, /<b>Fora do normal \(2\)<\/b>/);
-  assert.deepEqual([...faixa.matchAll(/<a href="#(conexao-[a-z-]+)" data-id="fora:([a-z-]+):([a-z-]+)"><b>(.*?)<\/b> <span>(.*?)<\/span>/g)].map((m) => m.slice(1)), [
-    ['conexao-banco-gerenciado', 'banco-gerenciado', 'protecao-por-linha', 'Proteção por linha nas tabelas: desligado', 'normal: ligado · segurança e abuso · Banco gerenciado'],
-    ['conexao-protecao-na-borda', 'protecao-na-borda', 'pedidos-bloqueados', 'Pedidos bloqueados: 480 por dia', 'normal: até 82 por dia, pelas últimas leituras · segurança e abuso · Proteção na borda'],
+  assert.deepEqual([...faixa.matchAll(/<a href="#(sinal-[a-z-]+)" data-id="fora:([a-z-]+):([a-z-]+)"><b>(.*?)<\/b> <span>(.*?)<\/span>/g)].map((m) => m.slice(1)), [
+    ['sinal-banco-gerenciado-protecao-por-linha', 'banco-gerenciado', 'protecao-por-linha', 'Proteção por linha nas tabelas: desligado', 'normal: ligado · segurança e abuso · Banco gerenciado'],
+    ['sinal-protecao-na-borda-pedidos-bloqueados', 'protecao-na-borda', 'pedidos-bloqueados', 'Pedidos bloqueados: 480 por dia', 'normal: até 82 por dia, pelas últimas leituras · segurança e abuso · Proteção na borda'],
   ]);
+  assert.deepEqual(s.conexoes.foraDoNormal.map((x) => x.servico.id), ['banco-gerenciado', 'protecao-na-borda']);
+  assert.ok(cartao(html, 'banco-gerenciado').includes('id="sinal-banco-gerenciado-protecao-por-linha"') && cartao(html, 'protecao-na-borda').includes('id="sinal-protecao-na-borda-pedidos-bloqueados"'));
   assert.ok(faixa.includes(FORA_DO_NORMAL_NAO_E_VULNERABILIDADE));
   // A faixa fica no topo da aba, antes das áreas; e não está na aba Conexões nem na das fechadas.
   assert.ok(painel.indexOf('data-id="fora-do-normal"') < painel.indexOf('class="area'));
   assert.equal(vezes(html, 'data-id="fora-do-normal"'), 1);
-  // No arquivo da aba Painel, o link da faixa leva ao grupo da conexão no arquivo da aba Conexões.
+  // No arquivo da aba Painel, o link da faixa leva ao cartão do serviço no arquivo da aba Conexões.
   const arquivoDoPainel = paginaDaSituacao(s, '', undefined, 'painel');
-  assert.ok(arquivoDoPainel.includes('<a href="situacao-conexoes.html#conexao-protecao-na-borda" data-id="fora:protecao-na-borda:pedidos-bloqueados">'));
-  assert.ok(paginaDaSituacao(s, '', undefined, 'conexoes').includes('<details class="cx" id="conexao-protecao-na-borda"'));
+  assert.ok(arquivoDoPainel.includes('<a href="situacao-conexoes.html#sinal-protecao-na-borda-pedidos-bloqueados" data-id="fora:protecao-na-borda:pedidos-bloqueados">'));
+  assert.ok(cartao(paginaDaSituacao(s, '', undefined, 'conexoes'), 'protecao-na-borda').includes('id="sinal-protecao-na-borda-pedidos-bloqueados"'));
 
   // O rótulo da aba Conexões conta o que pede atenção: as vulnerabilidades em aberto e os sinais fora do normal.
   assert.deepEqual(rotulos(html), ['', '1 aberta · crítica · 2 fora do normal', '']);
@@ -605,7 +645,9 @@ test('a aba Conexões com zero, uma e várias conexões: fechado, o selo, o nome
   s = p.situacao();
   html = paginaDaSituacao(s);
   assert.equal(s.conexoes.foraDoNormal.length, 0);
-  assert.doesNotMatch(html, /data-id="fora-do-normal"|class="sinal fora"|class="cx-num fora"/);
+  assert.doesNotMatch(html, /data-id="fora-do-normal"|class="sinal fora"|class="lt-num fora"|class="e-fora"/);
+  assert.ok(!secao(html, 'conexoes').includes(FORA_DO_NORMAL_NAO_E_VULNERABILIDADE));
+  assert.deepEqual(cartoes(html).map((c) => [c[0], c[1]]), [['banco-gerenciado', '1 ligada · 1 vulnerabilidade aberta'], ['hospedagem', '1 ligada · dentro do normal'], ['protecao-na-borda', '1 ligada · dentro do normal']]);
   assert.deepEqual(rotulos(html), ['', '1 aberta · crítica', '']);
 });
 
@@ -621,18 +663,18 @@ test('os tetos do painel: oito sinais à vista por conexão e o resto atrás de 
   assert.equal(vezes(aVista, '<li class="sinal'), 8);
   assert.match(resto, /^<summary>Ver todos os 10 sinais \(mais 2\)<\/summary>/);
   assert.equal(vezes(resto.slice(0, resto.indexOf('</details>')), '<li class="sinal'), 2);
-  assert.ok(resto.includes('data-id="sinal:sinal-9"') && resto.includes('data-id="sinal:sinal-10"') && !aVista.includes('data-id="sinal:sinal-9"'));
-  // Na linha do grupo fechado, só três números.
-  assert.equal(vezes(g.slice(0, g.indexOf('</summary>')), 'class="cx-num"'), 3);
+  assert.ok(resto.includes('data-id="sinal:painel-grande:sinal-9"') && resto.includes('data-id="sinal:painel-grande:sinal-10"') && !aVista.includes('data-id="sinal:painel-grande:sinal-9"'));
+  // Na linha da leitura, fechada, só três números.
+  assert.equal(vezes(cabecalho(g), 'class="lt-num"'), 3);
 
   // O décimo sai do normal: ele passa para a frente, e quem vai para trás é um dos normais.
   p.le('painel-grande', valores(500), dia(11));
   g = grupo(paginaDaSituacao(p.situacao(dia(11))), 'painel-grande');
   const [frente, atras] = g.split('<details class="tecnico ver-todos" data-id="ver-todos:painel-grande">') as [string, string];
-  assert.ok(frente.includes('<li class="sinal fora" data-id="sinal:sinal-10">') && !atras.includes('data-id="sinal:sinal-10"'));
+  assert.ok(frente.includes('<li class="sinal fora" id="sinal-painel-grande-sinal-10" data-id="sinal:painel-grande:sinal-10">') && !atras.includes('data-id="sinal:painel-grande:sinal-10"'));
   assert.equal(vezes(frente, '<li class="sinal'), 8);
-  assert.ok(atras.includes('data-id="sinal:sinal-8"') && atras.includes('data-id="sinal:sinal-9"'));
-  assert.match(frente, /<summary><span class="status st-aviso">1 fora do normal<\/span><span class="nome">Painel grande<\/span><span class="cx-nums"><span class="cx-num fora"><b>500<\/b> Sinal 10<\/span>/);
+  assert.ok(atras.includes('data-id="sinal:painel-grande:sinal-8"') && atras.includes('data-id="sinal:painel-grande:sinal-9"'));
+  assert.match(frente, /<span class="e-fora">1 fora do normal<\/span><\/span><\/span><span class="lt-nums na-tabela"><span class="lt-num fora"><b>500<\/b> <span>Sinal 10<\/span><\/span>/);
   // Com oito ou menos, não há "ver todos".
   p.conecta('Painel pequeno', { ...dez, sinais: dez.sinais.slice(0, 8) });
   assert.doesNotMatch(grupo(paginaDaSituacao(p.situacao(dia(11))), 'painel-pequeno'), /ver-todos/);
@@ -660,32 +702,42 @@ test('as sugestões: quem as grava é a sessão; pronta é só a que ela consegu
   assert.match(p.saida.join('\n'), /3 sugestões gravadas: Hospedagem \(pronta\), Proteção na borda \(falta algo para ler\), Banco gerenciado \(pronta\)/);
   assert.deepEqual(lerSugestoes(p.conexoes).map((s) => s.pedido), ['Ronda, conecte a hospedagem.', 'Ronda, conecte Proteção na borda.', 'Ronda, conecte Banco gerenciado.']);
 
-  // Projeto sem conexão: a aba explica o que é uma conexão e mostra as sugestões, as prontas primeiro.
+  // Projeto sem conexão: a aba explica o que é uma conexão e mostra, em "Dá para conectar", um cartão por serviço, mais
+  // leve, as prontas primeiro. Cada um com o selo "Falta ligar" e, dentro, o que falta e a frase para pedir.
   let s = p.situacao();
   assert.deepEqual(s.conexoes.sugestoes.map((x) => [x.nome, x.pronta]), [['Hospedagem', true], ['Banco gerenciado', true], ['Proteção na borda', false]]);
   let html = paginaDaSituacao(s);
   let aba = secao(html, 'conexoes');
-  assert.ok(aba.includes(`<p class="vazio">${NENHUMA_CONEXAO}`) && aba.includes('<b>O seu sistema também usa</b>'));
-  const fim = aba.slice(aba.indexOf('data-id="sugestoes"'));
-  assert.ok(fim.includes('<li data-id="sugestao:Hospedagem"><div><b>Hospedagem</b> <span class="status st-limpa">Pronta para conectar</span></div><span class="pequeno">O Ronda já conseguiu ler: o comando do provedor de hospedagem já está com a conta da pessoa</span><span class="pequeno">Para conectar: <span class="frase">“Ronda, conecte a hospedagem.”</span></span></li>'));
-  assert.ok(fim.includes('<li data-id="sugestao:Proteção na borda"><div><b>Proteção na borda</b> <span class="status st-nunca">Falta um jeito de ler</span></div><span class="pequeno">O que falta: esta sessão não tem um conector do provedor nem o comando dele instalado</span><span class="pequeno">Depois, é só pedir: <span class="frase">“Ronda, conecte Proteção na borda.”</span></span></li>'));
+  assert.ok(aba.includes(`<p class="vazio">${NENHUMA_CONEXAO}`) && aba.includes(`<h3>${TITULO_DO_QUE_DA_PARA_CONECTAR}</h3>`));
+  assert.deepEqual(cartoes(html), [
+    ['hospedagem', 'nada ligado ainda · dá para conectar agora', 'st-falta=Falta ligar;', 'leve', 'fechado'],
+    ['banco-gerenciado', 'nada ligado ainda · dá para conectar agora', 'st-falta=Falta ligar;', 'leve', 'fechado'],
+    ['protecao-na-borda', 'nada ligado ainda · falta um passo antes', 'st-falta=Falta ligar;', 'leve', 'fechado'],
+  ]);
+  assert.ok(aba.indexOf('data-id="sugestoes"') < aba.indexOf('id="servico-hospedagem"'));
+  assert.ok(cartao(html, 'hospedagem').includes('<div class="svc-bloco" data-id="falta-ligar:hospedagem"><h3>Falta ligar</h3><ul class="faltas"><li class="ft so" data-id="falta:hospedagem"><div class="ft-corpo"><span class="ft-oque">O Ronda já conseguiu ler: o comando do provedor de hospedagem já está com a conta da pessoa</span><div class="pedido"><b>Para conectar, peça</b> <span class="frase">“Ronda, conecte a hospedagem.”</span></div></div></li></ul></div>'));
+  assert.ok(cartao(html, 'protecao-na-borda').includes('<li class="ft so" data-id="falta:protecao-na-borda"><div class="ft-corpo"><span class="ft-oque">O que falta: esta sessão não tem um conector do provedor nem o comando dele instalado</span><div class="pedido"><b>Feito isso, peça</b> <span class="frase">“Ronda, conecte Proteção na borda.”</span></div></div></li>'));
+  assert.doesNotMatch(aba, /data-id="ligado:/);
   assert.match(secao(html, 'painel'), /data-id="resumo:conexoes"><b>Conexões<\/b><span>Nenhuma conexão ainda\. · 3 sugestões do que conectar<\/span>/);
   // Sugestão não é defeito: nada pintado de vermelho, e nenhum número no rótulo da aba.
   assert.doesNotMatch(aba, /st-vulneravel|st-aviso/);
   assert.deepEqual(rotulos(html), ['', '', '']);
 
-  // A que virou conexão sai das sugestões.
+  // A que virou conexão sai das sugestões: o cartão dela sobe para a lista dos ligados, antes de "Dá para conectar".
   p.conecta('Hospedagem', { le: 'o comando do provedor de hospedagem, já com a conta da pessoa', sinais: [sinal('erros-do-servidor', 'Erros do servidor', 'saude', { ate: 1 }, '%')] });
   s = p.situacao();
   assert.deepEqual(s.conexoes.sugestoes.map((x) => x.nome), ['Banco gerenciado', 'Proteção na borda']);
-  aba = secao(paginaDaSituacao(s), 'conexoes');
+  html = paginaDaSituacao(s);
+  aba = secao(html, 'conexoes');
+  assert.deepEqual(cartoes(html).map((c) => [c[0], c[3]]), [['hospedagem', ''], ['banco-gerenciado', 'leve'], ['protecao-na-borda', 'leve']]);
   assert.ok(aba.indexOf('data-id="sugestoes"') > aba.indexOf('data-id="conexao:hospedagem"'));
-  assert.match(secao(paginaDaSituacao(s), 'painel'), /1 conectada · 1 pronta para conectar/);
+  assert.equal(vezes(aba, 'id="servico-hospedagem"'), 1);
+  assert.match(secao(html, 'painel'), /1 conectada · 1 pronta para conectar/);
   // A lista nova substitui a anterior; a vazia apaga, e a aba volta a mostrar só a frase para descobrir.
   assert.equal(p.cli('conexao', 'sugere', '--arquivo', p.arquivo('sugestoes.json', [])), 0);
   assert.deepEqual(lerSugestoes(p.conexoes), []);
   html = paginaDaSituacao(p.situacao());
-  assert.ok(!secao(html, 'conexoes').includes('O seu sistema também usa') && secao(html, 'conexoes').includes(FRASES.sugestoes));
+  assert.ok(!secao(html, 'conexoes').includes(TITULO_DO_QUE_DA_PARA_CONECTAR) && secao(html, 'conexoes').includes(FRASES.sugestoes));
 });
 
 test('a leitura que não deu certo fica dita com o motivo, sem número inventado; e desconectar tira a conexão sem apagar o achado', () => {
@@ -699,8 +751,9 @@ test('a leitura que não deu certo fica dita com o motivo, sem número inventado
   let s = p.situacao(new Date());
   assert.deepEqual([s.conexoes.conectadas[0]!.selo, s.conexoes.conectadas[0]!.sinais.every((x) => x.situacao === 'sem-leitura'), s.conexoes.conectadas[0]!.numeros], ['nao-leu', true, []]);
   let g = grupo(paginaDaSituacao(s), 'banco-gerenciado');
-  assert.match(g, /<summary><span class="status st-nunca">Não deu para ler<\/span><span class="nome">Banco gerenciado<\/span><\/summary>/);
-  assert.match(g, /<div class="aviso" data-id="falha:banco-gerenciado">A última tentativa de leitura, em \d\d\/\d\d\/\d{4}, não deu certo: o conector do provedor não respondeu nesta sessão<\/div>/);
+  assert.deepEqual(cartoes(paginaDaSituacao(s)), [['banco-gerenciado', '1 ligada · a última leitura não deu certo', 'st-nunca=Não deu para ler;', '', 'fechado']]);
+  assert.match(g, /<summary><span class="lt-cab"><span class="lt-nome">Sinais<\/span><span class="lt-sub">a última leitura não deu certo<\/span><\/span><\/summary>/);
+  assert.match(g, /<p class="lt-nota" data-id="falha:banco-gerenciado">A última tentativa de leitura, em \d\d\/\d\d\/\d{4}, não deu certo: o conector do provedor não respondeu nesta sessão\.<\/p>/);
   // A inspeção não tenta de novo sozinha logo em seguida.
   assert.deepEqual(conexoesAFazer(situacaoDasConexoes(lerConexoes(p.conexoes), new Date())).filter((c) => !c.def.conhecida), []);
 
@@ -712,7 +765,7 @@ test('a leitura que não deu certo fica dita com o motivo, sem número inventado
   s = p.situacao();
   assert.deepEqual([s.conexoes.conectadas[0]!.selo, s.conexoes.conectadas[0]!.abertas, s.conexoes.conectadas[0]!.numeros.map((n) => n.valor)], ['vulnerabilidades', 1, ['10 por dia', 'ligado', '62%']]);
   g = grupo(paginaDaSituacao(s), 'banco-gerenciado');
-  assert.ok(g.includes('A última tentativa de leitura, em 09/12/2026, não deu certo: a conta desta sessão perdeu o acesso ao provedor Os números abaixo são da leitura anterior, de 05/12/2026.'));
+  assert.ok(g.includes('A última tentativa de leitura, em 09/12/2026, não deu certo: a conta desta sessão perdeu o acesso ao provedor. Os números são da leitura anterior, de 05/12/2026.'));
   assert.deepEqual(lerSinais(p.sinais)['banco-gerenciado']!['espaco-do-banco'], [{ em: dia(5).toISOString(), valor: 62 }]);
   // Só a conexão conectada registra a leitura que não deu certo.
   assert.throws(() => registrarFalha(p.conexoes, p.travas, 'provedor', 'sem acesso', agora), /não está conectada/);
@@ -745,9 +798,9 @@ test('a parte que não deu para ver pode esperar uma conexão aberta do projeto,
   assert.deepEqual(registrarOlhadas(olhada('banco-gerenciado'), partes, cob, { agora, conexoes: ['banco-gerenciado'] }), []);
   const s = p.situacao();
   const html = paginaDaSituacao(s);
-  // A conexão está conectada: o nome dela na parte é um link para o grupo dela.
+  // A conexão está conectada: o nome dela na parte é um link para a linha dela, dentro do cartão do serviço.
   assert.ok(secao(html, 'painel').includes('Resolve com a conexão <a href="#conexao-banco-gerenciado">“Banco gerenciado”</a>.'));
-  assert.ok(secao(html, 'conexoes').includes('<details class="cx" id="conexao-banco-gerenciado"'));
+  assert.ok(cartao(html, 'banco-gerenciado').includes('<details class="lt" id="conexao-banco-gerenciado"'));
 });
 
 test('os três arquivos do painel com conexões e sinais: a mesma política de conteúdo, letra por letra, nenhum script, e a recarga de 300 segundos', () => {
@@ -773,8 +826,11 @@ test('os três arquivos do painel com conexões e sinais: a mesma política de c
     assert.doesNotMatch(html, /<script|<\/script|javascript:|\son[a-z]+\s*=|<iframe|<object|<embed|<link\b|<form\b|<img\b|@import|url\(/i, a.id);
     assert.doesNotMatch(html, /https?:\/\//i, a.id);
     assert.match(html, /Atualizado em 10\/12\/2026/, a.id);
-    // O grupo abre e fecha só com HTML (<details>), e os mesmos dados estão nos três arquivos.
-    assert.ok(html.includes('<details class="cx" id="conexao-banco-gerenciado" data-id="conexao:banco-gerenciado" open>'), a.id);
+    // O cartão e a leitura abrem e fecham só com HTML (<details>), vêm fechados, e os mesmos dados estão nos três arquivos.
+    assert.ok(html.includes('<details class="svc" id="servico-banco-gerenciado" data-id="servico:banco-gerenciado">') && html.includes('<details class="lt" id="conexao-banco-gerenciado" data-id="conexao:banco-gerenciado">'), a.id);
+    // A logo é desenho dentro da página (SVG em linha), só enfeite: nada de imagem, de endereço nem de fonte de fora.
+    assert.ok(html.includes('<span class="logo inicial" aria-hidden="true">B</span>') && html.includes('<span class="logo inicial" aria-hidden="true">H</span>'), a.id);
+    assert.doesNotMatch(html, /xlink:|<use\b|<image\b|href="(?!#|situacao)/i, a.id);
     assert.ok(html.includes('data-id="fora-do-normal"') && html.includes('data-id="sugestoes"'), a.id);
   }
   // A cópia para enviar e o conteúdo do painel ao vivo trazem a mesma aba Conexões.
@@ -817,9 +873,9 @@ test('o número grande aparece inteiro no painel, e o valor que passou do limite
   p.conecta('Banco', { le: 'o conector do provedor desta sessão, só as leituras', sinais: [sinal('espaco', 'Espaço usado do banco', 'saude', { ate: 20_000_000_000 }, 'bytes'), sinal('uso', 'Uso do plano', 'saude', { ate: 85 }, '%')] });
   p.le('banco', { pode_escrever: false, sinais: { espaco: 12_884_901_888, uso: 85.04 } });
   const g = grupo(paginaDaSituacao(p.situacao()), 'banco');
-  assert.ok(g.includes('<b class="s-valor">12.884.901.888 bytes</b><span class="s-faixa">normal: até 20.000.000.000 bytes</span>'));
+  assert.ok(g.includes('<b class="s-valor">12.884.901.888 bytes</b><span class="s-faixa">normal: até 20.000.000.000 bytes</span></span></li>'));
   assert.ok(!g.includes('apagado'));
-  assert.ok(g.includes('<b class="s-valor">85,04%</b><span class="s-faixa">normal: até 85%</span><span class="status st-aviso">Fora do normal · acima do normal</span>'));
+  assert.ok(g.includes('<b class="s-valor">85,04%</b><span class="s-faixa">normal: até 85% · <span class="s-estado">acima do normal</span></span>'));
 });
 
 test('dois nomes não viram a mesma conexão, o nome do arquivo não passa por cima do nome do comando, e os comandos aceitam o nome com várias palavras', () => {

@@ -11,7 +11,7 @@ na borda, o GitHub, o que ela pedir. Quem lê é você, com o que a pessoa já t
 mascara, guarda e mostra na aba "Conexões" do painel. Cada conexão traz duas coisas:
 
 - **vulnerabilidades**: o que a fonte mostrou e virou achado, pelas regras de sempre, com o cartão completo e a frase
-  de conserto dentro do grupo da conexão;
+  de conserto dentro da leitura dela, no cartão do serviço;
 - **sinais**: os números que a pessoa aprovou ver ("Espaço usado do banco: 62%", "Tentativas de entrada recusadas:
   14 por dia", "Proteção contra robôs: ligado"), de dois tipos, **segurança e abuso** e **saúde do sistema**. O Ronda
   avisa quando um deles sai do normal.
@@ -61,7 +61,10 @@ desta página, com as regras de sempre.
 5. **Grave a receita**: escreva o arquivo ([`FORMATOS.md`](FORMATOS.md), "A receita de uma conexão") e rode
    `ronda conexao conecta <nome> --arquivo <receita.json> --por "<quem aprovou, nas palavras da conversa>"`. A
    receita fica em `.ronda/dados/conexoes.json` com quem aprovou e quando; ela guarda, de cada sinal, a instrução de
-   como ler (nunca uma chave), para toda leitura trazer os mesmos sinais.
+   como ler (nunca uma chave), para toda leitura trazer os mesmos sinais. **Diga de que serviço ela é**: no painel
+   há um cartão por serviço, e a conexão que é uma parte de um serviço maior ("Banco de dados" e "Login e cadastro",
+   do mesmo provedor) leva na receita `"servico": "<o nome do serviço>"`, para as leituras do mesmo serviço ficarem
+   juntas. Sem o campo, a conexão é o próprio serviço ("Vercel"), com um cartão só dela.
 6. **Leia e grave a primeira leitura** (a seção seguinte), e diga à pessoa em duas linhas o que os números mostram e
    que a conexão está na aba "Conexões" do painel.
 
@@ -150,7 +153,7 @@ Ele justifica uma suspeita só **com evidência do que ele indica no sistema**. 
 - **O sinal de saúde** (espaço, lentidão, publicação que falhou) quase nunca é vulnerabilidade: é aviso, e ponto.
 
 O achado que nasceu de uma leitura é citado na leitura seguinte (`"achados": [{ "achado": "F-NNN", "origem": "o que
-a fonte mostrou", "sinal": "<id do sinal>" }]`): o cartão dele passa a aparecer no grupo da conexão, com a frase de
+a fonte mostrou", "sinal": "<id do sinal>" }]`): o cartão dele passa a aparecer na leitura da conexão, com a frase de
 conserto. Como toda leitura substitui a anterior, cite de novo os achados que continuam valendo.
 
 ## Desconectar: "Ronda, desconecte o Supabase"
@@ -162,16 +165,19 @@ manda desconectar fica desligada a pedido dela, e a inspeção não a confere ma
 
 ## Sugerir: "Ronda, o que dá para conectar no meu sistema?"
 
-O fim da aba Conexões mostra as tecnologias que o sistema usa e ainda não estão conectadas, cada uma com a frase
-para pedir ("Ronda, conecte a Vercel."). **Quem grava essa lista é você**, porque só você sabe o que esta sessão
-alcança:
+A aba Conexões mostra o que o sistema usa e ainda não está conectado, cada um com a frase para pedir ("Ronda,
+conecte a Vercel."): em "Falta ligar", dentro do cartão do serviço, quando ele já tem alguma leitura ligada; ou num
+cartão mais leve, no fim, em "Dá para conectar". **Quem grava essa lista é você**, porque só você sabe o que esta
+sessão alcança:
 
 1. Veja no repositório o que o sistema usa (o banco, a hospedagem, a proteção na borda, o envio de e-mail, o
    pagamento): os arquivos de configuração, as dependências, o que o mapa já sabe.
 2. De cada uma, veja se há jeito de ler e **teste uma leitura**. **Só é "pronta" a que você conseguiu ler.** Na que
    falta jeito, diga o que falta, em palavras simples.
 3. Grave até 8, as que mais importam: `ronda conexao sugere --arquivo <json>` ([`FORMATOS.md`](FORMATOS.md), "As
-   sugestões de conexão"). A lista nova substitui a anterior; a que virar conexão sai sozinha.
+   sugestões de conexão"). A lista nova substitui a anterior; a que virar conexão sai sozinha. A sugestão que é uma
+   parte de um serviço (a varredura de código, do GitHub) diz o serviço (`"servico": "GitHub"`), para ficar no
+   cartão dele.
 
 Sugestão não é defeito nem pendência: fale delas uma vez, numa linha. Não conecte nada por conta própria: conectar
 é sempre a pedido da pessoa, com o sim dela à lista de sinais.
@@ -179,9 +185,12 @@ Sugestão não é defeito nem pendência: fale delas uma vez, numa linha. Não c
 ## As receitas conhecidas
 
 São as leituras que a inspeção faz sozinha, sem receita e sem sinais: o que elas trazem são vulnerabilidades e
-contagens. No painel, a que está ligada e lida aparece como um grupo da aba Conexões; a desligada não aparece na
-frente, fica na linha de sugestões do fim da aba, com o que falta e o passo para ligar; a que não se aplica não
-aparece.
+contagens. No painel, cada uma fica no cartão do serviço dela (as duas de alertas, no do GitHub; a auditoria de
+pacotes, em "Este computador"; o histórico do git, no serviço onde o repositório está hospedado, que o Ronda lê
+sozinho do git local: "GitHub", "GitLab" e, sem remoto conhecido, "Repositório"; o provedor, no cartão com o nome
+dele, que é você quem diz, ou em "Provedor do sistema" quando não se sabe qual é; a visão de fora, em "Site
+publicado"): a que está ligada e lida, como uma linha de "Ligado"; a desligada, em "Falta ligar", com o que falta e
+o passo para ligar; a que não se aplica não aparece.
 
 | Conexão | O que você lê, e com o quê | O que vira |
 | --- | --- | --- |
@@ -197,6 +206,11 @@ aparece.
   de versões travadas? A pasta é um repositório git? Esta sessão tem as ferramentas de um conector do provedor do
   projeto? O sistema está no ar e o sim está gravado? Registre o que achou: `ronda conexao desligada <id> --motivo
   "..."`, `ronda conexao nao-se-aplica <id> --motivo "..."`, ou leia e grave.
+- **Diga qual é o provedor, quando o projeto mostra.** Ao registrar a conexão `provedor` (ligada ou desligada), se o
+  próprio projeto diz qual é o provedor (a pasta de configuração dele, as bibliotecas, o arquivo de deploy), passe o
+  nome: `ronda conexao desligada provedor --motivo "..." --servico "<o nome do provedor>"`. O cartão do painel
+  passa a ter o nome e a logo dele, e junta as outras leituras do mesmo serviço. É só o nome do produto: nunca o
+  endereço do projeto, a conta nem uma chave. Sem saber, não diga: o cartão fica "Provedor do sistema".
 - **Se falta algo, a conexão fica `desligada`**, com o motivo em palavras simples: o painel diz o que falta, para
   que ela serve e o que a pessoa faz para ligar.
 - **Não repita trabalho.** A leitura vale por sete dias (a do histórico do git, até o que está no ar mudar de
@@ -210,7 +224,7 @@ aparece.
   for o caso) antes do `achado novo`. A parte nova fica por inspecionar: o próximo `/ronda` a pega.
 - **Desligada não é defeito.** Não entra em contagem nenhuma, não é pendência e não segura a rodada. Fale das
   desligadas uma vez só, na rodada em que foram conferidas, numa linha ("Três fontes de fora ainda estão desligadas;
-  o fim da aba Conexões do painel diz o que falta em cada uma"), e deixe o resto com o painel.
+  a aba Conexões do painel diz o que falta em cada uma"), e deixe o resto com o painel.
 
 **Como ler cada uma** (os comandos e os campos estão nas fichas; o formato do arquivo, em
 [`FORMATOS.md`](FORMATOS.md), "A leitura de uma conexão"):
@@ -293,7 +307,7 @@ aparece.
 - **"Ronda, o que dá para conectar no meu sistema?"**: a seção "Sugerir".
 - **"Ronda, ligue os alertas do GitHub"** (ou os de segredo, ou "confira o que está ligado no provedor" sem
   conector): você não liga nada. Diga, em passos curtos e sem termo técnico, o que **ela** faz (o `ronda conexao`
-  e o fim da aba Conexões do painel trazem o texto de cada uma em "Como ligar") e que, feito isso, é só pedir de
+  e a aba Conexões do painel trazem o texto de cada uma em "Como ligar") e que, feito isso, é só pedir de
   novo. Quando ela disser que ligou, confira e leia.
 - **"Ronda, confira as bibliotecas do meu sistema"**, **"Ronda, procure segredos no histórico do meu repositório"**,
   **"Ronda, confira o que está ligado no provedor"**: a leitura daquela receita conhecida, agora, mesmo que a

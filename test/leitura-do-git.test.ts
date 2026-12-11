@@ -18,7 +18,8 @@ import { test } from 'node:test';
 import { addFinding, registrarCorrecao } from '../plugin/src/achados.ts';
 import { rodar } from '../plugin/src/cli.ts';
 import { gravarInspecao, registrarOlhadas } from '../plugin/src/cobertura.ts';
-import { gravarPainel, marcaDosDados, painelEmDia } from '../plugin/src/painel/arquivo.ts';
+import { marcarConexoes } from '../plugin/src/conexoes.ts';
+import { arquivoDaAba, gravarPainel, marcaDosDados, painelEmDia } from '../plugin/src/painel/arquivo.ts';
 import { lerSituacao, type Situacao } from '../plugin/src/painel/dados.ts';
 import { ABAS, paginaDaSituacao } from '../plugin/src/painel/pagina.ts';
 import { ARQUIVO_DA_LEITURA_DO_GIT, ConsultasAoGit, gitDe, gravarCodigoLido, LeituraDoQueMudou, lerLeituraDoGit, pastasDaProducao, tocaAArea, VERSAO_DA_LEITURA_DO_GIT, type AreaParaConferir, type Git } from '../plugin/src/producao.ts';
@@ -473,4 +474,63 @@ test('a conta do que mudou com índice responde o mesmo que tocaAArea, arquivo p
     assert.deepEqual(outra.tocados(area, todos), tocaAArea(area, todos, ler), nome);
     assert.equal(outra.toca(area, todos), tocaAArea(area, todos, ler).length > 0, nome);
   }
+});
+
+test('onde o repositório está hospedado: lido do remoto no git local, uma vez; só o nome do serviço vai para a memória, nunca o endereço', () => {
+  const e = escola();
+  const git = (...args: string[]) => execFileSync('git', ['-C', e.h.raiz, ...args], { encoding: 'utf8' });
+  const conexoes = join(e.p.dadosDir, 'conexoes.json');
+  const travas = join(e.p.dadosDir, 'travas');
+  const servicos = (s: Situacao) => s.conexoes.servicos.map((x) => [x.nome, x.ligadas.map((c) => c.id), x.falta.map((f) => f.id)]);
+
+  // Sem a leitura do histórico do git no painel, ninguém pergunta ao git onde o repositório mora.
+  git('config', 'remote.origin.url', 'https://diretora:senha-de-teste@github.com/escola/portal.git');
+  marcarConexoes(conexoes, travas, ['alertas-de-biblioteca', 'alertas-de-segredo'], 'desligada', 'os alertas não estão ligados no repositório', AGORA);
+  const sem = montar(e.p);
+  assert.equal(lerLeituraDoGit(e.memoria)!.hospedagem, undefined);
+  assert.deepEqual(servicos(sem.s), [['GitHub', [], ['alertas-de-biblioteca', 'alertas-de-segredo']]]);
+
+  // Com ela: o remoto é do GitHub, e o histórico entra no cartão do GitHub, com os alertas por ligar.
+  marcarConexoes(conexoes, travas, ['historico-do-git'], 'ligada', undefined, AGORA);
+  const primeira = montar(e.p);
+  assert.deepEqual(servicos(primeira.s), [['GitHub', ['historico-do-git'], ['alertas-de-biblioteca', 'alertas-de-segredo']]]);
+  assert.equal(primeira.processos, 2, 'o que confere o HEAD e o que lê o endereço do remoto');
+  // Na memória fica o nome do serviço. O endereço, que aqui traz usuário e senha, não vai para arquivo nenhum do Ronda.
+  assert.deepEqual(lerLeituraDoGit(e.memoria)!.hospedagem, { servico: 'GitHub' });
+  gravarPainel(e.p, { agora: AGORA });
+  for (const f of [e.memoria, conexoes, ...ABAS.map((a) => arquivoDaAba(e.p.dadosDir, a.id))]) {
+    const t = readFileSync(f, 'utf8');
+    assert.ok(!/senha-de-teste|diretora|github\.com|escola\/portal/.test(t), f);
+  }
+  // Com a memória em dia, o git não é perguntado de novo.
+  const segunda = montar(e.p);
+  assert.deepEqual([segunda.reaproveitou, segunda.processos], [true, 1]);
+  assert.deepEqual(servicos(segunda.s), servicos(primeira.s));
+  assert.ok(paginaDaSituacao(segunda.s).includes('id="servico-github"'));
+
+  // Outro hospedeiro: o cartão dele (a memória de antes não vale para outro commit de produção, e tudo é relido).
+  git('config', 'remote.origin.url', 'git@gitlab.com:escola/portal.git');
+  e.noAr(e.base);
+  assert.deepEqual(servicos(montar(e.p).s), [['GitLab', ['historico-do-git'], []], ['GitHub', [], ['alertas-de-biblioteca', 'alertas-de-segredo']]]);
+  assert.deepEqual(lerLeituraDoGit(e.memoria)!.hospedagem, { servico: 'GitLab' });
+  // Servidor que o Ronda não conhece: o cartão "Repositório". É uma resposta certa, e fica guardada (null).
+  git('config', 'remote.origin.url', 'https://git.escola.example/portal.git');
+  e.noAr(e.ar);
+  assert.deepEqual(servicos(montar(e.p).s)[0], ['Repositório', ['historico-do-git'], []]);
+  assert.deepEqual(lerLeituraDoGit(e.memoria)!.hospedagem, { servico: null });
+  assert.deepEqual([montar(e.p).processos], [1]);
+  // Sem remoto: "Repositório", e o que o git não respondeu não é guardado como certo.
+  git('config', '--unset', 'remote.origin.url');
+  e.noAr(e.base);
+  assert.deepEqual(servicos(montar(e.p).s)[0], ['Repositório', ['historico-do-git'], []]);
+  assert.equal(lerLeituraDoGit(e.memoria)!.hospedagem, undefined);
+  // Sem a memória (e sem o que está no ar lido): a mesma resposta, perguntada direto ao git.
+  git('config', 'remote.origin.url', 'ssh://git@github.com/escola/portal.git');
+  assert.deepEqual(servicos(lerSituacao(e.p, { agora: AGORA, semMemoria: true }))[0], ['GitHub', ['historico-do-git'], ['alertas-de-biblioteca', 'alertas-de-segredo']]);
+  // A memória com a hospedagem malformada não é lida.
+  const guardada = JSON.parse(readFileSync(e.memoria, 'utf8')) as Record<string, unknown>;
+  writeFileSync(e.memoria, JSON.stringify({ ...guardada, hospedagem: { servico: 'x'.repeat(61) } }));
+  assert.equal(lerLeituraDoGit(e.memoria), undefined);
+  writeFileSync(e.memoria, JSON.stringify({ ...guardada, hospedagem: 'https://github.com/escola/portal.git' }));
+  assert.equal(lerLeituraDoGit(e.memoria), undefined);
 });

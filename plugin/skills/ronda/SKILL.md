@@ -442,7 +442,7 @@ migration, os testes, a revisão). O que o Ronda traz são as regras de cuidado,
 (o método completo está em `catalogo/_COMO-USAR.md`, "O método do conserto").
 
 O pedido pela origem ("Ronda, corrija as vulnerabilidades que vieram da conexão Supabase", ou de outra: a frase de
-cada grupo da aba Conexões do painel) é o mesmo conserto, só que escolhido por de onde a vulnerabilidade veio. O
+cada leitura da aba Conexões do painel) é o mesmo conserto, só que escolhido por de onde a vulnerabilidade veio. O
 `ronda conexao` diz, em cada conexão lida, os achados que vieram dela. Conserte os que seguem em aberto, pelos
 mesmos passos. No segredo, o conserto é trocar a chave no provedor, e quem troca é a pessoa
 ([`CONEXOES.md`](CONEXOES.md)).
@@ -590,15 +590,17 @@ O painel tem três abas, no topo, e abre na primeira. No arquivo, cada aba é um
 voltar para a aba em que a pessoa está. Diga à pessoa em qual está o que ela pediu:
 
 - **Painel:** no topo, só quando há algum, a faixa dos sinais fora do normal das conexões, cada um com o link para
-  a conexão dele; o placar (que conta todas as vulnerabilidades em aberto, venham de onde vierem), as áreas com as
+  a linha dele, no cartão do serviço; o placar (que conta todas as vulnerabilidades em aberto, venham de onde vierem), as áreas com as
   regras do negócio e as vulnerabilidades que a inspeção encontrou, cada uma no seu cartão, e uma linha de resumo
   de cada uma das outras duas abas.
-- **Conexões:** só o que está conectado, um grupo por conexão, que abre e fecha. Fechado: o selo (vulnerabilidades
-  em aberto, fora do normal, dentro do normal, leitura antiga: a que tem sete dias ou mais), o nome, até três
-  números e há quanto tempo foi lido. Aberto: os sinais de "Segurança e abuso" e, abaixo, os de "Saúde do sistema",
-  cada um com o valor e a faixa normal ao lado, e as vulnerabilidades que vieram dela, cada uma com o cartão
-  completo e a frase para pedir o conserto. O grupo com algo fora do normal ou com vulnerabilidade em aberto já vem
-  aberto. No fim da aba, as sugestões do que ainda dá para conectar, com a frase de cada uma
+- **Conexões:** um cartão por serviço (o GitHub, o provedor do banco, a hospedagem, este computador, o site
+  publicado), que abre e fecha e vem sempre fechado. Fechado, uma linha: a logo, o nome, a situação ("1 ligada ·
+  faltam 2 · 1 vulnerabilidade aberta") e um selo só (vulnerabilidade crítica, alta ou aberta; fora do normal; dentro do
+  normal; falta ligar; leitura antiga, a que tem sete dias ou mais). Aberto, dois blocos: "Ligado", uma linha por leitura (o nome, há
+  quanto tempo foi lida e até três números), que abre para os sinais de "Segurança e abuso" e, abaixo, os de "Saúde
+  do sistema", cada um com o valor e a faixa normal ao lado, e para as vulnerabilidades que vieram dela, cada uma
+  com o cartão completo e a frase para pedir o conserto; e "Falta ligar", com o que falta e a frase para pedir. Os
+  cartões vêm na ordem do que pede atenção; no fim, em "Dá para conectar", os serviços que ainda não têm nada ligado
   ([`CONEXOES.md`](CONEXOES.md)).
 - **Fechadas:** as vulnerabilidades já corrigidas: primeiro as que ficaram sem teste automático, com a frase pronta
   para pedir o teste, depois as protegidas por teste.

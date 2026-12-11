@@ -1,6 +1,6 @@
 // As abas do painel (Painel, Conexões, Fechadas): só HTML e CSS, porque a foto não roda script. O que estes testes
 // seguram: as três abas no HTML gerado, na ordem e logo abaixo do cabeçalho; a aba Conexões só com o que está
-// conectado, um grupo por conexão, e o resto na linha de sugestões do fim; os links entre abas (todo link
+// conectado, um cartão por serviço, e o resto em "Falta ligar" e em "Dá para conectar"; os links entre abas (todo link
 // interno tem destino); a vulnerabilidade que veio de uma conexão, com o cartão completo na aba Conexões, uma vez só
 // na página, uma linha na área dela, o placar igual à soma das duas abas e o rótulo que sinaliza a grave; as abas
 // vazias, que dizem isso numa frase; e a política de conteúdo da foto, intacta e sem script.
@@ -13,7 +13,7 @@ import { addFinding } from '../plugin/src/achados.ts';
 import { autorizar } from '../plugin/src/autorizacao.ts';
 import { rodar } from '../plugin/src/cli.ts';
 import { registrarOlhadas } from '../plugin/src/cobertura.ts';
-import { achadosDaLeitura, fatosDaLeitura, lerConexoes, pedidoDeConserto, RECEITAS_CONHECIDAS, type Leitura } from '../plugin/src/conexoes.ts';
+import { achadosDaLeitura, lerConexoes, numerosDaLeitura, pedidoDeConserto, RECEITAS_CONHECIDAS, type Leitura } from '../plugin/src/conexoes.ts';
 import { conexoesNoPainel, lerSituacao, type AchadoNoPainel } from '../plugin/src/painel/dados.ts';
 import { ABA_ABERTA, ABAS, conteudoDoPainel, INTRO_DAS_CONEXOES, NENHUMA_CONEXAO, CSP_AO_VIVO, CSP_DA_FOTO, FRASES, NENHUMA_FECHADA, paginaDaSituacao } from '../plugin/src/painel/pagina.ts';
 import { SCRIPT_AO_VIVO } from '../plugin/src/painel/servidor.ts';
@@ -98,14 +98,30 @@ function secao(html: string, id: string): string {
   const fim = resto.search(/<section class="secao[^"]*" id="|<footer/);
   return html.slice(inicio, inicio + 1 + fim);
 }
-/** O grupo de uma conexão conectada, na aba Conexões: do `<details class="cx"` dela até o próximo grupo, ou as sugestões. */
+/** Onde acaba um pedaço da aba Conexões: na próxima das marcas, ou no fim da aba. */
+const ate = (c: string, inicio: number, marcas: readonly string[]): string => {
+  const fim = marcas.map((m) => c.indexOf(m, inicio + 1)).filter((x) => x >= 0);
+  return c.slice(inicio, fim.length ? Math.min(...fim) : c.length);
+};
+/** A linha de uma leitura ligada, na aba Conexões: do `<details class="lt"` dela até a próxima linha, o bloco seguinte ou o próximo cartão. */
 const grupo = (html: string, id: string): string => {
   const c = secao(html, 'conexoes');
   const inicio = c.indexOf(`data-id="conexao:${id}"`);
   assert.ok(inicio >= 0, id);
-  const fim = [c.indexOf('data-id="conexao:', inicio + 1), c.indexOf('<p class="pequeno">Um número fora do normal', inicio + 1), c.indexOf('data-id="sugestoes"', inicio + 1)].filter((x) => x >= 0);
-  return c.slice(inicio, fim.length ? Math.min(...fim) : c.length);
+  return ate(c, inicio, ['data-id="conexao:', '<div class="svc-bloco" ', '<details class="svc', '<div class="cx-pe">', 'data-id="sugestoes"']);
 };
+/** O cartão de um serviço, na aba Conexões: do `<details class="svc"` dele até o próximo cartão, ou o fim da lista. */
+const doServico = (html: string, id: string): string => {
+  const c = secao(html, 'conexoes');
+  const inicio = c.search(new RegExp(`<details class="svc( leve)?" id="servico-${id}"`));
+  assert.ok(inicio >= 0, `o cartão do serviço ${id} não está na aba`);
+  return ate(c, inicio, ['<details class="svc', '<div class="cx-pe">', '<div class="pedido"><b>Para saber o que']);
+};
+/** Os cartões de serviço da aba, na ordem: o id, a frase de situação, o selo (ou os selos, se houvesse mais de um), se é dos leves e se veio aberto. */
+const servicos = (html: string): string[][] =>
+  [...secao(html, 'conexoes').matchAll(/<details class="svc( leve)?" id="servico-([a-z0-9-]+)" data-id="servico:[a-z0-9-]+"( open)?>\s*<summary>.*?<span class="svc-frase">(.*?)<\/span><\/span>((?:<span class="status [^"]+">[^<]*<\/span>)*)<\/summary>/gs)].map((m) => [m[2]!, m[4]!.replace(/<\/?b>/g, ''), m[5]!.replace(/<span class="status ([^"]+)">([^<]*)<\/span>/g, '$1=$2;'), m[1] ? 'leve' : '', m[3] ? 'aberto' : 'fechado']);
+/** As leituras ligadas dentro de um pedaço da aba, na ordem, e se alguma veio aberta. */
+const leituras = (pedaco: string): Array<[string, boolean]> => [...pedaco.matchAll(/<details class="lt" id="conexao-([a-z-]+)" data-id="conexao:[a-z-]+"( open)?>/g)].map((m) => [m[1]!, Boolean(m[2])]);
 const vezes = (t: string, pedaco: string): number => t.split(pedaco).length - 1;
 /** Os números curtos dos rótulos das abas, na ordem, com a marca de destaque de cada um. */
 const rotulos = (html: string): Array<[string, boolean]> => {
@@ -177,8 +193,8 @@ test('as abas são só CSS: o alvo do endereço abre a aba, sem rádio, sem rót
   assert.ok(css.includes('.aba:focus-visible { outline:2px solid var(--destaque); outline-offset:-2px; }'));
   assert.match(css, /@media \(max-width:560px\) \{ \.aba \{ flex:1 1 0;/);
   // O cartão apontado pelo link não fica atrás da barra das abas, e a área dele é marcada.
-  assert.ok(css.includes('[id^="achado-"], [id^="conexao-"], [id^="fechada-"] { scroll-margin-top:84px; }'));
-  assert.ok(css.includes('details.area:has(:target) { border-color:var(--destaque); }'));
+  assert.ok(css.includes('[id^="achado-"], [id^="conexao-"], [id^="servico-"], [id^="fechada-"] { scroll-margin-top:84px; }'));
+  assert.ok(css.includes('details.area:has(:target), details.svc:has(:target) { border-color:var(--destaque); }'));
   // Nada de rádio, rótulo de formulário, script, manipulador nem folha de estilo de fora.
   assert.doesNotMatch(html, /type="radio"|<input|<label|<script|<link|<iframe|onclick|onload|javascript:|@import|url\(/i);
 });
@@ -238,10 +254,10 @@ test('os links entre abas: todo link interno tem destino; a vulnerabilidade em a
   // O que a fonte disse de cada uma vai junto do cartão.
   assert.match(conexoes, /<div class="pequeno cx-origem">O que a fonte disse: leitor-de-imagem 2\.1\.0 \(GHSA-xxxx-yyyy-zzzz\)<\/div>/);
   // Da aba Painel para a aba Conexões: a parte que não deu para ver diz a conexão que resolveria. A que ainda não está
-  // conectada não tem grupo na aba, e por isso o nome dela não é link (todo link tem destino).
+  // conectada não tem linha na aba, e por isso o nome dela não é link (todo link tem destino).
   assert.ok(painel.includes('Resolve com a conexão “O que está ligado no provedor”.'));
   assert.ok(!html.includes('id="conexao-provedor"'));
-  assert.ok(conexoes.includes('<details class="cx" id="conexao-visao-de-fora" data-id="conexao:visao-de-fora" open>'));
+  assert.ok(doServico(html, 'site-publicado').includes('<details class="lt" id="conexao-visao-de-fora" data-id="conexao:visao-de-fora">'));
   // O achado que não está mais em aberto nem fechado (descartado) fica sem link.
   const dados = s.conexoes.lista.find((c) => c.id === 'visao-de-fora')!;
   assert.deepEqual(dados.vulnerabilidades.map((v) => [v.id, v.onde, Boolean(v.cartao)]), [[p.nota, 'conexoes', true], [p.boletim, 'fechadas', false]]);
@@ -258,7 +274,7 @@ test('a vulnerabilidade que veio de uma conexão: o cartão completo na aba Cone
   let html = paginaDaSituacao(s);
   const [painel, conexoes] = ['painel', 'conexoes'].map((id) => secao(html, id)) as [string, string];
 
-  // 1. O cartão completo, o mesmo das áreas, dentro do grupo da conexão que trouxe a vulnerabilidade.
+  // 1. O cartão completo, o mesmo das áreas, dentro da leitura que trouxe a vulnerabilidade.
   const pc = grupo(html, 'auditoria-de-pacotes') + grupo(html, 'historico-do-git');
   for (const [id, parte, conexao] of [[p.biblioteca, 'rota comprovante', 'auditoria-de-pacotes'], [chave, 'tabela mensalidades', 'historico-do-git']] as const) {
     const c = cartao(grupo(html, conexao), id);
@@ -297,15 +313,25 @@ test('a vulnerabilidade que veio de uma conexão: o cartão completo na aba Cone
   const css = /<style>(.*?)<\/style>/s.exec(html)?.[1] ?? '';
   assert.ok(css.includes('.aba-n.grave { background:var(--verm-f); color:var(--verm-t); }'));
 
-  // 4. A frase pronta para resolver as da conexão de uma vez, só na que tem vulnerabilidade em aberto; e o selo dela.
+  // 4. A frase pronta para resolver as da conexão de uma vez, só na que tem vulnerabilidade em aberto; e a linha dela,
+  // com o estado em palavras e os números no singular quando é um só.
   assert.equal(pedidoDeConserto('Histórico do git'), 'Ronda, corrija as vulnerabilidades que vieram da conexão Histórico do git.');
   const git = grupo(html, 'historico-do-git');
-  assert.match(git, /<summary><span class="status st-vulneravel">1 vulnerabilidade em aberto<\/span><span class="nome">Histórico do git<\/span>/);
-  assert.match(git, /<div class="resolver" data-id="resolver:historico-do-git"><span class="pequeno">Para resolver de uma vez a que veio daqui:<\/span><div class="pedido"><b>Peça ao Claude Code<\/b> <span class="frase">“Ronda, corrija as vulnerabilidades que vieram da conexão Histórico do git\.”<\/span><\/div><\/div>/);
+  assert.match(
+    git,
+    /<summary><span class="lt-cab"><span class="lt-nome">Histórico do git<\/span><span class="lt-sub"><span title="[^"]+">lido há menos de 1 dia<\/span> · <span class="e-vuln">vulnerabilidade aberta<\/span><\/span><\/span><span class="lt-nums"><span class="lt-num"><b>1<\/b> <span>chave ou senha encontrada<\/span><\/span><span class="lt-num"><b>1<\/b> <span>virou vulnerabilidade<\/span><\/span><span class="lt-num"><b>1<\/b> <span>ainda vale, segundo a fonte<\/span><\/span><\/span><\/summary>/,
+  );
+  assert.match(git, /<div class="resolver" data-id="resolver:historico-do-git"><div class="pedido"><b>Para corrigir, peça<\/b> <span class="frase">“Ronda, corrija as vulnerabilidades que vieram da conexão Histórico do git\.”<\/span><\/div><\/div>/);
   assert.equal(vezes(conexoes, 'class="resolver"'), 2);
   assert.deepEqual(s.conexoes.conectadas.map((c) => [c.id, c.selo, Boolean(c.pedidoDeConserto)]), [['auditoria-de-pacotes', 'vulnerabilidades', true], ['historico-do-git', 'vulnerabilidades', true]]);
-  // O grupo com vulnerabilidade em aberto já vem aberto.
-  for (const id of ['auditoria-de-pacotes', 'historico-do-git']) assert.ok(conexoes.includes(`<details class="cx" id="conexao-${id}" data-id="conexao:${id}" open>`), id);
+  // O histórico do git é do serviço onde o repositório está hospedado; aqui não há remoto, e o cartão é "Repositório".
+  // O de vulnerabilidade crítica vem antes. E tudo vem fechado, também com vulnerabilidade.
+  assert.deepEqual(servicos(html), [
+    ['repositorio', '1 ligada · 1 vulnerabilidade aberta', 'st-vulneravel=Vulnerabilidade crítica;', '', 'fechado'],
+    ['este-computador', '1 ligada · 1 vulnerabilidade aberta', 'st-vulneravel=Vulnerabilidade alta;', '', 'fechado'],
+    ['github', 'nada ligado ainda · falta um passo antes', 'st-falta=Falta ligar;', 'leve', 'fechado'],
+  ]);
+  assert.deepEqual([leituras(doServico(html, 'este-computador')), leituras(doServico(html, 'repositorio'))], [[['auditoria-de-pacotes', false]], [['historico-do-git', false]]]);
 
   // Citada por mais de uma conexão: o cartão aparece uma vez, na primeira; a outra aponta para ele.
   p.leitura('alertas-de-biblioteca', { fonte: 'os alertas de dependência do repositório', alertas: [{ pacote: 'leitor-de-imagem', versao: '2.1.0', id: 'GHSA-xxxx-yyyy-zzzz', escopo: 'producao', alcance: 'alcanca', parte: 'rota comprovante', achado: p.biblioteca }] });
@@ -313,6 +339,10 @@ test('a vulnerabilidade que veio de uma conexão: o cartão completo na aba Cone
   html = paginaDaSituacao(s);
   assert.equal(vezes(html, `id="achado-${p.biblioteca}"`), 1);
   assert.ok(grupo(html, 'alertas-de-biblioteca').includes(`id="achado-${p.biblioteca}"`));
+  // O GitHub passou a ter uma leitura ligada e outra por ligar: as duas dentro do mesmo cartão, que sobe para os ligados (depois do serviço que tem a vulnerabilidade crítica).
+  assert.deepEqual(servicos(html).map((x) => [x[0], x[1], x[3]]), [['repositorio', '1 ligada · 1 vulnerabilidade aberta', ''], ['github', '1 ligada · falta 1 · 1 vulnerabilidade aberta', ''], ['este-computador', '1 ligada · dentro do normal', '']]);
+  assert.equal(vezes(secao(html, 'conexoes'), 'id="servico-github"'), 1);
+  assert.ok(doServico(html, 'github').includes('<div class="svc-bloco" data-id="ligado:github"><h3>Ligado</h3>') && doServico(html, 'github').includes('<div class="svc-bloco" data-id="falta-ligar:github"><h3>Falta ligar</h3>'));
   assert.ok(grupo(html, 'auditoria-de-pacotes').includes(`<li><a href="#achado-${p.biblioteca}"><span class="fid">${p.biblioteca}</span> O comprovante enviado passa por uma biblioteca com falha conhecida</a> <span class="pequeno">· o cartão dela está em “Alertas de biblioteca do GitHub”, nesta aba</span>`));
   assert.deepEqual(s.conexoes.abertas, { vulnerabilidades: 2, criticas: 1, altas: 1, suspeitas: 0 });
   assert.equal(s.areas.find((a) => a.nome === 'mensalidades')!.vulnerabilidades.find((f) => f.id === p.biblioteca)!.conexao!.id, 'alertas-de-biblioteca');
@@ -358,10 +388,18 @@ test('a suspeita que veio de uma conexão também fica na aba Conexões, fora da
   assert.deepEqual(c.conectadas.map((x) => [x.id, x.selo]), [['visao-de-fora', 'lida']]);
 });
 
-test('a aba Conexões mostra só o que está conectado, um grupo por conexão; o que não está conectado some da frente', () => {
-  // As seis das versões 1.17 a 1.19 são receitas conhecidas, não a lista das conexões.
+test('a aba Conexões mostra só o que está conectado, um cartão por serviço com as leituras dele dentro; o que não está conectado some da frente', () => {
+  // As seis das versões 1.17 a 1.19 são receitas conhecidas, não a lista das conexões. Cada uma sabe de que serviço é.
   assert.deepEqual(RECEITAS_CONHECIDAS.map((c) => c.id), ['alertas-de-biblioteca', 'auditoria-de-pacotes', 'alertas-de-segredo', 'historico-do-git', 'provedor', 'visao-de-fora']);
   assert.ok(RECEITAS_CONHECIDAS.every((c) => c.conhecida));
+  assert.deepEqual(RECEITAS_CONHECIDAS.map((c) => [c.servico, c.leitura]), [
+    ['GitHub', 'Alertas de biblioteca'],
+    ['Este computador', 'Auditoria de pacotes'],
+    ['GitHub', 'Alertas de segredo'],
+    ['Repositório', 'Histórico do git'],
+    ['Provedor do sistema', 'O que está ligado no provedor'],
+    ['Site publicado', 'O sistema visto de fora'],
+  ]);
 
   const p = completo();
   const s = p.situacao();
@@ -370,49 +408,68 @@ test('a aba Conexões mostra só o que está conectado, um grupo por conexão; o
   assert.deepEqual(s.conexoes.conectadas.map((c) => [c.id, c.selo]), [['auditoria-de-pacotes', 'vulnerabilidades'], ['historico-do-git', 'lida']]);
   const html = paginaDaSituacao(s);
   const aba = secao(html, 'conexoes');
-  assert.deepEqual([...aba.matchAll(/<details class="cx" id="conexao-([a-z-]+)" data-id="conexao:[a-z-]+"( open)?>/g)].map((m) => [m[1], Boolean(m[2])]), [['auditoria-de-pacotes', true], ['historico-do-git', false]]);
+  // Um cartão por serviço: a auditoria é deste computador e o histórico do git, do repositório (sem remoto conhecido);
+  // as duas do GitHub, desligadas, ficam num cartão só, mais leve, em "Dá para conectar". Cada cabeçalho tem um selo,
+  // e nenhum cartão vem aberto.
+  assert.deepEqual(servicos(html), [
+    ['este-computador', '1 ligada · 1 vulnerabilidade aberta', 'st-vulneravel=Vulnerabilidade alta;', '', 'fechado'],
+    ['repositorio', '1 ligada · dentro do normal', 'st-limpa=Dentro do normal;', '', 'fechado'],
+    ['github', 'nada ligado ainda · falta um passo antes', 'st-falta=Falta ligar;', 'leve', 'fechado'],
+  ]);
+  for (const x of servicos(html)) assert.equal(vezes(x[2]!, ';'), 1, x[0]);
+  assert.deepEqual(leituras(aba), [['auditoria-de-pacotes', false], ['historico-do-git', false]]);
+  assert.deepEqual([leituras(doServico(html, 'este-computador')), leituras(doServico(html, 'repositorio'))], [[['auditoria-de-pacotes', false]], [['historico-do-git', false]]]);
   assert.equal(vezes(aba, 'data-id="conexao:'), 2);
-  // A desligada, a que não se aplica e a ainda não verificada não têm grupo, nem etiqueta de estado na frente.
+  // A desligada, a que não se aplica e a ainda não verificada não têm linha de leitura, nem etiqueta de estado na frente.
   for (const id of ['alertas-de-biblioteca', 'alertas-de-segredo', 'provedor', 'visao-de-fora']) assert.ok(!aba.includes(`data-id="conexao:${id}"`), id);
-  assert.doesNotMatch(aba, /Desligada<|Não se aplica|Ainda não verificada|o sistema ainda não foi publicado/);
+  assert.doesNotMatch(aba, /Desligada<|Não se aplica|Ainda não verificada|o sistema ainda não foi publicado|servico-provedor|servico-site-publicado/);
 
-  // Fechado: o selo, o nome, até três números e "lido há X".
+  // A linha da leitura, fechada: o nome, "lido há X", o estado em palavras e até três números, no singular quando é um.
   const auditoria = grupo(html, 'auditoria-de-pacotes');
-  assert.match(auditoria, /<summary><span class="status st-vulneravel">1 vulnerabilidade em aberto<\/span><span class="nome">Auditoria do gerenciador de pacotes<\/span><span class="cx-nums"><span class="cx-num"><b>3<\/b> alertas abertos<\/span><span class="cx-num"><b>1<\/b> alcançam o seu sistema<\/span><span class="cx-num"><b>1<\/b> por avaliar<\/span><\/span><span class="rodape">lido há menos de 1 dia · \d\d\/\d\d\/\d{4} \d\d:\d\d<\/span><\/summary>/);
+  assert.match(
+    auditoria,
+    /<summary><span class="lt-cab"><span class="lt-nome">Auditoria de pacotes<\/span><span class="lt-sub"><span title="\d\d\/\d\d\/\d{4} \d\d:\d\d">lido há menos de 1 dia<\/span> · <span class="e-vuln">vulnerabilidade aberta<\/span><\/span><\/span><span class="lt-nums"><span class="lt-num"><b>3<\/b> <span>alertas abertos<\/span><\/span><span class="lt-num"><b>1<\/b> <span>alcança o seu sistema<\/span><\/span><span class="lt-num"><b>1<\/b> <span>por avaliar<\/span><\/span><\/span><\/summary>/,
+  );
   const git = grupo(html, 'historico-do-git');
-  assert.match(git, /<summary><span class="status st-limpa">Lida<\/span><span class="nome">Histórico do git<\/span>/);
-  assert.ok(vezes(git, 'class="cx-num"') <= 3);
-  // Aberto: o que a leitura disse (em frases curtas) e a vulnerabilidade que veio dela.
-  assert.match(auditoria, /<ul class="fatos"><li>3 alertas abertos<\/li><li>1 alcança o seu sistema<\/li><li>1 ficou só contado, com o porquê<\/li><li>1 falta avaliar<\/li><\/ul>/);
-  assert.match(auditoria, /<b>A vulnerabilidade que veio daqui<\/b>/);
-  assert.match(git, /<ul class="fatos"><li>Nenhuma chave ou senha encontrada<\/li><\/ul>/);
+  assert.match(git, /<summary><span class="lt-cab"><span class="lt-nome">Histórico do git<\/span><span class="lt-sub"><span title="[^"]+">lido há menos de 1 dia<\/span><\/span><\/span><span class="lt-nums"><span class="lt-num"><b>0<\/b> <span>chaves ou senhas encontradas<\/span><\/span><\/span><\/summary>/);
+  assert.ok(vezes(git, 'class="lt-num"') <= 3);
+  // Aberta: a vulnerabilidade que veio dela. Os números do resumo não voltam no detalhe com outra roupa.
+  const detalhe = auditoria.slice(auditoria.indexOf('</summary>'));
+  assert.match(detalhe, /<h4>Vulnerabilidade que veio daqui<\/h4>/);
+  assert.doesNotMatch(detalhe, /alertas? abertos?|alcançam? o seu sistema|falta avaliar|class="lt-num|class="fatos"/);
+  assert.doesNotMatch(git.slice(git.indexOf('</summary>')), /chaves? ou senhas? encontradas?|class="fatos"/);
   // O que ficou só contado continua numa lista fechada, nunca como vulnerabilidade.
   assert.match(auditoria, /<details class="tecnico contados" data-id="contados:auditoria-de-pacotes"><summary>O que ficou só contado \(2\), com o porquê<\/summary>/);
   // O que só foi contado não ganha cartão: o único cartão da aba é o da vulnerabilidade que alcança o sistema.
   assert.equal(cartoes(aba), 1);
-  // O grupo sem nada que peça atenção não pinta nada de vermelho; e a frase da aba inteira continua no fim.
-  assert.doesNotMatch(git, /st-vulneravel|st-suspeitas|st-aviso|class="resolver"/);
+  // A leitura sem nada que peça atenção não pinta nada; e a frase da aba inteira continua no fim.
+  assert.doesNotMatch(git, /st-vulneravel|st-suspeitas|st-aviso|class="resolver"|e-vuln|e-fora/);
   assert.ok(aba.includes(FRASES.conexoes) && FRASES.conexoes === 'Ronda, leia as conexões.');
-  // A aba diz o que é uma conexão e o critério da leitura antiga.
-  assert.ok(aba.includes(INTRO_DAS_CONEXOES) && aba.includes('Leitura antiga é a que tem 7 dias ou mais.'));
+  // Com serviço ligado, a aba não explica o que é uma conexão; e a nota da leitura antiga só aparece quando há uma.
+  assert.ok(!aba.includes(INTRO_DAS_CONEXOES) && !aba.includes('Leitura antiga é a que tem'));
 });
 
-test('as sugestões do fim da aba: a receita conhecida desligada vira uma linha com o que falta; a que a pessoa pediu para desconectar não volta', () => {
+test('as sugestões: a receita conhecida desligada vira uma linha de "Falta ligar" no cartão do serviço dela, com o que falta; a que a pessoa pediu para desconectar não volta', () => {
   const p = completo();
   let s = p.situacao();
   // As duas do GitHub estão desligadas: saem da frente e viram sugestão, com o motivo, o passo e a frase.
-  assert.deepEqual(s.conexoes.sugestoes.map((x) => [x.nome, x.pronta, x.detalhe]), [
-    ['Alertas de biblioteca do GitHub', false, 'os alertas não estão ligados no repositório do sistema no GitHub'],
-    ['Alertas de segredo do GitHub', false, 'os alertas não estão ligados no repositório do sistema no GitHub'],
+  assert.deepEqual(s.conexoes.sugestoes.map((x) => [x.nome, x.pronta, x.detalhe, x.servico.id, x.leitura]), [
+    ['Alertas de biblioteca do GitHub', false, 'os alertas não estão ligados no repositório do sistema no GitHub', 'github', 'Alertas de biblioteca'],
+    ['Alertas de segredo do GitHub', false, 'os alertas não estão ligados no repositório do sistema no GitHub', 'github', 'Alertas de segredo'],
   ]);
-  let aba = secao(paginaDaSituacao(s), 'conexoes');
+  let html = paginaDaSituacao(s);
+  let aba = secao(html, 'conexoes');
   const fim = aba.slice(aba.indexOf('data-id="sugestoes"'));
   assert.ok(aba.indexOf('data-id="sugestoes"') > aba.lastIndexOf('data-id="conexao:'));
-  assert.match(fim, /<b>O seu sistema também usa<\/b>/);
-  assert.equal(vezes(fim, '<span class="status st-nunca">Falta um jeito de ler</span>'), 2);
-  assert.match(fim, /O que falta: os alertas não estão ligados no repositório do sistema no GitHub/);
-  assert.ok(fim.includes('<summary>Como ligar</summary>') && fim.includes('Dependabot alerts') && fim.includes('“Ronda, ligue os alertas do GitHub.”'));
-  assert.doesNotMatch(fim, /st-vulneravel|st-suspeitas|<details[^>]*\sopen/);
+  // Sem nada do GitHub ligado, o cartão dele fica em "Dá para conectar", uma vez só, com as duas linhas dentro.
+  assert.match(fim, /<h3>Dá para conectar<\/h3>/);
+  assert.equal(vezes(aba, 'id="servico-github"'), 1);
+  const github = doServico(html, 'github');
+  assert.ok(fim.includes('id="servico-github"') && github.includes('<div class="svc-bloco" data-id="falta-ligar:github"><h3>Falta ligar</h3>') && !github.includes('data-id="ligado:github"'));
+  assert.deepEqual([...github.matchAll(/<li class="ft" data-id="falta:([a-z-]+)"><span class="lt-nome">(.*?)<\/span>/g)].map((m) => [m[1], m[2]]), [['alertas-de-biblioteca', 'Alertas de biblioteca'], ['alertas-de-segredo', 'Alertas de segredo']]);
+  assert.equal(vezes(github, 'O que falta: os alertas não estão ligados no repositório do sistema no GitHub'), 2);
+  assert.ok(github.includes('<summary>Como ligar</summary>') && github.includes('Dependabot alerts') && github.includes('<b>Feito isso, peça</b> <span class="frase">“Ronda, ligue os alertas do GitHub.”</span>'));
+  assert.doesNotMatch(fim, /st-vulneravel|st-suspeitas|st-aviso|<details[^>]*\sopen/);
   // A que não se aplica e a ainda não verificada não viram sugestão.
   assert.doesNotMatch(fim, /visto de fora|ligado no provedor/);
 
@@ -426,11 +483,16 @@ test('as sugestões do fim da aba: a receita conhecida desligada vira uma linha 
   assert.deepEqual(s.conexoes.conectadas.map((c) => c.id), ['auditoria-de-pacotes']);
   assert.ok(!s.conexoes.sugestoes.some((x) => x.nome === 'Histórico do git'));
   assert.equal(s.numeros.vulnerabilidades, 3);
-  aba = secao(paginaDaSituacao(s), 'conexoes');
-  assert.ok(!aba.includes(`id="achado-${chave}"`) && secao(paginaDaSituacao(s), 'painel').includes(`id="achado-${chave}"`));
+  html = paginaDaSituacao(s);
+  aba = secao(html, 'conexoes');
+  assert.ok(!aba.includes(`id="achado-${chave}"`) && secao(html, 'painel').includes(`id="achado-${chave}"`));
+  assert.deepEqual(servicos(html).map((x) => [x[0], x[1]]), [['este-computador', '1 ligada · 1 vulnerabilidade aberta'], ['github', 'nada ligado ainda · falta um passo antes']]);
+  assert.ok(!doServico(html, 'este-computador').includes('Histórico do git'));
   // O que está gravado em .ronda/ das receitas conhecidas não mudou de formato.
   assert.deepEqual(Object.keys(lerConexoes(join(p.dados, 'conexoes.json'))['alertas-de-segredo']!).sort(), ['estado', 'motivo', 'visto_em']);
 });
+
+
 
 test('as abas vazias dizem isso numa frase: sem conexão verificada e sem nenhuma fechada, sem número no rótulo e sem parecer erro', () => {
   const p = projeto();
@@ -469,30 +531,37 @@ test('as abas vazias dizem isso numa frase: sem conexão verificada e sem nenhum
   assert.ok(secao(nada, 'painel').includes('O Ronda ainda não inspecionou este sistema.'));
 });
 
-test('o que a leitura disse, em frases curtas e sem id de achado; e o que virou vulnerabilidade, uma vez por achado', () => {
+test('os números de uma leitura, no singular e no plural e sem id de achado; e o que virou vulnerabilidade, uma vez por achado', () => {
   const base = { em: agora.toISOString(), fonte: 'teste' };
-  const bibliotecas: Leitura = {
-    ...base,
-    tipo: 'bibliotecas',
-    alertas: [
-      { pacote: 'leitor-de-imagem', versao: '2.1.0', id: 'GHSA-xxxx-yyyy-zzzz', alcance: 'alcanca', achado: 'F-001' },
-      { pacote: 'leitor-de-imagem', versao: '2.1.0', id: 'GHSA-aaaa-bbbb-cccc', alcance: 'alcanca', achado: 'F-001' },
-      { pacote: 'ferramenta-de-teste', alcance: 'sem-alcance', porque: 'só roda nos testes' },
-    ],
-  };
-  assert.deepEqual(fatosDaLeitura(bibliotecas), ['3 alertas abertos', '2 alcançam o seu sistema', '1 ficou só contado, com o porquê']);
+  const numeros = (l: Leitura) => numerosDaLeitura(l).map((n) => `${n.valor} ${n.rotulo}`);
+  const alerta = { pacote: 'leitor-de-imagem', versao: '2.1.0', id: 'GHSA-xxxx-yyyy-zzzz', alcance: 'alcanca' as const, achado: 'F-001' };
+  const bibliotecas: Leitura = { ...base, tipo: 'bibliotecas', alertas: [alerta, { ...alerta, id: 'GHSA-aaaa-bbbb-cccc' }, { pacote: 'ferramenta-de-teste', alcance: 'sem-alcance', porque: 'só roda nos testes' }] };
+  assert.deepEqual(numeros(bibliotecas), ['3 alertas abertos', '2 alcançam o seu sistema']);
   assert.deepEqual(achadosDaLeitura(bibliotecas), [{ achado: 'F-001', origem: ['leitor-de-imagem 2.1.0 (GHSA-xxxx-yyyy-zzzz)', 'leitor-de-imagem 2.1.0 (GHSA-aaaa-bbbb-cccc)'] }]);
-  assert.deepEqual(fatosDaLeitura({ ...base, tipo: 'bibliotecas', alertas: [] }), ['Nenhum alerta aberto']);
-  const segredos: Leitura = { ...base, tipo: 'segredos', segredos: [{ tipo: 'chave do meio de pagamento', arquivo: 'config/pagamento.js', valido: 'sim', achado: 'F-002' }, { tipo: 'senha de exemplo', valido: 'nao', porque: 'é o valor de exemplo' }] };
-  assert.deepEqual(fatosDaLeitura(segredos), ['2 chaves ou senhas encontradas', '1 virou vulnerabilidade', '1 ainda vale, segundo a fonte', '1 ficou só contada, com o porquê']);
+  assert.deepEqual(numeros({ ...base, tipo: 'bibliotecas', alertas: [alerta, { pacote: 'leitor-de-planilha', alcance: 'a-avaliar' }] }), ['2 alertas abertos', '1 alcança o seu sistema', '1 por avaliar']);
+  assert.deepEqual(numeros({ ...base, tipo: 'bibliotecas', alertas: [{ pacote: 'ferramenta-de-teste', alcance: 'sem-alcance', porque: 'só roda nos testes' }] }), ['1 alerta aberto', '0 alcançam o seu sistema']);
+  assert.deepEqual(numeros({ ...base, tipo: 'bibliotecas', alertas: [] }), ['0 alertas abertos']);
+  const chave = { tipo: 'chave do meio de pagamento', arquivo: 'config/pagamento.js', valido: 'sim' as const, achado: 'F-002' };
+  const segredos: Leitura = { ...base, tipo: 'segredos', segredos: [chave, { tipo: 'senha de exemplo', valido: 'nao', porque: 'é o valor de exemplo' }] };
+  assert.deepEqual(numeros(segredos), ['2 chaves ou senhas encontradas', '1 virou vulnerabilidade', '1 ainda vale, segundo a fonte']);
   assert.deepEqual(achadosDaLeitura(segredos), [{ achado: 'F-002', origem: ['chave do meio de pagamento, em config/pagamento.js'] }]);
+  // Com uma só, tudo no singular: "1 chave ou senha encontrada", nunca "1 chaves ou senhas encontradas".
+  assert.deepEqual(numeros({ ...base, tipo: 'segredos', segredos: [chave] }), ['1 chave ou senha encontrada', '1 virou vulnerabilidade', '1 ainda vale, segundo a fonte']);
+  assert.deepEqual(numeros({ ...base, tipo: 'segredos', segredos: [chave, { ...chave, arquivo: 'config/outro.js', achado: 'F-005' }] }), ['2 chaves ou senhas encontradas', '2 viraram vulnerabilidade', '2 ainda valem, segundo a fonte']);
+  assert.deepEqual(numeros({ ...base, tipo: 'segredos', segredos: [] }), ['0 chaves ou senhas encontradas']);
   const ar: Leitura = { ...base, tipo: 'ar', pode_escrever: false, comparado: '3 tabelas e 2 funções', itens: [{ nome: 'pedidos', tipo: 'tabela', diferenca: 'difere', nota: 'a proteção está desligada no ar', achado: 'F-003' }] };
-  assert.deepEqual(fatosDaLeitura(ar), ['Comparado com o repositório: 3 tabelas e 2 funções', '1 está diferente no ar']);
-  assert.deepEqual(fatosDaLeitura({ ...ar, itens: [] }), ['Comparado com o repositório: 3 tabelas e 2 funções', 'o que está no ar bate com o repositório']);
+  assert.deepEqual(numeros(ar), ['1 diferença entre o ar e o repositório']);
+  assert.deepEqual(numeros({ ...ar, itens: [...ar.itens, { nome: 'chave de envio', tipo: 'configuração', diferenca: 'so-no-provedor', nota: 'só existe no painel' }, { nome: 'tabela sem proteção', tipo: 'aviso', diferenca: 'aviso', nota: 'o provedor avisa' }, { nome: 'outra', tipo: 'tabela', diferenca: 'so-no-ar', nota: 'não está no repositório' }] }), ['2 diferenças entre o ar e o repositório', '1 configuração só no painel do provedor', '1 aviso de segurança do provedor']);
+  assert.deepEqual(numeros({ ...ar, itens: [] }), ['0 diferenças entre o ar e o repositório']);
   const fora: Leitura = { ...base, tipo: 'fora', endereco: 'http://127.0.0.1:56380', requisicoes: 9, itens: [{ nome: '/copia.sql', resultado: 'exposto', nota: 'responde com o conteúdo', achado: 'F-004' }, { nome: 'cabeçalhos', resultado: 'ok', nota: 'a página manda os quatro' }] };
-  assert.deepEqual(fatosDaLeitura(fora), ['9 requisições ao seu sistema (o teto é 30)', '1 coisa exposta']);
+  assert.deepEqual(numeros(fora), ['1 coisa exposta', '9 requisições ao seu sistema']);
+  assert.deepEqual(numeros({ ...fora, requisicoes: 1, itens: [...fora.itens, { nome: '/painel', resultado: 'exposto', nota: 'abre sem login' }] }), ['2 coisas expostas', '1 requisição ao seu sistema']);
   assert.deepEqual(achadosDaLeitura(fora), [{ achado: 'F-004', origem: ['/copia.sql: responde com o conteúdo'] }]);
-  for (const l of [bibliotecas, segredos, ar, fora]) assert.doesNotMatch(fatosDaLeitura(l).join(' '), /F-\d{3}/);
+  // Nunca mais de três números por leitura, e nenhum id de achado no rótulo.
+  for (const l of [bibliotecas, segredos, ar, fora]) {
+    assert.ok(numerosDaLeitura(l).length <= 3);
+    assert.doesNotMatch(numeros(l).join(' '), /F-\d{3}/);
+  }
 });
 
 test('o painel ao vivo: a atualização mantém o elemento que é o alvo do endereço, a rolagem e o foco', () => {

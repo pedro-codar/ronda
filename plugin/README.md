@@ -75,10 +75,11 @@ alguma parte depende do que está ligado fora do repositório, e "Nenhuma vulner
 encontrada" só com todas conferidas. Cada
 vulnerabilidade e cada suspeita traz a frase pronta para pedir ao Claude Code. Quando o Ronda cria contas de teste no
 sistema, o painel mostra "Contas de teste criadas pelo Ronda", com as que continuam lá e as já apagadas. Quando um
-número de uma conexão sai do normal, uma faixa no topo da aba Painel diz qual, com o link para a conexão. A aba
-**Conexões** mostra só o que está conectado, um grupo por conexão ([As conexões](#as-conexões)): os números que você
-aprovou ver, de segurança e de saúde do sistema, e as vulnerabilidades que vieram dela, cada uma com o cartão
-completo: é dali que você pede o conserto. A aba **Fechadas** responde quais correções estão guardadas por um teste
+número de uma conexão sai do normal, uma faixa no topo da aba Painel diz qual, com o link para a linha dele. A aba
+**Conexões** tem um cartão por serviço (o GitHub, o provedor do banco, a hospedagem), fechado, com o que está ligado
+e o que falta ligar dentro dele ([As conexões](#as-conexões)): os números que você aprovou ver, de segurança e de
+saúde do sistema, e as vulnerabilidades que vieram de cada leitura, cada uma com o cartão completo: é dali que você
+pede o conserto. A aba **Fechadas** responde quais correções estão guardadas por um teste
 automático no projeto e quais podem ser desfeitas sem ninguém perceber: primeiro as que ficaram sem teste, com a
 frase pronta para pedir o teste, depois as protegidas. Na aba Painel, cada uma das outras duas tem uma linha de
 resumo que leva até ela. A vulnerabilidade que veio de uma conexão não se repete na lista da área (lá fica uma
@@ -131,7 +132,7 @@ Depois, pelo painel ou na conversa:
 
 - "Ronda, corrija a vulnerabilidade F-001": o conserto no código, do jeito que o projeto trabalha;
 - "Ronda, corrija as vulnerabilidades que vieram da conexão Supabase" (ou de outra): o conserto das que uma conexão
-  trouxe, a frase de cada grupo da aba Conexões;
+  trouxe, a frase de cada leitura da aba Conexões;
 - "Ronda, comprove a suspeita F-002": a comprovação que faltava;
 - "Ronda, revise o que mudou": a revisão só do que mudou desde a inspeção;
 - "Ronda, conecte o Supabase" (ou a Vercel, a Cloudflare, o serviço que o seu sistema usa): o Ronda vê se consegue
@@ -185,14 +186,20 @@ Como funciona:
 - **A leitura vale por sete dias.** Depois disso o painel mostra o selo "leitura antiga": os números continuam lá,
   com a data, até você pedir "Ronda, leia as conexões".
 
-**No painel, a aba Conexões** mostra só o que está conectado, um grupo por conexão. Fechado: o selo (vulnerabilidades
-em aberto, fora do normal, dentro do normal ou leitura antiga), o nome, até três números e há quanto tempo foi lido.
-Aberto: os sinais de "Segurança e abuso" em cima e os de "Saúde do sistema" embaixo, cada um com o valor e a faixa
-normal ao lado; depois, as vulnerabilidades que vieram daquela conexão, cada uma com o cartão completo (gravidade,
-risco, como corrigir e a frase pronta) e a frase para pedir o conserto de todas de uma vez. O grupo com algo fora do
-normal ou com vulnerabilidade em aberto já vem aberto. No fim da aba, as tecnologias que o seu sistema usa e ainda
-não estão conectadas, cada uma com a frase para pedir: "pronta para conectar" é só a que o Claude conseguiu ler; nas
-outras, o que falta.
+**No painel, a aba Conexões** tem um cartão por serviço, todos fechados. Fechado, uma linha: a logo, o nome do
+serviço, a situação em poucas palavras ("1 ligada · faltam 2 · 1 vulnerabilidade aberta") e um selo só (vulnerabilidade
+crítica, alta ou aberta; fora do normal; dentro do normal; falta ligar; ou leitura antiga). Aberto, dois blocos. **Ligado**: uma linha
+por leitura (o nome, há quanto tempo foi lida e até três números), que abre para os sinais de "Segurança e abuso" em
+cima e os de "Saúde do sistema" embaixo, cada um com o valor e a faixa normal ao lado, e para as vulnerabilidades
+que vieram dali, cada uma com o cartão completo (gravidade, risco, como corrigir e a frase pronta) e a frase para
+pedir o conserto de todas de uma vez. **Falta ligar**: o que falta, em uma frase, e a frase para pedir. Os cartões
+vêm na ordem do que pede atenção: com vulnerabilidade aberta, com número fora do normal, e os normais. No fim, em
+"Dá para conectar", mais leves, os serviços que o seu sistema usa e ainda não têm nada ligado: "dá para conectar
+agora" é só o que o Claude conseguiu ler; nos outros, o que falta. As logos são desenhos embutidos na página (do
+projeto Simple Icons, em domínio público; o serviço sem logo aparece com a inicial do nome): nada é buscado na
+internet. A leitura do histórico do git fica no cartão do serviço onde o seu repositório está hospedado (o GitHub,
+por exemplo, lido do git deste computador, sem rede), e o cartão do provedor leva o nome e a logo dele quando o
+Claude sabe qual é.
 
 ### As leituras que a inspeção já faz sozinha
 
@@ -219,7 +226,7 @@ Seis conexões vêm prontas, e o Claude cuida delas na inspeção, sem perguntar
 - **A visão de fora é pouca e pública:** só no seu sistema, só com o seu sim, só leituras sem conta, no máximo 30
   requisições, nada de força bruta, de adivinhar caminho em massa nem de carga.
 - **Conexão desligada não é defeito.** Não baixa nota nenhuma (o Ronda não tem nota). Ela não aparece entre as
-  conectadas: fica no fim da aba Conexões, com o que falta e o que **você** faz para ligar, com a frase pronta
+  leituras ligadas: fica em "Falta ligar", no cartão do serviço dela, com o que falta e o que **você** faz para ligar, com a frase pronta
   ("Ronda, ligue os alertas do GitHub"). O Ronda não cria conta, não aceita termo, não instala nada e não muda
   configuração do seu repositório.
 - **O Claude descobre sozinho o que está ligado** e não pergunta nada. Uma leitura vale por sete dias: a inspeção

@@ -114,6 +114,11 @@ interface LeituraGuardada {
    * por arquivo, os nomes citados, como posições em `nomes`. Mudou o conjunto (partes.json), é lido de novo.
    */
   citacoes?: { de: string; nomes: string[]; arquivos: Record<string, number[]> };
+  /**
+   * Onde o repositório está hospedado: o nome do serviço que quem perguntou reconheceu no endereço do remoto (null: o
+   * endereço existe e não é de um serviço conhecido). O endereço em si nunca é guardado: pode trazer usuário e senha.
+   */
+  hospedagem?: { servico: string | null };
 }
 
 /** Quem guarda, de um comando para o outro, o que cada esquema do ar cita (as consultas com a memória do projeto). */
@@ -133,7 +138,7 @@ export function lerLeituraDoGit(arquivo: string): LeituraGuardada | undefined {
   try {
     const g = JSON.parse(readFileSync(arquivo, 'utf8')) as unknown;
     if (!ehObjeto(g) || g.versao !== VERSAO_DA_LEITURA_DO_GIT) return undefined;
-    const { chave, prefixo, objetos, desconhecidos, historia, arquivos, caminhos, mudancas, citacoes } = g;
+    const { chave, prefixo, objetos, desconhecidos, historia, arquivos, caminhos, mudancas, citacoes, hospedagem } = g;
     // Sem o HEAD na chave, a memória não teria como saber que ele mudou.
     if (!ehObjeto(chave) || typeof chave.raiz !== 'string' || !ehId(chave.producao) || !ehObjeto(chave.nomes) || !Object.hasOwn(chave.nomes, 'HEAD')) return undefined;
     if (!Object.entries(chave.nomes).every(([n, id]) => linhaSegura(n) && n !== '' && (id === null || ehId(id)))) return undefined;
@@ -151,6 +156,7 @@ export function lerLeituraDoGit(arquivo: string): LeituraGuardada | undefined {
       const quantos = citacoes.nomes.length;
       if (!Object.values(citacoes.arquivos).every((l) => Array.isArray(l) && l.every((i) => Number.isInteger(i) && i >= 0 && i < quantos))) return undefined;
     }
+    if (hospedagem !== undefined && !(ehObjeto(hospedagem) && (hospedagem.servico === null || (typeof hospedagem.servico === 'string' && hospedagem.servico.length <= 60 && linhaSegura(hospedagem.servico))))) return undefined;
     return g as unknown as LeituraGuardada;
   } catch {
     return undefined;
@@ -222,6 +228,25 @@ export class ConsultasAoGit implements MemoriaDasCitacoes {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Onde o repositório está hospedado, pelo endereço do remoto no git local (sem rede): `reconhecer` recebe o endereço e
+   * devolve o nome do serviço. Com a memória em dia, a resposta guardada vale e o git não é chamado; só o nome do
+   * serviço vai para o arquivo. O que o git não respondeu (sem remoto, sem git) não é guardado como certo.
+   */
+  hospedagem(remoto: string | undefined, reconhecer: (endereco: string) => string | undefined): string | undefined {
+    const m = this.#memoria;
+    if (this.reaproveitou && m?.guardada.hospedagem) return m.guardada.hospedagem.servico ?? undefined;
+    this.processos++;
+    const endereco = enderecoDoRemoto(this.git, remoto);
+    if (!endereco) return undefined;
+    const servico = reconhecer(endereco);
+    if (m) {
+      m.guardada.hospedagem = { servico: servico ?? null };
+      m.mudou = true;
+    }
+    return servico;
   }
 
   /** O que cada esquema do ar cita, guardado por uma montagem anterior para este mesmo conjunto de nomes. */
@@ -868,6 +893,19 @@ export function sinaisDoRepositorio(topo: string, projeto: string = topo): Sinal
     }
   }
   return out;
+}
+
+/**
+ * O endereço de um remoto, como o git local o guarda (um processo, sem rede): o do remoto dito, o do origin ou o do
+ * primeiro. Fica só na memória de quem perguntou: pode trazer usuário e senha, e não é para gravar nem mostrar.
+ */
+export function enderecoDoRemoto(git: Git, remoto?: string): string | undefined {
+  const linhas = (tenta(git, ['config', '--get-regexp', '^remote\\..*\\.url$']) ?? '').split(/\r?\n/);
+  const remotos = linhas.flatMap((l) => {
+    const m = /^remote\.(.+)\.url\s+(\S.*)$/.exec(l.trim());
+    return m ? [{ nome: m[1]!, endereco: m[2]!.trim() }] : [];
+  });
+  return (remotos.find((r) => r.nome === remoto) ?? remotos.find((r) => r.nome === 'origin') ?? remotos[0])?.endereco;
 }
 
 /** O remoto do projeto: origin, ou o único (ou o primeiro). */
