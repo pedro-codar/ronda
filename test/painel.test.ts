@@ -102,7 +102,7 @@ test('os três cartões, o aviso das correções fora do ar, o status de cada á
   // A área sem achados em aberto diz que nada foi encontrado, não que nada exista; e o rodapé diz o limite.
   assert.doesNotMatch(html, /Sem vulnerabilidades/);
   assert.match(AVISO_DO_LIMITE, /não garante que o sistema esteja livre de vulnerabilidades: uma área sem achados quer dizer que nada foi encontrado, não que nada exista\./);
-  assert.match(html, /<footer class="pequeno"><p class="limite">O Ronda aponta as vulnerabilidades que encontrou nas partes que inspecionou, [^<]+ serviços de terceiros podem trazer riscos que ele não viu\.<\/p>Gerado pelo Ronda 1\.0\.0 em /);
+  assert.match(html, /<footer class="pequeno"><p class="limite">O Ronda aponta as vulnerabilidades que encontrou nas partes que inspecionou, [^<]+ serviços de terceiros podem trazer riscos que ele não viu\.<\/p><p class="pe-nota">Este painel é só de consulta: as correções e as inspeções são feitas pelo Claude Code\.<\/p>Gerado pelo Ronda 1\.0\.0\. Esta página fica só nesta máquina\.<\/footer>/);
   // Os quatro cartões numa linha: comprovadas ao vivo, confirmadas pelo código, suspeitas e o sistema conferido.
   assert.equal((html.match(/<div class="numero">/g) ?? []).length, 4);
   assert.match(html, /<div class="numero"><b>50%<\/b><span>sistema conferido<\/span><div class="trilho"><div class="cheio" style="width:50%"><\/div><\/div><span>2 de 4 partes do sistema<\/span><\/div>/);

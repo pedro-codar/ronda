@@ -153,8 +153,8 @@ Ele justifica uma suspeita só **com evidência do que ele indica no sistema**. 
 - **O sinal de saúde** (espaço, lentidão, publicação que falhou) quase nunca é vulnerabilidade: é aviso, e ponto.
 
 O achado que nasceu de uma leitura é citado na leitura seguinte (`"achados": [{ "achado": "F-NNN", "origem": "o que
-a fonte mostrou", "sinal": "<id do sinal>" }]`): o cartão dele passa a aparecer na leitura da conexão, com a frase de
-conserto. Como toda leitura substitui a anterior, cite de novo os achados que continuam valendo.
+a fonte mostrou", "sinal": "<id do sinal>" }]`): o cartão dele passa a aparecer no topo do cartão do serviço, na aba
+Conexões, dizendo de qual leitura veio e o que a fonte apontou, com a frase de conserto. Como toda leitura substitui a anterior, cite de novo os achados que continuam valendo.
 
 ## Desconectar: "Ronda, desconecte o Supabase"
 
@@ -189,7 +189,7 @@ contagens. No painel, cada uma fica no cartão do serviço dela (as duas de aler
 pacotes, em "Este computador"; o histórico do git, no serviço onde o repositório está hospedado, que o Ronda lê
 sozinho do git local: "GitHub", "GitLab" e, sem remoto conhecido, "Repositório"; o provedor, no cartão com o nome
 dele, que é você quem diz, ou em "Provedor do sistema" quando não se sabe qual é; a visão de fora, em "Site
-publicado"): a que está ligada e lida, como uma linha de "Ligado"; a desligada, em "Falta ligar", com o que falta e
+publicado"): a que está ligada e lida, como uma caixa de "Leituras ligadas"; a desligada, em "Falta ligar", com o que falta e
 o passo para ligar; a que não se aplica não aparece.
 
 | Conexão | O que você lê, e com o quê | O que vira |
@@ -300,8 +300,9 @@ o passo para ligar; a que não se aplica não aparece.
   completo e a frase para pedir o conserto ali mesmo. Elas não se repetem na lista das áreas da aba "Painel" (a
   área guarda uma linha que leva até lá), e o placar do topo continua contando todas.
 - **"Ronda, leia a conexão Supabase"**: a leitura daquela conexão, agora, mesmo que a anterior ainda valha.
-- **"Ronda, corrija as vulnerabilidades que vieram da conexão Supabase"** (a frase de cada grupo da aba Conexões): o
-  conserto de sempre (o `SKILL.md`, "O conserto"), só das vulnerabilidades em aberto que aquela conexão trouxe. O
+- **"Ronda, corrija as vulnerabilidades que vieram da conexão Supabase"** (a frase do cartão do serviço, na aba
+  Conexões; quando mais de uma leitura do serviço trouxe vulnerabilidade, "... que vieram das conexões A e B"): o
+  conserto de sempre (o `SKILL.md`, "O conserto"), só das vulnerabilidades em aberto que aquela conexão trouxe (ou aquelas). O
   `ronda conexao` mostra os achados de cada conexão lida.
 - **"Ronda, desconecte o Supabase"**: a seção "Desconectar".
 - **"Ronda, o que dá para conectar no meu sistema?"**: a seção "Sugerir".

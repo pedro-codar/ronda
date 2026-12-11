@@ -2,8 +2,9 @@
 //   - o arquivo (.ronda/dados/situacao.html, fora do git do projeto, porque mostra vulnerabilidades), que é o painel
 //     de todo dia: sem script, a CSP não deixa carregar nem rodar nada. A pessoa o deixa aberto numa aba do navegador
 //     e ele se recarrega sozinho de 5 em 5 minutos (um <meta http-equiv="refresh">, que não é script e não pede nada
-//     à CSP). No topo, "Atualizado em 10/12/2026 às 14:32": a hora em que o arquivo foi gravado
-//     (src/painel/arquivo.ts). Aqui cada aba é um arquivo (ARQUIVO_DA_ABA), pelo motivo abaixo;
+//     à CSP). No topo, uma linha só e discreta: "Atualizado em 10/12/2026 às 14:32 · recarrega sozinha a cada 5
+//     minutos" (a hora em que o arquivo foi gravado, src/painel/arquivo.ts) e a última inspeção. Aqui cada aba é um
+//     arquivo (ARQUIVO_DA_ABA), pelo motivo abaixo;
 //   - a cópia para enviar (um arquivo só, com as três abas dentro e sem recarga), para quem não está nesta máquina.
 //     É a página sem modo nenhum, a "foto" das versões anteriores;
 //   - ao vivo, servida pelo painel ao vivo (src/painel/servidor.ts), para acompanhar uma inspeção em andamento: a
@@ -11,7 +12,9 @@
 //     leitura do ar), o botão "Atualizar agora" e um script pequeno servido pelo próprio servidor (script-src
 //     'self'), que busca o ar ao abrir e de 15 em 15 minutos e troca o conteúdo (#conteudo).
 //
-// De cima para baixo: o cabeçalho (o projeto, a última inspeção e o que está no ar) e, logo abaixo, três abas:
+// De cima para baixo: o cabeçalho (o projeto e a linha do "Atualizado em"; o que está no ar só aparece no topo quando
+// o painel NÃO o reflete) e, logo abaixo, três abas. O que é de sempre (o que está no ar e de onde vem, que o painel é
+// só de consulta, o que a recarga faz) fica no rodapé, em letra pequena:
 //   - Painel (a que abre): os avisos, só quando existem (entre eles, as correções que ainda não estão no ar); a linha
 //     da autorização, só enquanto falta o sim; os quatro cartões (comprovadas ao vivo, confirmadas pelo código,
 //     suspeitas, sistema conferido); o placar das abertas por gravidade, com o que define cada uma num balão de CSS (o
@@ -22,12 +25,15 @@
 //     vulnerabilidades da inspeção; a que veio de uma conexão deixa na área só uma linha, que leva à aba Conexões;
 //   - Conexões: um cartão por serviço (GitHub, o provedor do banco, a hospedagem, este computador, o site publicado),
 //     que abre e fecha (<details>, sem script) e vem sempre fechado. Fechado, uma linha: a logo do serviço (SVG em
-//     linha, só enfeite), o nome, a frase de situação e um selo só. Aberto, dois blocos: "Ligado", uma linha por
-//     leitura (o nome, "lido há X" e até três números), que abre para os sinais em dois blocos (segurança e abuso;
-//     saúde do sistema), cada um com o valor e a faixa normal ao lado, e para as vulnerabilidades que vieram dela,
-//     cada uma com o cartão completo (o mesmo das áreas, uma vez só na página) e a frase para pedir o conserto dali
-//     mesmo; e "Falta ligar", com o que falta em uma frase e a frase para pedir a ligação. Um número aparece uma vez:
-//     o que está na linha não volta no detalhe. A ordem dos cartões: com vulnerabilidade aberta, com sinal fora do
+//     linha, só enfeite), o nome, quantas leituras estão ligadas e quantas faltam, e um selo só, que diz a situação.
+//     Aberto, segue o padrão de uma área da aba Painel (o mesmo componente, blocoDeVulnerabilidades): primeiro, só
+//     quando há, "Vulnerabilidades (N)" com as que as leituras do serviço trouxeram, cada uma com o cartão completo (o
+//     mesmo das áreas, uma vez só na página), que diz de qual leitura veio e o que a fonte apontou, e, no fim, a frase
+//     para pedir o conserto delas; depois "Leituras ligadas", uma caixa por leitura (o nome, "lido há X" e até três
+//     números), que abre para os sinais em dois blocos (segurança e abuso; saúde do sistema), cada um com o valor e a
+//     faixa normal ao lado; e "Falta ligar", com o que falta em uma frase e a frase para pedir a ligação. Um número
+//     aparece uma vez: o que está na linha não volta no detalhe, e o que o cartão da vulnerabilidade diz não volta na
+//     linha da leitura. A ordem dos cartões: com vulnerabilidade aberta, com sinal fora do
 //     normal, ligado e normal; os serviços sem nada ligado ficam no fim, em "Dá para conectar", mais leves. Na aba
 //     Painel, uma faixa no topo mostra os sinais fora do normal, só quando há, cada um com o link para a linha dele;
 //   - Fechadas: quais correções estão guardadas por um teste automático e quais podem ser desfeitas sem ninguém ver.
@@ -49,11 +55,11 @@
 // "vulnerabilidade" e "comprovação". O mapa do negócio e o aprendizado continuam em .ronda/, fora da página.
 import { DANGERS, O_QUE_DEFINE_A_GRAVIDADE } from '../achados.ts';
 import { fraseDoErro } from '../atualizacao.ts';
-import { DIAS_DA_LEITURA, idDoServico, PEDIDO_DAS_CONEXOES, PEDIDO_DAS_SUGESTOES } from '../conexoes.ts';
+import { idDoServico, PEDIDO_DAS_CONEXOES, PEDIDO_DAS_SUGESTOES } from '../conexoes.ts';
 import { mascarar } from '../guard.ts';
 import { ROTULO_DA_REGRA } from '../negocio.ts';
 import { NOME_DO_TIPO, SINAIS_A_VISTA, TIPOS_DE_SINAL } from '../sinais.ts';
-import { ehVulnerabilidadeAberta, ROTULO_DO_STATUS, type AchadoNoPainel, type AreaNoPainel, type ConexaoNoPainel, type FechadaNoPainel, type SeloDoServico, type ServicoNoPainel, type SinalNoPainel, type Situacao, type SugestaoNoPainel } from './dados.ts';
+import { ROTULO_DO_STATUS, type AchadoNoPainel, type AreaNoPainel, type ConexaoNoPainel, type FechadaNoPainel, type SeloDoServico, type ServicoNoPainel, type SinalNoPainel, type Situacao, type SugestaoNoPainel } from './dados.ts';
 import { inicialDoServico, logoDoServico } from './logos.ts';
 
 export const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -113,8 +119,12 @@ function provaGravada(a: AchadoNoPainel): string {
     .join('');
 }
 
-function pedido(frase: string, rotulo = 'Peça ao Claude Code'): string {
-  return `<div class="pedido"><b>${esc(rotulo)}</b> <span class="frase">“${texto(frase)}”</span></div>`;
+/**
+ * A frase pronta para copiar. A caixa é a do pedido principal (corrigir, inspecionar, autorizar); `leve` é a linha
+ * discreta, sem caixa, do pedido que acompanha uma linha (ligar o que falta, ler de novo).
+ */
+function pedido(frase: string, rotulo = 'Peça ao Claude Code', leve = false): string {
+  return `<div class="pedido${leve ? ' leve' : ''}"><b>${esc(rotulo)}</b> <span class="frase">“${texto(frase)}”</span></div>`;
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -147,12 +157,28 @@ export const ABA_ABERTA = '(aba aberta)';
 // ---------------------------------------------------------------------------------------------------------
 // As áreas
 
-function vulnerabilidade(a: AchadoNoPainel): string {
+/** De onde veio a vulnerabilidade que uma conexão trouxe: as leituras do serviço, e o que a fonte apontou. */
+interface Origem {
+  leituras: readonly string[];
+  fonte: readonly string[];
+}
+
+/** "A", "A e B", "A, B e C". */
+const emLista = (xs: readonly string[]): string => (xs.length < 2 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} e ${xs.at(-1)}`);
+
+/** No detalhe do cartão que está na aba Conexões: de qual leitura veio e o que a fonte apontou. */
+function veioDe(a: AchadoNoPainel, o?: Origem): string {
+  if (!o) return '';
+  return `<div data-id="veio-de:${esc(a.id)}"><div class="rotulo">Veio de: ${texto(emLista(o.leituras))}</div>${o.fonte.length ? `<div>A fonte apontou: ${o.fonte.map(texto).join('; ')}</div>` : ''}</div>`;
+}
+
+function vulnerabilidade(a: AchadoNoPainel, origem?: Origem): string {
   const estado = a.publicacao === 'aguardando' ? 'corrigida no código, aguardando publicação' : a.publicacao === 'aguardando-banco' ? 'corrigida no código e no site, aguardando a publicação do banco' : a.publicacao === 'publicada' ? 'corrigida no ar, falta refazer a comprovação' : '';
   const andamento = !estado && a.consertoEmAndamento;
   return `<details class="item" id="${ancoraDoAchado(a.id)}" data-id="achado:${esc(a.id)}">
     <summary><span class="sev s-${a.perigo ?? 'sem'}">${esc(GRAVIDADE[a.perigo ?? ''] ?? 'Sem gravidade')}</span><span class="titulo">${texto(a.titulo)}</span><span class="pequeno">${esc(COMO_FOI[a.nivel] ?? a.nivel)}${estado ? ` · ${esc(estado)}` : ''}</span>${andamento ? `<span class="chip-velha">${esc(CONSERTO_EM_ANDAMENTO)}</span>` : ''}<span class="fid">${esc(a.id)}</span></summary>
     <div class="corpo">
+      ${veioDe(a, origem)}
       ${a.descricao ? `<div><div class="rotulo">Descrição</div><div>${texto(a.descricao)}</div></div>` : ''}
       ${a.risco ? `<div><div class="rotulo">Risco</div><div>${texto(a.risco)}</div></div>` : ''}
       ${a.corrigir ? `<div><div class="rotulo">Como corrigir</div><div>${texto(a.corrigir)}</div></div>` : ''}
@@ -170,10 +196,11 @@ function vulnerabilidade(a: AchadoNoPainel): string {
   </details>`;
 }
 
-function suspeita(a: AchadoNoPainel): string {
+function suspeita(a: AchadoNoPainel, origem?: Origem): string {
   return `<details class="item susp" id="${ancoraDoAchado(a.id)}" data-id="achado:${esc(a.id)}">
     <summary><span class="sev-susp">Suspeita</span><span class="titulo">${texto(a.titulo)}</span>${a.perigo ? `<span class="pequeno">gravidade provável: ${esc((GRAVIDADE[a.perigo] ?? '').toLowerCase())}</span>` : ''}<span class="fid">${esc(a.id)}</span></summary>
     <div class="corpo">
+      ${veioDe(a, origem)}
       ${a.motivo ? `<div><div class="rotulo">Por que ainda é suspeita</div><div>${texto(a.motivo)}</div></div>` : ''}
       ${a.descricao ? `<div><div class="rotulo">O que o código mostra</div><div>${texto(a.descricao)}</div></div>` : ''}
       ${a.risco ? `<div><div class="rotulo">Risco, se for confirmada</div><div>${texto(a.risco)}</div></div>` : ''}
@@ -216,6 +243,20 @@ function linhaDasConexoes(a: AreaNoPainel, deFora: readonly AchadoNoPainel[]): s
   }</span><span class="ir">Ver na aba Conexões</span></a>`;
 }
 
+/**
+ * O bloco das vulnerabilidades de um cartão aberto: o título com a conta, a linha discreta com a contagem por nível e
+ * os cartões; depois, o das suspeitas. É o mesmo na área (aba Painel) e no serviço (aba Conexões): quem alterna entre
+ * as duas abas vê a mesma tela. No serviço, cada cartão diz de qual leitura veio (`origem`).
+ */
+function blocoDeVulnerabilidades(vulns: readonly AchadoNoPainel[], susps: readonly AchadoNoPainel[], origem: (a: AchadoNoPainel) => Origem | undefined = () => undefined): string {
+  return [
+    vulns.length ? `<h3>Vulnerabilidades (${vulns.length})</h3><p class="pequeno">${esc(niveisDaArea(vulns))}</p>${vulns.map((a) => vulnerabilidade(a, origem(a))).join('\n')}` : '',
+    susps.length ? `<h3>Suspeitas (${susps.length})</h3><p class="pequeno">O código indica, mas ainda falta comprovar. Não entram na contagem de vulnerabilidades.</p>${susps.map((a) => suspeita(a, origem(a))).join('\n')}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n      ');
+}
+
 function area(a: AreaNoPainel): string {
   // Na área ficam os cartões do que a inspeção encontrou; o que veio de uma conexão tem o cartão na aba Conexões.
   const vulns = a.vulnerabilidades.filter((f) => !f.conexao);
@@ -252,8 +293,7 @@ function area(a: AreaNoPainel): string {
       ${a.descricao ? `<p class="explica">${texto(a.descricao)}</p>` : ''}
       ${a.atores.length ? `<p class="pequeno">Quem usa: ${a.atores.map(texto).join(', ')}.</p>` : ''}
       ${a.regras.length ? `<ul class="regras">${a.regras.map((r) => `<li class="regra r-${r.estado}"><span class="marca" title="${esc(ROTULO_DA_REGRA[r.estado].toLowerCase())}">${MARCA_DA_REGRA[r.estado]}</span><span>${texto(r.texto)}</span></li>`).join('')}</ul>` : ''}
-      ${vulns.length ? `<h3>Vulnerabilidades (${vulns.length})</h3><p class="pequeno">${esc(niveisDaArea(vulns))}</p>${vulns.map(vulnerabilidade).join('\n')}` : ''}
-      ${susps.length ? `<h3>Suspeitas (${susps.length})</h3><p class="pequeno">O código indica, mas ainda falta comprovar. Não entram na contagem de vulnerabilidades.</p>${susps.map(suspeita).join('\n')}` : ''}
+      ${blocoDeVulnerabilidades(vulns, susps)}
       ${!a.vulnerabilidades.length && !a.suspeitas.length ? `<p class="pequeno">${vazio}</p>` : ''}
       ${linhaDasConexoes(a, deFora)}
       ${blocoSemVer}
@@ -269,8 +309,6 @@ export const TITULO_DAS_CONEXOES = 'Conexões';
 export const INTRO_DAS_CONEXOES =
   'Uma conexão é a leitura que o Ronda faz, pelo Claude Code, de um serviço que o seu sistema usa (o banco, a hospedagem, a proteção na borda, o GitHub): só leitura, com o acesso que você já tem. De cada uma você escolhe os números que quer ver aqui, de segurança e de saúde do sistema, e o Ronda avisa quando um deles sai do normal.';
 export const NENHUMA_CONEXAO = 'Nenhuma conexão ainda.';
-/** O critério do selo "leitura antiga", dito na aba. */
-export const O_QUE_E_LEITURA_ANTIGA = `Leitura antiga é a que tem ${DIAS_DA_LEITURA} dias ou mais.`;
 /** O título da parte de baixo da aba: os serviços que ainda não têm nada ligado. */
 export const TITULO_DO_QUE_DA_PARA_CONECTAR = 'Dá para conectar';
 export const TITULO_DO_FORA_DO_NORMAL = 'Fora do normal';
@@ -331,16 +369,18 @@ function faixaDoForaDoNormal(c: Situacao['conexoes'] | undefined): string {
     .join('')}</ul><span class="pequeno">${esc(FORA_DO_NORMAL_NAO_E_VULNERABILIDADE)}</span></div>`;
 }
 
+/** Uma frase pronta dentro de uma linha discreta de texto: o rótulo e a frase, que se seleciona inteira com um clique. */
+const fraseNaLinha = (rotulo: string, frase: string): string => `${esc(rotulo)} <span class="frase">“${texto(frase)}”</span>`;
+
 /**
- * Uma vulnerabilidade na leitura que a trouxe. Em aberto, é o cartão completo (o mesmo componente das áreas), com o
- * que a fonte disse dela logo abaixo; na leitura que só repete um achado de outra, um link para o cartão. A já
- * fechada leva à linha dela na aba Fechadas.
+ * Uma vulnerabilidade que a leitura citou e que não tem o cartão no serviço dela: a que tem o cartão no serviço de
+ * outra conexão (um link para ele), a já fechada (leva à linha dela na aba Fechadas) e a que não está mais em aberto.
+ * A que tem o cartão no próprio serviço não entra aqui: o cartão, no topo do serviço, diz de qual leitura veio.
  */
-function vulnerabilidadeDaConexao(v: ConexaoNoPainel['vulnerabilidades'][number]): string {
+function vulnerabilidadeCitada(v: ConexaoNoPainel['vulnerabilidades'][number]): string {
   const rotulo = `<span class="fid">${esc(v.id)}</span>${v.titulo ? ` ${texto(v.titulo)}` : ''}`;
   const origem = v.origem.length ? ` <span class="pequeno">· ${v.origem.map(texto).join('; ')}</span>` : '';
-  if (v.cartao) return `<li class="cx-cartao">${v.cartao.nivel === 'suspeita forte' ? suspeita(v.cartao) : vulnerabilidade(v.cartao)}${v.origem.length ? `<div class="pequeno cx-origem">O que a fonte disse: ${v.origem.map(texto).join('; ')}</div>` : ''}</li>`;
-  if (v.onde === 'conexoes') return `<li><a href="#${ancoraDoAchado(v.id)}">${rotulo}</a> <span class="pequeno">· ${v.cartaoEm ? `o cartão dela está em “${texto(v.cartaoEm.nome)}”, nesta aba` : 'o cartão dela está nesta aba'}</span>${origem}</li>`;
+  if (v.onde === 'conexoes') return `<li><a href="#${ancoraDoAchado(v.id)}">${rotulo}</a> <span class="pequeno">· ${v.cartaoEm ? `o cartão dela está em “${texto(v.cartaoEm.servico.nome)}”, nesta aba` : 'o cartão dela está nesta aba'}</span>${origem}</li>`;
   if (v.onde === 'fechadas') return `<li><a href="#${ancoraDaFechada(v.id)}">${rotulo}</a> <span class="pequeno">· já fechada</span>${origem}</li>`;
   return `<li>${rotulo} <span class="pequeno">· não está mais em aberto</span>${origem}</li>`;
 }
@@ -369,36 +409,35 @@ function logo(nome: string): string {
   return `<span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"${l.traco ? ' fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"' : ' fill="currentColor"'}><path d="${l.d}"/></svg></span>`;
 }
 
-/** O que a linha de uma leitura diz abaixo do nome: quando foi lida e, em palavras com a cor do estado, o que pede atenção. */
+/**
+ * O que a linha de uma leitura diz abaixo do nome: quando foi lida e, em palavras com a cor do estado, o que pede
+ * atenção dentro dela. A vulnerabilidade que ela trouxe não entra: o cartão, no topo do serviço, diz de onde veio.
+ */
 function situacaoDaLeitura(x: ConexaoNoPainel): string {
   const quando = x.lidaEm && x.dias !== undefined ? `<span title="${esc(dataBr(x.lidaEm))}">${esc(lidoHa(x.dias))}</span>` : '';
-  const estado =
-    x.selo === 'vulnerabilidades'
-      ? `<span class="e-vuln">${x.abertas === 1 ? 'vulnerabilidade aberta' : 'vulnerabilidades abertas'}</span>${x.foraDoNormal ? ` · <span class="e-fora">${esc(foraDoNormal(x.foraDoNormal))}</span>` : ''}`
-      : x.selo === 'fora'
-        ? `<span class="e-fora">${esc(foraDoNormal(x.foraDoNormal))}</span>`
-        : x.selo === 'nao-leu'
-          ? 'a última leitura não deu certo'
-          : x.selo === 'nao-lida'
-            ? 'ainda não lida'
-            : x.selo === 'sem-base'
-              ? 'ainda sem base de comparação'
-              : '';
+  const estado = x.foraDoNormal
+    ? `<span class="e-fora">${esc(foraDoNormal(x.foraDoNormal))}</span>`
+    : x.selo === 'nao-leu'
+      ? 'a última leitura não deu certo'
+      : x.selo === 'nao-lida'
+        ? 'ainda não lida'
+        : x.selo === 'sem-base'
+          ? 'ainda sem base de comparação'
+          : '';
   // A leitura que não deu certo já diz que os números são velhos: "leitura antiga" seria repetir.
   const antiga = x.antiga && x.selo !== 'nao-leu' ? 'leitura antiga' : '';
   return [quando, estado, antiga].filter(Boolean).join(' · ');
 }
 
 /**
- * Uma leitura ligada, dentro do cartão do serviço: uma linha que abre e fecha. Fechada: o nome, quando foi lida e até
- * três números, em colunas alinhadas com as outras linhas. Aberta: os sinais com a faixa normal (segurança em cima,
- * saúde embaixo; até SINAIS_A_VISTA à vista, o resto atrás de "ver todos"), os cartões das vulnerabilidades que vieram
- * dela e a frase para pedir o conserto. Cada número aparece uma vez: os da linha que são sinais somem quando ela abre,
- * porque a tabela dos sinais os mostra com a faixa normal.
+ * Uma leitura ligada, dentro do cartão do serviço: uma caixa com a mesma borda dos cartões de vulnerabilidade.
+ * Fechada: o nome, quando foi lida e até três números, em colunas alinhadas com as outras leituras. Aberta: os sinais
+ * com a faixa normal (segurança em cima, saúde embaixo; até SINAIS_A_VISTA à vista, o resto atrás de "ver todos"), o
+ * que ficou só contado e o que mais a leitura tem a dizer. Cada número aparece uma vez: os da linha que são sinais
+ * somem quando ela abre, porque a tabela dos sinais os mostra com a faixa normal. A leitura que não tem nada além da
+ * linha não abre: é uma caixa sem a seta. `noCartao` são os achados com o cartão no topo deste serviço.
  */
-function leitura(x: ConexaoNoPainel): string {
-  const cartoes = x.vulnerabilidades.flatMap((v) => (v.cartao ? [v.cartao] : []));
-  const emAberto = cartoes.filter(ehVulnerabilidadeAberta);
+function leitura(x: ConexaoNoPainel, noCartao: ReadonlySet<string>): string {
   const numeros = x.numeros.length
     ? `<span class="lt-nums${x.sinais.length ? ' na-tabela' : ''}">${x.numeros.map((n) => `<span class="lt-num${n.fora ? ' fora' : ''}"><b>${esc(n.valor)}</b> <span>${texto(n.rotulo)}</span></span>`).join('')}</span>`
     : '';
@@ -408,39 +447,37 @@ function leitura(x: ConexaoNoPainel): string {
   const sinais = x.sinais.length
     ? `${blocosDeSinais(x.sinais.filter((s) => aVista.has(s.id)), x.id)}${resto.length ? `<details class="tecnico ver-todos" data-id="ver-todos:${esc(x.id)}"${resto.some((s) => s.situacao === 'fora') ? ' open' : ''}><summary>Ver todos os ${x.sinais.length} sinais (mais ${resto.length})</summary><div class="cx-resto">${blocosDeSinais(resto, x.id)}</div></details>` : ''}`
     : '';
-  const soSuspeitas = x.vulnerabilidades.length > 0 && x.vulnerabilidades.every((v) => v.cartao?.nivel === 'suspeita forte');
-  const titulo = soSuspeitas ? (x.vulnerabilidades.length === 1 ? 'Suspeita que veio daqui' : 'Suspeitas que vieram daqui') : x.vulnerabilidades.length === 1 ? 'Vulnerabilidade que veio daqui' : 'Vulnerabilidades que vieram daqui';
-  const resolver = x.pedidoDeConserto ? `<div class="resolver" data-id="resolver:${esc(x.id)}">${pedido(x.pedidoDeConserto, emAberto.length === 1 ? 'Para corrigir, peça' : `Para corrigir as ${emAberto.length} de uma vez, peça`)}</div>` : '';
-  const vulns = x.vulnerabilidades.length ? `<div class="cx-vulns"><h4>${titulo}</h4><ul class="lista">${x.vulnerabilidades.map(vulnerabilidadeDaConexao).join('\n')}</ul>${resolver}</div>` : '';
+  const outras = x.vulnerabilidades.filter((v) => !noCartao.has(v.id));
+  const citadas = outras.length ? `<ul class="lista cx-vulns" data-id="citadas:${esc(x.id)}">${outras.map(vulnerabilidadeCitada).join('\n')}</ul>` : '';
   const contados = x.contados.length ? `<details class="tecnico contados" data-id="contados:${esc(x.id)}"><summary>O que ficou só contado (${x.contados.length}), com o porquê</summary><ul class="lista">${x.contados.map((c) => `<li>${texto(c)}</li>`).join('')}</ul></details>` : '';
   const falha = x.falha ? `<p class="lt-nota" data-id="falha:${esc(x.id)}">A última tentativa de leitura, em ${esc(dia(x.falha.em))}, não deu certo: ${texto(x.falha.motivo.replace(/[.\s]+$/, ''))}.${x.lidaEm ? ` Os números são da leitura anterior, de ${esc(dia(x.lidaEm))}.` : ''}</p>` : '';
-  const semLeitura = !x.lidaEm && !x.falha ? `<p class="pequeno">Esta conexão ainda não foi lida.${x.conhecida ? ` ${texto(x.destrava)}` : ''}</p>` : '';
+  // O que a linha não diz e a pessoa pode querer saber: o que foi comparado, com o que a sessão lê e quem aprovou a lista.
   const sobre = [
-    x.lidaEm ? `Lida em ${esc(dataBr(x.lidaEm))}.` : '',
     x.comparado ? `Comparado com o repositório: ${texto(x.comparado)}.` : '',
-    x.le ? `Lê com: ${texto(x.le)}.` : '',
     x.podeEscrever ? 'O que foi usado para ler também consegue escrever no provedor: o Ronda usou só as leituras e não alterou nada no ar.' : '',
+    x.le ? `Lê com: ${texto(x.le)}.` : '',
     x.aprovada ? `Lista de sinais aprovada por ${texto(x.aprovada.por)} em ${esc(dia(x.aprovada.em))}.` : '',
-    x.conhecida ? '' : `Para ler de novo: <span class="frase">“${texto(x.pedido)}”</span>`,
-    x.conhecida ? '' : `Para tirar esta conexão: <span class="frase">“${texto(x.pedidoDeDesconectar)}”</span>`,
   ].filter(Boolean);
+  const pedidos = x.conhecida ? '' : `<p class="pequeno" data-id="pedidos:${esc(x.id)}">${fraseNaLinha(x.lidaEm ? 'Para ler de novo, peça' : 'Para ler, peça', x.pedido)} · ${fraseNaLinha('Para tirar esta conexão, peça', x.pedidoDeDesconectar)}</p>`;
+  const corpo = `${falha}${sinais}${citadas}${contados}${sobre.length ? `<p class="pequeno" data-id="sobre:${esc(x.id)}">${sobre.join(' ')}</p>` : ''}${pedidos}`;
   const situacao = situacaoDaLeitura(x);
+  const linha = `<span class="lt-cab"><span class="lt-nome">${texto(x.leitura)}</span>${situacao ? `<span class="lt-sub">${situacao}</span>` : ''}</span>${numeros}`;
+  if (!corpo) return `<div class="lt" id="${ancoraDaConexao(x.id)}" data-id="conexao:${esc(x.id)}"><div class="lt-linha">${linha}</div></div>`;
   return `<details class="lt" id="${ancoraDaConexao(x.id)}" data-id="conexao:${esc(x.id)}">
-    <summary><span class="lt-cab"><span class="lt-nome">${texto(x.leitura)}</span>${situacao ? `<span class="lt-sub">${situacao}</span>` : ''}</span>${numeros}</summary>
+    <summary>${linha}</summary>
     <div class="lt-corpo">
-      ${falha}${semLeitura}${sinais}${vulns}${contados}
-      <details class="tecnico sobre" data-id="sobre:${esc(x.id)}"><summary>Sobre esta leitura</summary><div class="tecnico-corpo">${sobre.map((s) => `<div>${s}</div>`).join('')}</div></details>
+      ${corpo}
     </div>
   </details>`;
 }
 
 /** Uma linha de "Falta ligar": o que é, o que falta em uma frase e a frase para pedir a ligação. */
 function faltaLigar(s: SugestaoNoPainel): string {
-  const oQue = s.detalhe ? `<span class="ft-oque">${s.pronta ? 'O Ronda já conseguiu ler: ' : 'O que falta: '}${texto(s.detalhe)}</span>` : '';
+  const oQue = s.detalhe ? `<span class="ft-oque">${texto(s.detalhe)}</span>` : '';
   const ligar = s.ligar ? `<details class="tecnico" data-id="como-ligar:${esc(s.id)}"><summary>Como ligar</summary><div class="tecnico-corpo">${s.serve ? `<div>Para que serve: ${texto(s.serve)}</div>` : ''}<div>${texto(s.ligar)}</div></div></details>` : '';
   // A sugestão que é o próprio serviço não repete o nome dele: a linha fica só com o que falta e a frase.
   const nome = s.servico.id === idDoServico(s.nome) ? '' : `<span class="lt-nome">${texto(s.leitura)}</span>`;
-  return `<li class="ft${nome ? '' : ' so'}" data-id="falta:${esc(s.id)}">${nome}<div class="ft-corpo">${oQue}${pedido(s.pedido, s.pronta ? 'Para conectar, peça' : 'Feito isso, peça')}${ligar}</div></li>`;
+  return `<li class="ft${nome ? '' : ' so'}" data-id="falta:${esc(s.id)}">${nome}<div class="ft-corpo">${oQue}${pedido(s.pedido, s.pronta ? 'Para conectar, peça' : 'Feito isso, peça', true)}${ligar}</div></li>`;
 }
 
 /** O selo do cartão de um serviço, como a pessoa lê, e a cor dele: só a vulnerabilidade, o fora do normal e o normal têm cor. */
@@ -465,50 +502,58 @@ export const fraseComDestaque = (frase: string): string => esc(frase).replace(/(
 export const seloDaVulnerabilidade = (s: Pick<ServicoNoPainel, 'abertas' | 'criticas' | 'altas'>): string =>
   s.criticas ? 'Vulnerabilidade crítica' : s.altas ? 'Vulnerabilidade alta' : s.abertas === 1 ? 'Vulnerabilidade aberta' : 'Vulnerabilidades abertas';
 
-/** A frase de situação do cartão de um serviço: quantas leituras estão ligadas, quantas faltam e o que pede atenção. */
+/**
+ * A frase do cartão de um serviço: quantas leituras estão ligadas e quantas faltam. O estado quem diz é o selo, ao
+ * lado: a frase só acrescenta o que ele não diz (quantas vulnerabilidades, quando é mais de uma; o sinal fora do
+ * normal que o selo da vulnerabilidade encobre, ou quantos são, quando é mais de um; de quando é a leitura antiga; e,
+ * no serviço sem nada ligado, que dá para conectar agora). Pode sair vazia.
+ */
 export function fraseDoServico(s: ServicoNoPainel): string {
   const ligadas = s.ligadas.length;
-  if (!ligadas) return `nada ligado ainda · ${s.falta.some((f) => f.pronta) ? 'dá para conectar agora' : 'falta um passo antes'}`;
+  if (!ligadas) return s.falta.some((f) => f.pronta) ? 'dá para conectar agora' : '';
   // O que falta ligar vem dito por extenso ("faltam 2"): ninguém precisa fazer a conta de "1 de 3".
   const faltam = s.falta.length;
   const conta = `${plural(ligadas, 'ligada', 'ligadas')}${faltam ? ` · ${faltam === 1 ? 'falta 1' : `faltam ${faltam}`}` : ''}`;
-  const fora = s.foraDoNormal ? plural(s.foraDoNormal, 'sinal fora do normal', 'sinais fora do normal') : '';
+  const sinais = plural(s.foraDoNormal, 'sinal fora do normal', 'sinais fora do normal');
   const antiga = s.ligadas.find((c) => c.antiga);
-  // A gravidade de uma só está no selo; de várias, a frase diz quantas são as mais graves.
-  const graves = s.abertas > 1 ? (s.criticas ? plural(s.criticas, 'crítica', 'críticas') : s.altas ? plural(s.altas, 'alta', 'altas') : '') : '';
-  const estado =
+  // A gravidade de uma só está no selo; de várias, a frase diz quantas são e quantas são as mais graves.
+  const graves = s.criticas ? plural(s.criticas, 'crítica', 'críticas') : s.altas ? plural(s.altas, 'alta', 'altas') : '';
+  const mais =
     s.selo === 'vulnerabilidades'
-      ? [`${plural(s.abertas, 'vulnerabilidade aberta', 'vulnerabilidades abertas')}${graves ? ` (${graves})` : ''}`, fora].filter(Boolean).join(' · ')
+      ? [s.abertas > 1 ? `${s.abertas} vulnerabilidades abertas${graves ? ` (${graves})` : ''}` : '', s.foraDoNormal ? sinais : ''].filter(Boolean).join(' · ')
       : s.selo === 'fora'
-        ? fora
-        : s.selo === 'nao-leu'
-          ? 'a última leitura não deu certo'
-          : s.selo === 'antiga'
-            ? antiga?.dias !== undefined
-              ? `leitura de ${antiga.dias} dias atrás`
-              : ''
-            : s.selo === 'nao-lida'
-              ? 'à espera da primeira leitura'
-              : s.selo === 'sem-base'
-                ? 'ainda sem base de comparação'
-                : ligadas === 1
-                  ? 'dentro do normal'
-                  : 'tudo dentro do normal';
-  return [conta, estado].filter(Boolean).join(' · ');
+        ? s.foraDoNormal > 1
+          ? sinais
+          : ''
+        : s.selo === 'antiga' && antiga?.dias !== undefined
+          ? `leitura de ${antiga.dias} dias atrás`
+          : '';
+  return [conta, mais].filter(Boolean).join(' · ');
 }
 
+/** Os títulos dos dois blocos do serviço aberto, no mesmo estilo dos títulos de dentro de uma área. */
+export const TITULO_DAS_LEITURAS = 'Leituras ligadas';
+export const TITULO_DO_QUE_FALTA = 'Falta ligar';
+
 /**
- * O cartão de um serviço: fechado, uma linha só (a logo, o nome, a frase de situação e um selo). Aberto, dois blocos
- * com título: "Ligado" (uma linha por leitura, que abre para o detalhe) e "Falta ligar" (o que falta e a frase para
- * pedir). Vem sempre fechado.
+ * O cartão de um serviço: fechado, uma linha só (a logo, o nome, a frase e um selo). Aberto, segue o padrão de uma área
+ * da aba Painel: primeiro o bloco das vulnerabilidades que as leituras dele trouxeram (o mesmo componente da área, com
+ * a frase para pedir a correção no fim), só quando há; depois "Leituras ligadas" (uma caixa por leitura) e "Falta
+ * ligar" (o que falta e a frase para pedir). Vem sempre fechado.
  */
 function servico(s: ServicoNoPainel): string {
   const selo = s.selo === 'vulnerabilidades' ? seloDaVulnerabilidade(s) : ROTULO_DO_SERVICO[s.selo];
-  const ligado = s.ligadas.length ? `<div class="svc-bloco" data-id="ligado:${esc(s.id)}"><h3>Ligado</h3>${s.ligadas.map(leitura).join('\n')}</div>` : '';
-  const falta = s.falta.length ? `<div class="svc-bloco" data-id="falta-ligar:${esc(s.id)}"><h3>Falta ligar</h3><ul class="faltas">${s.falta.map(faltaLigar).join('')}</ul></div>` : '';
+  const frase = fraseDoServico(s);
+  const origem = new Map<string, Origem>(s.vulnerabilidades.map((v) => [v.cartao.id, { leituras: v.leituras, fonte: v.fonte }]));
+  const cartoes = s.vulnerabilidades.map((v) => v.cartao);
+  const vulns = blocoDeVulnerabilidades(cartoes.filter((a) => a.nivel !== 'suspeita forte'), cartoes.filter((a) => a.nivel === 'suspeita forte'), (a) => origem.get(a.id));
+  const noCartao = new Set(origem.keys());
+  const ligado = s.ligadas.length ? `<div class="svc-bloco" data-id="ligado:${esc(s.id)}"><h3>${esc(TITULO_DAS_LEITURAS)}</h3>${s.ligadas.map((x) => leitura(x, noCartao)).join('\n')}</div>` : '';
+  const falta = s.falta.length ? `<div class="svc-bloco" data-id="falta-ligar:${esc(s.id)}">${s.ligadas.length ? `<h3>${esc(TITULO_DO_QUE_FALTA)}</h3>` : ''}<ul class="faltas">${s.falta.map(faltaLigar).join('')}</ul></div>` : '';
   return `<details class="svc${s.ligadas.length ? '' : ' leve'}" id="${ancoraDoServico(s.id)}" data-id="servico:${esc(s.id)}">
-    <summary>${logo(s.nome)}<span class="svc-meio"><span class="svc-nome">${texto(s.nome)}</span><span class="svc-frase">${fraseComDestaque(fraseDoServico(s))}</span></span><span class="status ${CLASSE_DO_SERVICO[s.selo]}">${esc(selo)}</span></summary>
-    <div class="svc-corpo">
+    <summary>${logo(s.nome)}<span class="svc-meio"><span class="svc-nome">${texto(s.nome)}</span>${frase ? `<span class="svc-frase">${fraseComDestaque(frase)}</span>` : ''}</span><span class="status ${CLASSE_DO_SERVICO[s.selo]}">${esc(selo)}</span></summary>
+    <div class="area-corpo svc-corpo">
+      ${vulns}${s.pedidoDeConserto ? `\n      ${pedido(s.pedidoDeConserto)}` : ''}
       ${ligado}${falta}
     </div>
   </details>`;
@@ -516,27 +561,25 @@ function servico(s: ServicoNoPainel): string {
 
 /**
  * A aba Conexões: um cartão por serviço, todos fechados. Primeiro os serviços com algo ligado (o que pede atenção na
- * frente); depois, em "Dá para conectar", mais leves, os que ainda não têm nada ligado. Com serviço ligado, a aba não
- * explica o que é uma conexão: a tela já mostra. Sem nenhum, explica em duas linhas e diz como pedir.
+ * frente); depois, em "Dá para conectar", mais leves, os que ainda não têm nada ligado; no fim, uma linha discreta com
+ * as duas frases da aba. Com serviço ligado, a aba não explica o que é uma conexão: a tela já mostra. Sem nenhum,
+ * explica em duas linhas e diz como pedir.
  */
 function abaDasConexoes(c: Situacao['conexoes'] | undefined): string {
   const servicos = c?.servicos ?? [];
   const ligados = servicos.filter((s) => s.ligadas.length);
   const porLigar = servicos.filter((s) => !s.ligadas.length);
-  const notas = [ligados.some((s) => s.foraDoNormal) ? FORA_DO_NORMAL_NAO_E_VULNERABILIDADE : '', ligados.some((s) => s.ligadas.some((x) => x.antiga)) ? O_QUE_E_LEITURA_ANTIGA : ''].filter(Boolean).join(' ');
+  const pe = [ligados.length ? fraseNaLinha('Para ler todas de novo, peça', FRASES.conexoes) : '', fraseNaLinha(ligados.length || porLigar.length ? 'Para saber o que mais dá para conectar, peça' : 'Para saber o que dá para conectar neste sistema, peça', FRASES.sugestoes)].filter(Boolean).join(' · ');
   return `<section class="secao secao-b conexoes" id="conexoes" data-id="conexoes" tabindex="-1" aria-labelledby="t-conexoes">
     <h2 id="t-conexoes">${esc(TITULO_DAS_CONEXOES)}</h2>
     ${
       ligados.length
-        ? `<div class="svcs" data-id="servicos">${ligados.map(servico).join('\n')}</div>
-    <div class="cx-pe">${notas ? `<p class="pequeno">${esc(notas)}</p>` : ''}${pedido(FRASES.conexoes, 'Para ler todas de novo, peça')}</div>`
+        ? `<div class="svcs" data-id="servicos">${ligados.map(servico).join('\n')}</div>${ligados.some((s) => s.foraDoNormal) ? `\n    <p class="pequeno cx-nota">${esc(FORA_DO_NORMAL_NAO_E_VULNERABILIDADE)}</p>` : ''}`
         : `<p class="explica">${esc(INTRO_DAS_CONEXOES)}</p>
     <p class="vazio">${esc(NENHUMA_CONEXAO)} Para conectar um serviço, peça pelo nome dele ao Claude Code, por exemplo: <span class="frase">“Ronda, conecte o banco de dados.”</span> O Ronda vê se consegue ler, propõe os números e só grava depois do seu sim.</p>`
     }
-    <div class="grupo sugestoes" data-id="sugestoes">
-      ${porLigar.length ? `<h3>${esc(TITULO_DO_QUE_DA_PARA_CONECTAR)}</h3><div class="svcs">${porLigar.map(servico).join('\n')}</div>` : ''}
-      ${pedido(FRASES.sugestoes, porLigar.length ? 'Para saber o que mais dá para conectar, peça' : 'Para saber o que dá para conectar neste sistema, peça')}
-    </div>
+    ${porLigar.length ? `<div class="grupo sugestoes" data-id="sugestoes"><h3>${esc(TITULO_DO_QUE_DA_PARA_CONECTAR)}</h3><div class="svcs">${porLigar.map(servico).join('\n')}</div></div>` : ''}
+    <p class="pequeno cx-pe" data-id="pedidos-das-conexoes">${pe}</p>
   </section>`;
 }
 
@@ -705,19 +748,28 @@ function ondeEstaoAsAbertas(s: Situacao): string {
   return `<p class="pequeno onde-estao" data-id="onde-estao">${frase}</p>`;
 }
 
-function cabecalhoDoAr(s: Situacao, aoVivo: boolean): string {
+/**
+ * No rodapé, quando o painel reflete o que está no ar: quando o ar foi lido e publicado, e de onde vem (um detalhe que
+ * abre). É o caso de sempre, por isso não fica no topo. Ao vivo, a linha de cima já diz "Reflete o que está no ar".
+ */
+function rodapeDoAr(s: Situacao, aoVivo: boolean): string {
   const c = s.ar.codigo;
-  if (c?.origem === 'producao') {
-    const deOnde = `<details class="de-onde"><summary>de onde vem</summary>${texto(s.ar.frase)}</details>`;
-    // Ao vivo, a linha de cima já diz "Reflete o que está no ar".
-    if (aoVivo) return `<div class="ar">${s.ar.publicadoEm ? `Versão publicada em ${esc(dataBr(s.ar.publicadoEm))}. ` : ''}${deOnde}</div>`;
-    // No arquivo, o "Atualizado em" do topo é a hora da gravação; quando o ar foi lido pela última vez fica dito aqui.
-    const lido = c.fetch_ok_em ?? c.lido_em;
-    const quando = [lido ? `lido em ${esc(dataBr(lido))}` : '', s.ar.publicadoEm ? `publicado em ${esc(dataBr(s.ar.publicadoEm))}` : ''].filter(Boolean).join(', ');
-    return `<div class="ar">Reflete o que está no ar${quando ? ` (${quando})` : ''}. ${deOnde}</div>`;
-  }
-  return `<p class="ar">${texto(s.ar.frase)}</p>`;
+  if (c?.origem !== 'producao') return '';
+  const deOnde = `<details class="de-onde"><summary>de onde vem</summary>${texto(s.ar.frase)}</details>`;
+  if (aoVivo) return `<div class="ar" data-id="no-ar">${s.ar.publicadoEm ? `Versão publicada em ${esc(dataBr(s.ar.publicadoEm))}. ` : ''}${deOnde}</div>`;
+  // No arquivo, o "Atualizado em" do topo é a hora da gravação; quando o ar foi lido pela última vez fica dito aqui.
+  const lido = c.fetch_ok_em ?? c.lido_em;
+  const quando = [lido ? `lido em ${esc(dataBr(lido))}` : '', s.ar.publicadoEm ? `publicado em ${esc(dataBr(s.ar.publicadoEm))}` : ''].filter(Boolean).join(', ');
+  return `<div class="ar" data-id="no-ar">Reflete o que está no ar${quando ? ` (${quando})` : ''}. ${deOnde}</div>`;
 }
+
+/** No topo, só quando o painel NÃO reflete o que está no ar (foi lido da pasta, sem produção): a frase que diz por quê. */
+function avisoDoAr(s: Situacao): string {
+  return s.ar.codigo?.origem === 'producao' ? '' : `<p class="ar" data-id="no-ar">${texto(s.ar.frase)}</p>`;
+}
+
+/** A última inspeção, numa linha discreta do topo. */
+const ultimaInspecao = (s: Situacao): string => (s.ultimaInspecao ? `Última inspeção em ${esc(dataBr(s.ultimaInspecao))}` : 'Ainda sem inspeção');
 
 /** O pedido para abrir o painel (o arquivo) e o pedido para acompanhar ao vivo: só este sobe o servidor. */
 export const PEDIDO_DO_PAINEL = 'abre o painel do Ronda';
@@ -733,18 +785,21 @@ export const RECARGA_DO_ARQUIVO_S = 300;
  */
 export const metaDaRecarga = (aba: Aba): string => `<meta http-equiv="refresh" content="${RECARGA_DO_ARQUIVO_S}; url=${ARQUIVO_DA_ABA[aba]}">`;
 
-/** O que o arquivo diz de si, logo abaixo do "Atualizado em", e o que a cópia para enviar diz. */
-export const COMO_O_ARQUIVO_SE_ATUALIZA = `Esta página se recarrega sozinha a cada ${RECARGA_DO_ARQUIVO_S / 60} minutos e continua na mesma aba. Na recarga, os cartões abertos se fecham.`;
-export const COPIA_PARA_ENVIAR = 'Esta é uma cópia do painel num arquivo só, feita para enviar: ela não se atualiza sozinha.';
+/** O que o arquivo diz de si, ao lado do "Atualizado em", e o que a cópia para enviar diz. */
+export const COMO_O_ARQUIVO_SE_ATUALIZA = `recarrega sozinha a cada ${RECARGA_DO_ARQUIVO_S / 60} minutos`;
+export const COPIA_PARA_ENVIAR = 'cópia para enviar, não se atualiza sozinha';
+/** No rodapé de toda forma do painel, e o que o arquivo que se recarrega acrescenta. */
+export const SO_DE_CONSULTA = 'Este painel é só de consulta: as correções e as inspeções são feitas pelo Claude Code.';
+export const NA_RECARGA = `Na recarga, os cartões abertos se fecham. Para acompanhar uma inspeção ao vivo, peça ao Claude “${PEDIDO_AO_VIVO}”.`;
 
 /**
- * O destaque do topo, fora do ao vivo: quando o arquivo foi gravado e, no painel em arquivo, como ele se atualiza e
- * como acompanhar ao vivo; na cópia para enviar, que ela não se atualiza.
+ * A linha do topo, fora do ao vivo, uma só e discreta: quando o arquivo foi gravado, como ele se atualiza (ou que é a
+ * cópia para enviar) e a última inspeção. O erro da última leitura do ar, quando há, vem na mesma linha, com o peso
+ * do texto comum. O resto do que o topo dizia (só de consulta, o que a recarga faz, o que está no ar) está no rodapé.
  */
 function destaqueDoArquivo(s: Situacao, arquivo?: Aba): string {
   const e = s.atualizacao.erro;
-  const comoSeAtualiza = arquivo ? `${esc(COMO_O_ARQUIVO_SE_ATUALIZA)} Para acompanhar uma inspeção ao vivo, peça ao Claude “${esc(PEDIDO_AO_VIVO)}”.` : esc(COPIA_PARA_ENVIAR);
-  return `<p class="foto" data-id="atualizado"><b>${esc(atualizadoEm(s.geradoEm))}</b>${e ? ` · ${texto(fraseDoErro(e))}` : ''}<br><span class="pequeno">${comoSeAtualiza}</span></p>`;
+  return `<p class="pequeno atualizado" data-id="atualizado">${esc(atualizadoEm(s.geradoEm))} · ${esc(arquivo ? COMO_O_ARQUIVO_SE_ATUALIZA : COPIA_PARA_ENVIAR)} · ${ultimaInspecao(s)}${e ? ` · <span class="atualizado-erro">${texto(fraseDoErro(e))}</span>` : ''}</p>`;
 }
 
 /**
@@ -800,7 +855,7 @@ const CSS = `
   @media (max-width:560px) { .grav:nth-child(odd) .balao { left:0; right:auto; } .grav:nth-child(even) .balao { left:auto; right:0; } }
   .publicacao { font-size:13px; color:var(--cinza-t); border-left:3px solid var(--borda); padding:2px 10px; }
   .areas { display:flex; flex-direction:column; gap:8px; }
-  .foto { margin-top:6px; background:var(--aviso); border:1px solid var(--borda); border-radius:8px; padding:6px 10px; font-size:14px; }
+  .atualizado { margin-top:2px; } .atualizado-erro { color:var(--texto); }
   .vivo { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; margin-top:4px; font-size:13px; color:var(--apagado); }
   .vivo-estado.vivo-erro { color:var(--texto); }
   .botao { font:inherit; font-size:13px; color:var(--destaque); background:var(--cartao); border:1px solid var(--pedido-b); border-radius:6px; padding:2px 10px; cursor:pointer; }
@@ -870,34 +925,34 @@ const CSS = `
   .svc-nome { font-size:17px; font-weight:650; overflow-wrap:anywhere; } .svc-frase { color:var(--apagado); font-size:14px; } .svc-frase b { color:var(--texto); font-weight:600; }
   details.svc.leve { background:transparent; } details.svc.leve .logo { color:var(--apagado); } details.svc.leve .svc-nome { font-weight:600; }
   .st-falta { border:1px solid var(--borda); color:var(--cinza-t); padding:0 9px; }
-  .svc-corpo { border-top:1px solid var(--borda); padding:0 18px 16px 16px; display:flex; flex-direction:column; }
-  .svc-bloco > h3, .lt-corpo h4 { margin:16px 0 2px; font-size:12px; font-weight:600; letter-spacing:.05em; text-transform:uppercase; color:var(--apagado); }
-  .svc-bloco > details.lt + details.lt, ul.faltas > li + li { border-top:1px solid var(--borda); }
-  details.lt > summary, li.ft, li.sinal { display:grid; grid-template-columns:minmax(0,5fr) minmax(0,11fr) 10px; gap:4px 20px; align-items:start; }
-  details.lt > summary { padding:10px 0; } details.lt > summary::after { grid-column:3; grid-row:1; margin-top:6px; } details.lt[open] > summary::after { margin-top:10px; }
+  .svc-corpo { padding-left:16px; padding-right:18px; }
+  .svc-bloco, ul.faltas { display:flex; flex-direction:column; gap:8px; } .svc.leve .svc-bloco { margin-top:12px; }
+  .lt, li.ft { background:var(--fundo); border:1px solid var(--borda); border-radius:10px; }
+  details.lt > summary, .lt-linha, li.ft, li.sinal { display:grid; grid-template-columns:minmax(0,5fr) minmax(0,11fr) 10px; gap:4px 20px; align-items:start; }
+  details.lt > summary, .lt-linha, li.ft { padding:11px 14px; } details.lt > summary::after { grid-column:3; grid-row:1; margin-top:6px; } details.lt[open] > summary::after { margin-top:10px; }
   .lt-cab { display:grid; gap:1px; min-width:0; } .lt-nome { font-size:15px; font-weight:600; overflow-wrap:anywhere; } .lt-sub { font-size:13px; color:var(--apagado); }
   .e-vuln { color:var(--verm-t); font-weight:600; } .e-fora, li.sinal.fora .s-valor, .lt-num.fora b, .s-estado { color:var(--ambar-t); } .e-fora, .s-estado { font-weight:600; }
   .lt-nums { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px 20px; min-width:0; }
   .lt-num { display:grid; align-content:start; min-width:0; } .lt-num b { font-size:15px; font-weight:600; } .lt-num span { font-size:13px; color:var(--apagado); overflow-wrap:anywhere; }
   details.lt[open] > summary .lt-nums.na-tabela { display:none; }
-  .lt-corpo { display:flex; flex-direction:column; gap:10px; padding:0 0 14px; } .lt-corpo h4 { margin-top:6px; }
+  .lt-corpo { display:flex; flex-direction:column; gap:10px; padding:2px 14px 12px; font-size:14px; } .lt-corpo h4 { margin:4px 0 0; font-size:14px; font-weight:700; }
   .lt-nota { border-left:3px solid var(--borda); padding:2px 10px; color:var(--cinza-t); }
   ul.sinais, ul.faltas { list-style:none; padding:0; margin:0; }
   li.sinal { padding:4px 0; align-items:baseline; } li.sinal .s-nome { overflow-wrap:anywhere; }
   .s-dados { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 20px; align-items:baseline; min-width:0; } .s-valor { font-weight:600; } .s-faixa { grid-column:2 / 4; color:var(--apagado); font-size:13px; }
   details.ver-todos { border-top:0; padding-top:0; } .cx-resto { display:grid; gap:10px; padding-top:6px; }
-  .cx-vulns { display:grid; gap:8px; } .cx-vulns > ul.lista { list-style:none; padding-left:0; margin:0; display:grid; gap:8px; } .cx-cartao { display:grid; gap:2px; } .cx-origem { padding:0; }
+  ul.cx-vulns { list-style:none; padding-left:0; margin:0; display:grid; gap:4px; }
   .cx-vulns a, ul.fech a { text-decoration:none; } .cx-vulns a:hover { text-decoration:underline; }
-  .conexoes .pedido { border:0; background:none; padding:0; border-radius:0; font-size:inherit; } .conexoes .pedido b { color:var(--apagado); font-size:13px; font-weight:400; align-self:baseline; }
+  .pedido.leve { border:0; background:none; padding:0; border-radius:0; font-size:inherit; } .pedido.leve b { color:var(--apagado); font-size:13px; font-weight:400; align-self:baseline; }
   .conexoes .st-aviso { color:var(--ambar-t); }
-  .conexoes details.tecnico { border-top:0; padding-top:0; }
-  li.ft { padding:10px 0; } li.ft.so { grid-template-columns:minmax(0,1fr); } .ft-corpo { display:grid; gap:3px; min-width:0; } .ft-oque { color:var(--cinza-t); }
-  .cx-pe { display:grid; gap:6px; } .sugestoes > h3 { color:var(--cinza-t); }
+  .lt-corpo > details.tecnico, .ft-corpo > details.tecnico { border-top:0; padding-top:0; }
+  li.ft.so { grid-template-columns:minmax(0,1fr); } .ft-corpo { display:grid; gap:3px; min-width:0; font-size:14px; } .ft-oque { display:block; color:var(--cinza-t); } .ft-oque::first-letter { text-transform:uppercase; }
+  .sugestoes > h3 { color:var(--cinza-t); }
   @media (max-width:640px) {
     details.svc > summary { grid-template-columns:auto minmax(0,1fr) 10px; padding:12px 14px 12px 12px; } details.svc > summary > .status { grid-column:2; justify-self:start; }
     details.svc > summary::after { grid-row:1; grid-column:3; } .svc-frase { flex-basis:100%; }
-    .svc-corpo { padding:0 14px 14px 12px; }
-    details.lt > summary { grid-template-columns:minmax(0,1fr) 10px; } .lt-nums { grid-column:1 / -1; grid-row:2; grid-template-columns:1fr; gap:2px; }
+    .svc-corpo { padding-left:12px; padding-right:14px; }
+    details.lt > summary, .lt-linha { grid-template-columns:minmax(0,1fr) 10px; } .lt-nums { grid-column:1 / -1; grid-row:2; grid-template-columns:1fr; gap:2px; }
     .lt-num { grid-template-columns:minmax(0,1fr) auto; gap:0 12px; align-items:baseline; } .lt-num b { order:2; text-align:right; }
     li.ft { grid-template-columns:1fr; gap:2px; } li.sinal { grid-template-columns:1fr; gap:0; padding:6px 0; } .s-dados { grid-template-columns:auto minmax(0,1fr); gap:0 12px; } .s-faixa { grid-column:2; }
   }
@@ -918,7 +973,7 @@ const CSS = `
   ul.regras { list-style:none; padding:0; margin:0; display:grid; gap:6px; } ul.regras li { display:flex; gap:10px; align-items:flex-start; }
   .marca { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:999px; font-size:12px; font-weight:800; flex:none; margin-top:1px; }
   .r-de-pe .marca { background:var(--verde-f); color:var(--verde-t); } .r-quebrada .marca { background:var(--verm-f); color:var(--verm-t); } .r-nao-testada .marca { background:var(--cinza-f); color:var(--cinza-t); }
-  footer { margin-top:20px; } .limite { font-size:12px; margin:0 0 6px; max-width:760px; }
+  footer { margin-top:20px; font-size:12px; } .limite, .pe-nota { margin:0 0 6px; max-width:760px; } footer .ar { font-size:12px; margin:0 0 6px; }
 `;
 
 /** Ao vivo: o endereço do script (relativo à página, servido pelo próprio servidor). */
@@ -978,11 +1033,9 @@ function conteudoInteiro(s: Situacao, versao: string, aoVivo: boolean, arquivo?:
       }</b><span class="pequeno">O Ronda faz poucas requisições no seu próprio sistema, só com contas que ele mesmo criar, sem apagar nada e sem tocar em dado de cliente. Você autoriza uma vez só.</span>${pedido(FRASES.autorizar, 'Envie ao Claude Code')}</div>`;
   const inicio = !s.areas.length ? `<div class="cartao"><b>O Ronda ainda não inspecionou este sistema.</b> ${pedido(FRASES.inspecionar)}</div>` : '';
   const resumos = [s.areas.length ? resumoDasConexoes(s.conexoes) : '', resumoDasFechadas(s.fechadas)].filter(Boolean).join('\n    ');
-  return `<div class="topo">
-    <p class="pequeno">${s.ultimaInspecao ? `Última inspeção em ${esc(dataBr(s.ultimaInspecao))}` : 'Ainda sem inspeção'} · Este painel é só de consulta: as correções e as inspeções são feitas pelo Claude Code.</p>
-    ${cabecalhoDoAr(s, aoVivo)}
-  </div>
-  ${abas(s, arquivo)}
+  // Ao vivo, a última inspeção fica aqui (o conteúdo é o que a atualização troca); no arquivo, ela está na linha do topo.
+  const topo = [aoVivo ? `<p class="pequeno">${ultimaInspecao(s)}</p>` : '', avisoDoAr(s)].filter(Boolean).join('\n    ');
+  return `${topo ? `<div class="topo">\n    ${topo}\n  </div>\n  ` : ''}${abas(s, arquivo)}
   <section class="secao" id="painel" data-id="painel" tabindex="-1" aria-label="Painel">
   ${faixaDoForaDoNormal(s.conexoes)}
   ${avisos}
@@ -1016,7 +1069,7 @@ function conteudoInteiro(s: Situacao, versao: string, aoVivo: boolean, arquivo?:
   </section>
   ${abaDasConexoes(s.conexoes)}
   ${abaDasFechadas(s.fechadas)}
-  <footer class="pequeno"><p class="limite">${esc(AVISO_DO_LIMITE)}</p>Gerado pelo Ronda${versao ? ` ${esc(versao.replace(/^ronda /, ''))}` : ''} em ${esc(dataBr(s.geradoEm))}. Esta página fica só nesta máquina.</footer>`;
+  <footer class="pequeno"><p class="limite">${esc(AVISO_DO_LIMITE)}</p>${rodapeDoAr(s, aoVivo)}<p class="pe-nota">${esc(SO_DE_CONSULTA)}${arquivo && !aoVivo ? ` ${esc(NA_RECARGA)}` : ''}</p>Gerado pelo Ronda${versao ? ` ${esc(versao.replace(/^ronda /, ''))}` : ''}. Esta página fica só nesta máquina.</footer>`;
 }
 
 /**

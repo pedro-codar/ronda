@@ -132,7 +132,7 @@ Depois, pelo painel ou na conversa:
 
 - "Ronda, corrija a vulnerabilidade F-001": o conserto no código, do jeito que o projeto trabalha;
 - "Ronda, corrija as vulnerabilidades que vieram da conexão Supabase" (ou de outra): o conserto das que uma conexão
-  trouxe, a frase de cada leitura da aba Conexões;
+  trouxe, a frase que fica no cartão do serviço, na aba Conexões, logo abaixo das vulnerabilidades dele;
 - "Ronda, comprove a suspeita F-002": a comprovação que faltava;
 - "Ronda, revise o que mudou": a revisão só do que mudou desde a inspeção;
 - "Ronda, conecte o Supabase" (ou a Vercel, a Cloudflare, o serviço que o seu sistema usa): o Ronda vê se consegue
@@ -187,12 +187,14 @@ Como funciona:
   com a data, até você pedir "Ronda, leia as conexões".
 
 **No painel, a aba Conexões** tem um cartão por serviço, todos fechados. Fechado, uma linha: a logo, o nome do
-serviço, a situação em poucas palavras ("1 ligada · faltam 2 · 1 vulnerabilidade aberta") e um selo só (vulnerabilidade
-crítica, alta ou aberta; fora do normal; dentro do normal; falta ligar; ou leitura antiga). Aberto, dois blocos. **Ligado**: uma linha
-por leitura (o nome, há quanto tempo foi lida e até três números), que abre para os sinais de "Segurança e abuso" em
-cima e os de "Saúde do sistema" embaixo, cada um com o valor e a faixa normal ao lado, e para as vulnerabilidades
-que vieram dali, cada uma com o cartão completo (gravidade, risco, como corrigir e a frase pronta) e a frase para
-pedir o conserto de todas de uma vez. **Falta ligar**: o que falta, em uma frase, e a frase para pedir. Os cartões
+serviço, quantas leituras estão ligadas e quantas faltam ("1 ligada · faltam 2") e um selo só, que diz a situação
+(vulnerabilidade crítica, alta ou aberta; fora do normal; dentro do normal; falta ligar; ou leitura antiga). Aberto,
+o serviço tem a mesma cara de uma área da aba Painel. Primeiro, só quando há, as **vulnerabilidades** que as leituras
+dele trouxeram: o mesmo cartão das áreas (gravidade, risco, como corrigir e a frase pronta), que diz de qual leitura
+veio e o que a fonte apontou, e, no fim, a frase para pedir o conserto de todas de uma vez. Depois, **Leituras
+ligadas**: uma caixa por leitura (o nome, há quanto tempo foi lida e até três números), que abre para os sinais de
+"Segurança e abuso" em cima e os de "Saúde do sistema" embaixo, cada um com o valor e a faixa normal ao lado. E
+**Falta ligar**: o que falta, em uma frase, e a frase para pedir. Os cartões
 vêm na ordem do que pede atenção: com vulnerabilidade aberta, com número fora do normal, e os normais. No fim, em
 "Dá para conectar", mais leves, os serviços que o seu sistema usa e ainda não têm nada ligado: "dá para conectar
 agora" é só o que o Claude conseguiu ler; nos outros, o que falta. As logos são desenhos embutidos na página (do
@@ -296,8 +298,9 @@ próprio Ronda, e aqui ele é só um arquivo: nada o executa.
 Peça ao Claude "abre o painel do Ronda". O painel é um arquivo do seu computador
 (`.ronda/dados/situacao.html`): o Claude grava o arquivo de novo e o abre no navegador. Pode deixar a aba aberta.
 
-- **Diz de quando é:** o topo traz "Atualizado em 10/12/2026 às 14:32", na hora do seu computador. É a hora em que
-  o arquivo foi gravado pela última vez.
+- **Diz de quando é:** o topo traz uma linha só, discreta: "Atualizado em 10/12/2026 às 14:32 · recarrega sozinha a
+  cada 5 minutos", na hora do seu computador, e a data da última inspeção. É a hora em que o arquivo foi gravado
+  pela última vez.
 - **Atualiza sozinho:** a página se recarrega a cada 5 minutos, sem script, e o Ronda regrava o arquivo no fim de
   cada comando que muda o que ela mostra (um achado novo, uma conexão lida, uma área inspecionada, o sim das
   comprovações). O comando que não muda nada não regrava, e a hora do topo continua a da última gravação. Se a
@@ -307,13 +310,13 @@ Peça ao Claude "abre o painel do Ronda". O painel é um arquivo do seu computad
   `situacao-conexoes.html` e `situacao-fechadas.html`), gravados juntos. É assim porque o navegador não recarrega a
   página que tem `#aba` no endereço: com um arquivo por aba, a recarga volta para a aba em que você está e para o
   mesmo ponto da página.
-- **O que a recarga desfaz:** os cartões que você abriu se fecham (a página diz isso no topo). Sem script, não há
+- **O que a recarga desfaz:** os cartões que você abriu se fecham (a página diz isso no rodapé). Sem script, não há
   como guardar quais estavam abertos.
 - **"Lido há X" vale na hora do "Atualizado em":** o arquivo é regravado quando um dado muda, não com a passagem do
   tempo. Numa conexão, "lido há 2 dias" e o selo "leitura antiga" são contados na hora da última gravação; a data
   da leitura, ao lado, é sempre a certa.
-- **O que a recarga não faz:** buscar o que está no ar. O painel mostra a última leitura ("Reflete o que está no ar
-  (lido em ...)"); quem busca é a inspeção e o pedido "Ronda, o que há de novo?" (o `git fetch` da branch de
+- **O que a recarga não faz:** buscar o que está no ar. O painel mostra a última leitura (no rodapé: "Reflete o que
+  está no ar (lido em ...)"); quem busca é a inspeção e o pedido "Ronda, o que há de novo?" (o `git fetch` da branch de
   produção).
 - **Para quem não está nesta máquina:** `ronda situacao --para-enviar` grava a cópia num arquivo só
   (`.ronda/dados/painel-para-enviar.html`), com as três abas dentro. Ela não se atualiza sozinha e diz isso no topo.

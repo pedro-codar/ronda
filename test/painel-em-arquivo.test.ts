@@ -17,7 +17,7 @@ import { COMANDOS, MANTEM_O_PAINEL, NAO_MEXEM_NO_PAINEL, rodar, versao } from '.
 import { runSituacao } from '../plugin/src/comandos/situacao.ts';
 import { arquivoDaAba, arquivoDaGravacao, arquivoParaEnviar, gravarPainel, lerGravacao, marcaDosDados, montagensDoArquivo, painelEmDia } from '../plugin/src/painel/arquivo.ts';
 import { lerSituacao } from '../plugin/src/painel/dados.ts';
-import { ABAS, ARQUIVO_DA_ABA, atualizadoEm, COMO_O_ARQUIVO_SE_ATUALIZA, COPIA_PARA_ENVIAR, CSP_DA_FOTO, linhaAoVivo, paginaDaSituacao, RECARGA_DO_ARQUIVO_S, type Aba } from '../plugin/src/painel/pagina.ts';
+import { ABAS, ARQUIVO_DA_ABA, atualizadoEm, COMO_O_ARQUIVO_SE_ATUALIZA, COPIA_PARA_ENVIAR, CSP_DA_FOTO, linhaAoVivo, NA_RECARGA, paginaDaSituacao, RECARGA_DO_ARQUIVO_S, SO_DE_CONSULTA, type Aba } from '../plugin/src/painel/pagina.ts';
 import { abrirPasta } from '../plugin/src/projeto.ts';
 import { evidenciaDeTeste } from './apoio.ts';
 
@@ -106,7 +106,7 @@ test('a recarga sozinha: os três arquivos do painel trazem o <meta refresh> de 
     assert.doesNotMatch(html, /<script|<link|<iframe|<object|<embed|<form|<input|onclick|onload|javascript:|@import|url\(/i, a.id);
     assert.ok(html.includes(COMO_O_ARQUIVO_SE_ATUALIZA), a.id);
   }
-  assert.equal(COMO_O_ARQUIVO_SE_ATUALIZA, 'Esta página se recarrega sozinha a cada 5 minutos e continua na mesma aba. Na recarga, os cartões abertos se fecham.');
+  assert.equal(COMO_O_ARQUIVO_SE_ATUALIZA, 'recarrega sozinha a cada 5 minutos');
   // O painel ao vivo não leva a recarga (quem o atualiza é o script dele); a cópia para enviar, também não.
   const s = lerSituacao(p.pasta, { semGit: true, agora: AGORA });
   assert.doesNotMatch(paginaDaSituacao(s, '', { script: 'painel.js' }), /http-equiv="refresh"/);
@@ -170,7 +170,7 @@ test('"Atualizado em <data e hora>" no topo: no arquivo é a hora em que ele foi
     const html = p.html(a.id);
     // No topo: dentro do cabeçalho, logo abaixo do nome do projeto e antes das abas.
     const cabecalho = /<header>(.*?)<\/header>/s.exec(html)?.[1] ?? '';
-    assert.ok(cabecalho.includes(`<p class="foto" data-id="atualizado"><b>${esperado}</b>`), a.id);
+    assert.ok(cabecalho.includes(`<p class="pequeno atualizado" data-id="atualizado">${esperado} · ${COMO_O_ARQUIVO_SE_ATUALIZA} · `), a.id);
     assert.ok(html.indexOf(esperado) < html.indexOf('<nav class="abas"'));
   }
   assert.equal(lerGravacao(p.dados)?.gravado_em, AGORA.toISOString());
@@ -179,7 +179,48 @@ test('"Atualizado em <data e hora>" no topo: no arquivo é a hora em que ele foi
   const noAr = { ...s, ar: { frase: 'Reflete o que está no ar: a branch main.', codigo: { origem: 'producao' } as never }, atualizacao: { em: '2026-12-10T14:05:00Z' } };
   assert.deepEqual(linhaAoVivo(noAr), { texto: `Reflete o que está no ar · ${atualizadoEm('2026-12-10T14:05:00Z')}`, erro: false });
   // A cópia para enviar também diz de quando é, e que não se atualiza sozinha.
-  assert.ok(paginaDaSituacao(s).includes(`<b>${esperado}</b><br><span class="pequeno">${COPIA_PARA_ENVIAR}</span>`));
+  assert.ok(paginaDaSituacao(s).includes(`<p class="pequeno atualizado" data-id="atualizado">${esperado} · ${COPIA_PARA_ENVIAR} · `));
+});
+
+test('o topo de toda aba é uma linha só e discreta (quando foi atualizado e que recarrega sozinha); o resto que o topo dizia está no rodapé', () => {
+  const p = completo();
+  gravarPainel(p.pasta, { semGit: true, agora: AGORA });
+  const rodape = (html: string) => /<footer class="pequeno">(.*?)<\/footer>/s.exec(html)?.[1] ?? '';
+  const frente = (html: string) => html.slice(html.indexOf('<body>'), html.indexOf('<footer'));
+  for (const a of ABAS) {
+    const html = p.html(a.id);
+    // No cabeçalho, o nome do projeto e a linha: nada mais. Sem caixa de destaque.
+    const cabecalho = (/<header>(.*?)<\/header>/s.exec(html)?.[1] ?? '').trim();
+    assert.match(cabecalho, /^<h1>[^<]+<\/h1>\s*<p class="pequeno atualizado" data-id="atualizado">Atualizado em \d\d\/\d\d\/\d{4} às \d\d:\d\d · recarrega sozinha a cada 5 minutos · (Última inspeção em \d\d\/\d\d\/\d{4}|Ainda sem inspeção)<\/p>$/, a.id);
+    assert.doesNotMatch(html, /class="foto"|\.foto\s*\{/, a.id);
+    // O que saiu da frente: que o painel é só de consulta, que os cartões abertos se fecham na recarga e a dica do
+    // painel ao vivo. Estão no rodapé, em letra pequena, uma vez só.
+    for (const t of [SO_DE_CONSULTA, NA_RECARGA]) {
+      assert.ok(!frente(html).includes(t), `${a.id}: ${t}`);
+      assert.equal(rodape(html).split(t).length - 1, 1, `${a.id}: ${t}`);
+    }
+    assert.doesNotMatch(frente(html), /só de consulta|cartões abertos se fecham|ao vivo, peça|continua na mesma aba/, a.id);
+  }
+  assert.equal(SO_DE_CONSULTA, 'Este painel é só de consulta: as correções e as inspeções são feitas pelo Claude Code.');
+  assert.equal(NA_RECARGA, 'Na recarga, os cartões abertos se fecham. Para acompanhar uma inspeção ao vivo, peça ao Claude “abre o painel do Ronda ao vivo”.');
+  // "Reflete o que está no ar (lido em, publicado em)" também sai da frente: é o caso de sempre, e fica no rodapé,
+  // com o "de onde vem". No topo só fica o aviso de quando o painel NÃO reflete o que está no ar.
+  const s = lerSituacao(p.pasta, { semGit: true, agora: AGORA });
+  const noAr = { ...s, ar: { frase: 'Reflete o que está no ar: a branch main.', codigo: { origem: 'producao', lido_em: '2026-12-10T14:05:00Z' } as never, publicadoEm: '2026-12-03' } };
+  for (const aba of ABAS) {
+    const html = paginaDaSituacao(noAr, '', undefined, aba.id);
+    assert.doesNotMatch(frente(html), /Reflete o que está no ar|class="topo"|data-id="no-ar"/, aba.id);
+    assert.match(rodape(html), /<div class="ar" data-id="no-ar">Reflete o que está no ar \(lido em 10\/12\/2026 \d\d:\d\d, publicado em 03\/12\/2026\)\. <details class="de-onde"><summary>de onde vem<\/summary>Reflete o que está no ar: a branch main\.<\/details><\/div>/, aba.id);
+  }
+  const foraDoAr = p.html('conexoes');
+  assert.match(frente(foraDoAr), /<div class="topo">\s*<p class="ar" data-id="no-ar">[^<]+<\/p>\s*<\/div>/);
+  assert.doesNotMatch(rodape(foraDoAr), /data-id="no-ar"/);
+  // Ao vivo, o mesmo enxugamento: a linha do topo é a do próprio painel ao vivo, a última inspeção vem logo abaixo, e o
+  // rodapé leva a versão publicada e o "só de consulta" (sem falar de recarga: quem atualiza é o script).
+  const aoVivo = paginaDaSituacao(noAr, '', { script: 'painel.js' });
+  assert.match(frente(aoVivo), /<div class="topo">\s*<p class="pequeno">(Última inspeção em \d\d\/\d\d\/\d{4}|Ainda sem inspeção)<\/p>\s*<\/div>/);
+  assert.doesNotMatch(frente(aoVivo), /só de consulta|data-id="no-ar"|data-id="atualizado"/);
+  assert.ok(rodape(aoVivo).includes('<div class="ar" data-id="no-ar">Versão publicada em 03/12/2026. <details class="de-onde"><summary>de onde vem</summary>') && rodape(aoVivo).includes(SO_DE_CONSULTA) && !aoVivo.includes(NA_RECARGA));
 });
 
 // ---------------------------------------------------------------------------------------------------------

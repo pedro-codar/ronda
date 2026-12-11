@@ -231,7 +231,10 @@ export function definicaoAberta(id: string, r: Pick<Receita, 'nome' | 'le' | 'se
 }
 
 /** A frase pronta para pedir o conserto de todas as vulnerabilidades em aberto que vieram de uma conexão, e a de tirá-la. */
-export const pedidoDeConserto = (nome: string): string => `Ronda, corrija as vulnerabilidades que vieram da conexão ${nome}.`;
+export const pedidoDeConserto = (nome: string | readonly string[]): string => {
+  const nomes = typeof nome === 'string' ? [nome] : nome;
+  return nomes.length === 1 ? `Ronda, corrija as vulnerabilidades que vieram da conexão ${nomes[0]}.` : `Ronda, corrija as vulnerabilidades que vieram das conexões ${nomes.slice(0, -1).join(', ')} e ${nomes.at(-1)}.`;
+};
 export const pedidoDeDesconectar = (nome: string): string => `Ronda, desconecte ${nome}.`;
 
 export const ESTADOS_DA_CONEXAO = ['ligada', 'desligada', 'nao-se-aplica'] as const;
@@ -1099,21 +1102,23 @@ export function soContados(l: Leitura): string[] {
  * alcançam o sistema, quantos segredos, quantas coisas expostas. O rótulo concorda com o número ("1 chave ou senha
  * encontrada", "2 chaves ou senhas encontradas"). O que a leitura contou e o que ela julgou aparecem sempre, mesmo
  * zero ("2 alertas abertos", "0 alcançam o seu sistema"); do resto, o zero fica de fora, porque não diz nada.
+ * `virou` marca o número que conta o que virou vulnerabilidade (o alerta que alcança o sistema, o segredo com achado,
+ * a coisa exposta): acima de zero, o painel não o mostra na linha, porque o cartão da vulnerabilidade já diz.
  */
-export function numerosDaLeitura(l: Leitura): Array<{ rotulo: string; valor: number }> {
-  const n = (valor: number, um: string, varios: string, sempre = false) => ({ rotulo: valor === 1 ? um : varios, valor, sempre });
+export function numerosDaLeitura(l: Leitura): Array<{ rotulo: string; valor: number; virou?: true }> {
+  const n = (valor: number, um: string, varios: string, sempre = false, virou = false) => ({ rotulo: valor === 1 ? um : varios, valor, sempre, virou });
   const todos =
     l.tipo === 'bibliotecas'
       ? [
           n(l.alertas.length, 'alerta aberto', 'alertas abertos', true),
-          n(l.alertas.filter((a) => a.alcance === 'alcanca').length, 'alcança o seu sistema', 'alcançam o seu sistema', l.alertas.length > 0),
+          n(l.alertas.filter((a) => a.alcance === 'alcanca').length, 'alcança o seu sistema', 'alcançam o seu sistema', l.alertas.length > 0, true),
           n(l.alertas.filter((a) => a.alcance === 'a-avaliar').length, 'por avaliar', 'por avaliar'),
         ]
       : l.tipo === 'segredos'
         ? [
             n(l.segredos.length, 'chave ou senha encontrada', 'chaves ou senhas encontradas', true),
-            n(l.segredos.filter((s) => s.achado).length, 'virou vulnerabilidade', 'viraram vulnerabilidade', l.segredos.length > 0),
-            n(l.segredos.filter((s) => s.valido === 'sim').length, 'ainda vale, segundo a fonte', 'ainda valem, segundo a fonte'),
+            // O segredo que ainda vale, segundo a fonte, é sempre achado (a conferência da leitura exige): não tem número próprio.
+            n(l.segredos.filter((s) => s.achado).length, 'virou vulnerabilidade', 'viraram vulnerabilidade', l.segredos.length > 0, true),
           ]
         : l.tipo === 'ar'
           ? [
@@ -1122,9 +1127,9 @@ export function numerosDaLeitura(l: Leitura): Array<{ rotulo: string; valor: num
               n(l.itens.filter((i) => i.diferenca === 'aviso').length, 'aviso de segurança do provedor', 'avisos de segurança do provedor'),
             ]
           : l.tipo === 'fora'
-            ? [n(l.itens.filter((i) => i.resultado === 'exposto').length, 'coisa exposta', 'coisas expostas', true), n(l.requisicoes, 'requisição ao seu sistema', 'requisições ao seu sistema')]
+            ? [n(l.itens.filter((i) => i.resultado === 'exposto').length, 'coisa exposta', 'coisas expostas', true, true), n(l.requisicoes, 'requisição ao seu sistema', 'requisições ao seu sistema')]
             : [];
-  return todos.filter((x) => x.sempre || x.valor > 0).map(({ rotulo, valor }) => ({ rotulo, valor }));
+  return todos.filter((x) => x.sempre || x.valor > 0).map(({ rotulo, valor, virou }) => ({ rotulo, valor, ...(virou ? { virou: true as const } : {}) }));
 }
 
 export type SituacaoDaConexao = EstadoDaConexao | 'sem-verificar';

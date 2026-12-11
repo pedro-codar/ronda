@@ -441,8 +441,8 @@ programa). O Ronda não impõe processo: o conserto segue o jeito que o projeto 
 migration, os testes, a revisão). O que o Ronda traz são as regras de cuidado, que valem em qualquer caminho
 (o método completo está em `catalogo/_COMO-USAR.md`, "O método do conserto").
 
-O pedido pela origem ("Ronda, corrija as vulnerabilidades que vieram da conexão Supabase", ou de outra: a frase de
-cada leitura da aba Conexões do painel) é o mesmo conserto, só que escolhido por de onde a vulnerabilidade veio. O
+O pedido pela origem ("Ronda, corrija as vulnerabilidades que vieram da conexão Supabase", ou de outra; de mais de
+uma, "... que vieram das conexões A e B": é a frase do cartão do serviço, na aba Conexões do painel) é o mesmo conserto, só que escolhido por de onde a vulnerabilidade veio. O
 `ronda conexao` diz, em cada conexão lida, os achados que vieram dela. Conserte os que seguem em aberto, pelos
 mesmos passos. No segredo, o conserto é trocar a chave no provedor, e quem troca é a pessoa
 ([`CONEXOES.md`](CONEXOES.md)).
@@ -564,8 +564,9 @@ dessa correção: sem ela, o Ronda segue com o que o código mostra.
 
 O painel é um arquivo: `.ronda/dados/situacao.html`. Para mostrá-lo ("abre o painel do Ronda"), use `ronda painel`:
 ele grava o arquivo de novo e o abre no navegador desta máquina, sem subir servidor nenhum. Diga numa frase que a
-página mostra o que está em produção, diz no topo quando foi atualizada ("Atualizado em 10/12/2026 às 14:32") e se
-recarrega sozinha a cada 5 minutos, na mesma aba: a pessoa pode deixá-la aberta.
+página mostra o que está em produção, diz no topo, numa linha, quando foi atualizada ("Atualizado em 10/12/2026 às
+14:32 · recarrega sozinha a cada 5 minutos") e continua na mesma aba: a pessoa pode deixá-la aberta. O resto (que o
+painel é só de consulta, que os cartões abertos se fecham na recarga, o que está no ar e de onde vem) está no rodapé.
 
 - **Você não regrava o painel à mão.** Todo comando do Ronda que muda o que ele mostra (`achado`, `conexao`,
   `rodada`, `autorizar`, `conta`, `producao` e os outros) regrava o arquivo no fim, uma vez, e só quando a página
@@ -594,12 +595,14 @@ voltar para a aba em que a pessoa está. Diga à pessoa em qual está o que ela 
   regras do negócio e as vulnerabilidades que a inspeção encontrou, cada uma no seu cartão, e uma linha de resumo
   de cada uma das outras duas abas.
 - **Conexões:** um cartão por serviço (o GitHub, o provedor do banco, a hospedagem, este computador, o site
-  publicado), que abre e fecha e vem sempre fechado. Fechado, uma linha: a logo, o nome, a situação ("1 ligada ·
-  faltam 2 · 1 vulnerabilidade aberta") e um selo só (vulnerabilidade crítica, alta ou aberta; fora do normal; dentro do
-  normal; falta ligar; leitura antiga, a que tem sete dias ou mais). Aberto, dois blocos: "Ligado", uma linha por leitura (o nome, há
-  quanto tempo foi lida e até três números), que abre para os sinais de "Segurança e abuso" e, abaixo, os de "Saúde
-  do sistema", cada um com o valor e a faixa normal ao lado, e para as vulnerabilidades que vieram dela, cada uma
-  com o cartão completo e a frase para pedir o conserto; e "Falta ligar", com o que falta e a frase para pedir. Os
+  publicado), que abre e fecha e vem sempre fechado. Fechado, uma linha: a logo, o nome, quantas leituras estão
+  ligadas e quantas faltam ("1 ligada · faltam 2") e um selo só, que diz a situação (vulnerabilidade crítica, alta ou
+  aberta; fora do normal; dentro do normal; falta ligar; leitura antiga, a que tem sete dias ou mais). Aberto, tem a
+  cara de uma área da aba Painel: primeiro, só quando há, o bloco "Vulnerabilidades (N)" com as que as leituras do
+  serviço trouxeram (o mesmo cartão das áreas, que diz de qual leitura veio e o que a fonte apontou) e, no fim dele,
+  a frase para pedir o conserto delas; depois "Leituras ligadas", uma caixa por leitura (o nome, há quanto tempo foi
+  lida e até três números), que abre para os sinais de "Segurança e abuso" e, abaixo, os de "Saúde do sistema", cada
+  um com o valor e a faixa normal ao lado; e "Falta ligar", com o que falta e a frase para pedir. Os
   cartões vêm na ordem do que pede atenção; no fim, em "Dá para conectar", os serviços que ainda não têm nada ligado
   ([`CONEXOES.md`](CONEXOES.md)).
 - **Fechadas:** as vulnerabilidades já corrigidas: primeiro as que ficaram sem teste automático, com a frase pronta

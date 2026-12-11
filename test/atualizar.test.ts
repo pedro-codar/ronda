@@ -98,7 +98,7 @@ test('atualizar: o fetch que falha não apaga nada, anota o erro e a foto o most
   assert.equal(depois.commit, lido.commit);
   assert.equal(depois.origem, 'producao');
   assert.ok(existsSync(join(depois.pasta, 'app', 'contas.ts')));
-  assert.match(readFileSync(join(p.dados, 'situacao.html'), 'utf8'), /<p class="foto" data-id="atualizado"><b>Atualizado em \d\d\/\d\d\/\d{4} às \d\d:\d\d<\/b> · Não consegui ler o repositório[.:]/);
+  assert.match(readFileSync(join(p.dados, 'situacao.html'), 'utf8'), /<p class="pequeno atualizado" data-id="atualizado">Atualizado em \d\d\/\d\d\/\d{4} às \d\d:\d\d · recarrega sozinha a cada 5 minutos · [^<·]+ · <span class="atualizado-erro">Não consegui ler o repositório[.:]/);
   // Ao vivo: mantém a hora do último sucesso e diz o erro na mesma linha.
   const s = lerSituacao(abrirPasta(p.raiz), { agora: new Date('2026-12-05T15:05:00Z') });
   const linha = linhaAoVivo(s);
@@ -186,9 +186,11 @@ function pagina(raiz: string, mexer?: (s: Situacao) => void, aoVivo?: { script: 
   return paginaDaSituacao(s, '', aoVivo);
 }
 
-test('a cópia para enviar (um arquivo só): "Atualizado em" em destaque, diz que não se atualiza sozinha, e nenhum script nem recarga', () => {
+test('a cópia para enviar (um arquivo só): "Atualizado em" numa linha discreta, diz que não se atualiza sozinha, e nenhum script nem recarga', () => {
   const html = pagina(projetoDoPainel());
-  assert.ok(html.includes(`<p class="foto" data-id="atualizado"><b>Atualizado em ${ddmm(AGORA.toISOString())}/2026 às ${hhmm(AGORA.toISOString())}</b><br><span class="pequeno">${COPIA_PARA_ENVIAR}</span></p>`));
+  assert.ok(html.includes(`<p class="pequeno atualizado" data-id="atualizado">Atualizado em ${ddmm(AGORA.toISOString())}/2026 às ${hhmm(AGORA.toISOString())} · ${COPIA_PARA_ENVIAR} · `));
+  assert.equal(COPIA_PARA_ENVIAR, 'cópia para enviar, não se atualiza sozinha');
+  assert.doesNotMatch(html, /class="foto"|recarrega sozinha/);
   assert.doesNotMatch(html, /<script/i);
   assert.doesNotMatch(html, /http-equiv="refresh"/);
   assert.match(html, /script-src 'none'/);
@@ -203,13 +205,15 @@ test('ao vivo: a mesma página com a linha, o botão "Atualizar agora" e o scrip
   assert.match(html, /<script src="painel\.js" defer><\/script>/);
   assert.match(html, /script-src 'self'; connect-src 'self'/);
   assert.match(html, /<div class="conteudo" id="conteudo">/);
-  assert.doesNotMatch(html, /class="foto"/);
+  assert.doesNotMatch(html, /class="foto"|data-id="atualizado"|recarrega sozinha|cópia para enviar/);
   assert.doesNotMatch(html, /<script>/);
 });
 
 test('o aviso do limite fica no rodapé da foto e do ao vivo, acima do "Gerado pelo Ronda"', () => {
   for (const html of [pagina(projetoDoPainel()), pagina(projetoDoPainel(), undefined, { script: 'painel.js' })]) {
-    assert.match(html, /<footer class="pequeno"><p class="limite">O Ronda aponta as vulnerabilidades que encontrou[^<]+<\/p>Gerado pelo Ronda/);
+    const pe = /<footer class="pequeno">(.*?)<\/footer>/s.exec(html)?.[1] ?? '';
+    assert.match(pe, /^<p class="limite">O Ronda aponta as vulnerabilidades que encontrou[^<]+<\/p>/);
+    assert.match(pe, /<p class="pe-nota">Este painel é só de consulta: [^<]+<\/p>Gerado pelo Ronda\. Esta página fica só nesta máquina\.$/);
     assert.equal((html.match(/class="limite"/g) ?? []).length, 1);
   }
 });

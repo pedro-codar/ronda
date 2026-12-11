@@ -10,11 +10,11 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { addFinding, loadFindingStates } from '../plugin/src/achados.ts';
 import { rodar } from '../plugin/src/cli.ts';
-import { comServicoDito, conectar, definicaoDe, gravarLeitura, gravarSugestoes, HOSPEDEIROS_DE_REPOSITORIO, idDoServico, lerConexoes, lerSugestoes, marcarConexoes, RECEITAS_CONHECIDAS, registrarFalha, servicoDoRemoto, servicoNoPainel } from '../plugin/src/conexoes.ts';
+import { comServicoDito, conectar, definicaoDe, gravarLeitura, gravarSugestoes, HOSPEDEIROS_DE_REPOSITORIO, idDoServico, lerConexoes, lerSugestoes, marcarConexoes, pedidoDeConserto, RECEITAS_CONHECIDAS, registrarFalha, servicoDoRemoto, servicoNoPainel } from '../plugin/src/conexoes.ts';
 import { arquivoDaAba, gravarPainel } from '../plugin/src/painel/arquivo.ts';
 import { conexoesNoPainel, lerSituacao, type ServicoNoPainel } from '../plugin/src/painel/dados.ts';
 import { inicialDoServico, LOGOS_DE_MARCA, logoDoServico, SERVICOS_DO_RONDA } from '../plugin/src/painel/logos.ts';
-import { ABAS, CSP_DA_FOTO, fraseComDestaque, fraseDoServico, seloDaVulnerabilidade, paginaDaSituacao, ROTULO_DO_SERVICO, TITULO_DO_QUE_DA_PARA_CONECTAR } from '../plugin/src/painel/pagina.ts';
+import { ABAS, CSP_DA_FOTO, fraseComDestaque, fraseDoServico, seloDaVulnerabilidade, paginaDaSituacao, ROTULO_DO_SERVICO, TITULO_DAS_LEITURAS, TITULO_DO_QUE_DA_PARA_CONECTAR, TITULO_DO_QUE_FALTA } from '../plugin/src/painel/pagina.ts';
 import { abrirPasta } from '../plugin/src/projeto.ts';
 
 /** O meio-dia (UTC) de um dia de dezembro de 2026. */
@@ -32,6 +32,7 @@ const partes = {
   partes: [
     { id: 'rota pagar', tipo: 'rota', nome: 'POST /pagamentos', area: 'pagamentos' },
     { id: 'tabela encomendas', tipo: 'tabela', nome: 'encomendas', area: 'encomendas' },
+    { id: 'rota cadastro', tipo: 'rota', nome: 'POST /cadastro', area: 'encomendas' },
   ],
 };
 
@@ -91,18 +92,29 @@ function cartao(html: string, id: string): string {
   const c = aba(html);
   const inicio = c.search(new RegExp(`<details class="svc( leve)?" id="servico-${id}"`));
   assert.ok(inicio >= 0, `o cartão do serviço ${id} não está na aba`);
-  return ate(c, inicio, ['<details class="svc', '<div class="cx-pe">', '<div class="pedido"><b>Para saber o que']);
+  return ate(c, inicio, FIM_DO_CARTAO);
 }
-/** A linha de uma leitura ligada, inteira. */
+/** Onde acaba o cartão de um serviço: no próximo cartão, na nota ou na linha do fim da aba, ou em "Dá para conectar". */
+const FIM_DO_CARTAO = ['<details class="svc', '<p class="pequeno cx-', '<div class="grupo sugestoes"'];
+/** A caixa de uma leitura ligada, inteira: um `<details>` quando tem o que abrir, um `<div>` quando é só a linha. */
 function leitura(html: string, id: string): string {
   const c = aba(html);
-  const inicio = c.indexOf(`<details class="lt" id="conexao-${id}"`);
+  const inicio = c.search(new RegExp(`<(details|div) class="lt" id="conexao-${id}"`));
   assert.ok(inicio >= 0, `a leitura da conexão ${id} não está na aba`);
-  return ate(c, inicio, ['<details class="lt" ', '<div class="svc-bloco" ', '<details class="svc', '<div class="cx-pe">', 'data-id="sugestoes"']);
+  return ate(c, inicio, ['<details class="lt" ', '<div class="lt" ', '<div class="svc-bloco" ', ...FIM_DO_CARTAO]);
 }
-/** O cabeçalho (o `<summary>`) de um cartão ou de uma linha, e o que vem depois dele. */
-const cabecalho = (pedaco: string): string => pedaco.slice(0, pedaco.indexOf('</summary>'));
-const detalhe = (pedaco: string): string => pedaco.slice(pedaco.indexOf('</summary>'));
+/** O bloco das vulnerabilidades de um serviço aberto: do começo do corpo do cartão até "Leituras ligadas". */
+function blocoDoServico(html: string, id: string): string {
+  const c = cartao(html, id);
+  const inicio = c.indexOf('<div class="area-corpo svc-corpo">');
+  assert.ok(inicio >= 0, `o cartão do serviço ${id} não tem corpo`);
+  return ate(c, inicio, ['<div class="svc-bloco" ']).slice('<div class="area-corpo svc-corpo">'.length);
+}
+/** O cabeçalho (o `<summary>`, ou a linha da leitura que não abre) de um cartão ou de uma leitura, e o que vem depois. */
+const cabecalho = (pedaco: string): string => (pedaco.includes('</summary>') ? pedaco.slice(0, pedaco.indexOf('</summary>')) : pedaco);
+const detalhe = (pedaco: string): string => (pedaco.includes('</summary>') ? pedaco.slice(pedaco.indexOf('</summary>')) : '');
+/** As leituras ligadas da aba, na ordem em que aparecem. */
+const leituras = (pedaco: string): string[] => [...pedaco.matchAll(/<(?:details|div) class="lt" id="conexao-([a-z0-9-]+)"/g)].map((m) => m[1]!);
 const vezes = (t: string, pedaco: string): number => t.split(pedaco).length - 1;
 /** Os cartões da aba, na ordem: o id, a frase de situação, os selos do cabeçalho e se é dos leves. */
 const cartoes = (html: string): Array<{ id: string; frase: string; selos: string[]; leve: boolean; aberto: boolean }> =>
@@ -146,31 +158,38 @@ test('cada serviço aparece uma vez, com o que está ligado e o que falta ligar 
   const c = aba(html);
   assert.deepEqual(cartoes(html).map((x) => x.id), ['github', 'este-computador', 'site-publicado', 'provedor-do-sistema']);
   for (const x of s.conexoes.servicos) assert.equal(vezes(c, `id="servico-${x.id}"`), 1, x.id);
-  assert.equal(vezes(c, '<details class="lt" '), 3);
+  assert.deepEqual(leituras(c), ['alertas-de-segredo', 'auditoria-de-pacotes', 'visao-de-fora']);
   assert.equal(vezes(c, '<li class="ft'), 3);
 
-  // O cartão do GitHub: o bloco "Ligado" com a leitura ligada, e o bloco "Falta ligar" com as duas que faltam.
+  // O cartão do GitHub: o bloco "Leituras ligadas" com a leitura ligada, e o bloco "Falta ligar" com as duas que faltam.
   const github = cartao(html, 'github');
-  const ligado = ate(github, github.indexOf('<div class="svc-bloco" data-id="ligado:github"><h3>Ligado</h3>'), ['<div class="svc-bloco" data-id="falta-ligar:']);
-  const falta = github.slice(github.indexOf('<div class="svc-bloco" data-id="falta-ligar:github"><h3>Falta ligar</h3>'));
+  const ligado = ate(github, github.indexOf(`<div class="svc-bloco" data-id="ligado:github"><h3>${TITULO_DAS_LEITURAS}</h3>`), ['<div class="svc-bloco" data-id="falta-ligar:']);
+  const falta = github.slice(github.indexOf(`<div class="svc-bloco" data-id="falta-ligar:github"><h3>${TITULO_DO_QUE_FALTA}</h3>`));
   assert.ok(ligado.length > 0 && falta.length > 0 && github.indexOf('data-id="ligado:github"') < github.indexOf('data-id="falta-ligar:github"'));
-  assert.deepEqual([...ligado.matchAll(/<details class="lt" id="conexao-([a-z-]+)"/g)].map((m) => m[1]), ['alertas-de-segredo']);
-  assert.ok(ligado.includes('<span class="lt-nome">Alertas de segredo</span>') && ligado.includes(`id="achado-${p.chave}"`));
+  assert.deepEqual([TITULO_DAS_LEITURAS, TITULO_DO_QUE_FALTA], ['Leituras ligadas', 'Falta ligar']);
+  assert.deepEqual(leituras(ligado), ['alertas-de-segredo']);
+  // O cartão da vulnerabilidade que a leitura trouxe fica no topo do serviço, antes das leituras, e não dentro da leitura.
+  assert.ok(ligado.includes('<span class="lt-nome">Alertas de segredo</span>') && !ligado.includes(`id="achado-${p.chave}"`));
+  assert.ok(github.indexOf(`id="achado-${p.chave}"`) > 0 && github.indexOf(`id="achado-${p.chave}"`) < github.indexOf('data-id="ligado:github"'));
   assert.deepEqual([...falta.matchAll(/<li class="ft" data-id="falta:([a-z-]+)"><span class="lt-nome">(.*?)<\/span>/g)].map((m) => [m[1], m[2]]), [
     ['varredura-de-codigo-do-github', 'Varredura de código do GitHub'],
     ['alertas-de-biblioteca', 'Alertas de biblioteca'],
   ]);
-  // Em "Falta ligar", cada linha diz o que falta em uma frase e traz a frase para pedir a ligação.
-  assert.ok(falta.includes('<span class="ft-oque">O que falta: a varredura de código não está ligada no repositório do sistema</span><div class="pedido"><b>Feito isso, peça</b> <span class="frase">“Ronda, conecte a varredura de código do GitHub.”</span></div>'));
-  assert.ok(falta.includes('<span class="ft-oque">O que falta: os alertas de biblioteca não estão ligados no repositório do sistema</span><div class="pedido"><b>Feito isso, peça</b> <span class="frase">“Ronda, ligue os alertas do GitHub.”</span></div>'));
-  // O cabeçalho, na ordem de peso: a logo, o nome, a frase de situação e um selo só.
+  // Em "Falta ligar", cada linha diz o que falta em uma frase, sem prefixo, e traz a frase para pedir a ligação.
+  assert.ok(falta.includes('<span class="ft-oque">a varredura de código não está ligada no repositório do sistema</span><div class="pedido leve"><b>Feito isso, peça</b> <span class="frase">“Ronda, conecte a varredura de código do GitHub.”</span></div>'));
+  assert.ok(falta.includes('<span class="ft-oque">os alertas de biblioteca não estão ligados no repositório do sistema</span><div class="pedido leve"><b>Feito isso, peça</b> <span class="frase">“Ronda, ligue os alertas do GitHub.”</span></div>'));
+  // O cabeçalho, na ordem de peso: a logo, o nome, a frase (quantas ligadas e quantas faltam) e um selo só. A situação
+  // quem diz é o selo: a frase não a repete.
   assert.match(
     cabecalho(github),
-    /^<details class="svc" id="servico-github" data-id="servico:github">\s*<summary><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false" fill="currentColor"><path d="[^"]+"\/><\/svg><\/span><span class="svc-meio"><span class="svc-nome">GitHub<\/span><span class="svc-frase">1 ligada · <b>faltam 2<\/b> · 1 vulnerabilidade aberta<\/span><\/span><span class="status st-vulneravel">Vulnerabilidade crítica<\/span>$/,
+    /^<details class="svc" id="servico-github" data-id="servico:github">\s*<summary><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false" fill="currentColor"><path d="[^"]+"\/><\/svg><\/span><span class="svc-meio"><span class="svc-nome">GitHub<\/span><span class="svc-frase">1 ligada · <b>faltam 2<\/b><\/span><\/span><span class="status st-vulneravel">Vulnerabilidade crítica<\/span>$/,
   );
-  // Os serviços ligados e normais: só o bloco "Ligado".
-  for (const id of ['este-computador', 'site-publicado']) assert.ok(cartao(html, id).includes(`data-id="ligado:${id}"`) && !cartao(html, id).includes('data-id="falta-ligar:'), id);
-  assert.deepEqual(cartoes(html).slice(1, 3).map((x) => [x.frase, x.selos]), [['1 ligada · dentro do normal', ['Dentro do normal']], ['1 ligada · dentro do normal', ['Dentro do normal']]]);
+  // Os serviços ligados e normais: só o bloco "Leituras ligadas", sem o das vulnerabilidades e sem frase de correção.
+  for (const id of ['este-computador', 'site-publicado']) {
+    assert.ok(cartao(html, id).includes(`data-id="ligado:${id}"`) && !cartao(html, id).includes('data-id="falta-ligar:'), id);
+    assert.equal(blocoDoServico(html, id).trim(), '', id);
+  }
+  assert.deepEqual(cartoes(html).slice(1, 3).map((x) => [x.frase, x.selos]), [['1 ligada', ['Dentro do normal']], ['1 ligada', ['Dentro do normal']]]);
 
   // O serviço sem nada ligado fica no fim, em "Dá para conectar", mais leve, no mesmo formato de cartão.
   const fim = c.slice(c.indexOf('data-id="sugestoes"'));
@@ -178,9 +197,10 @@ test('cada serviço aparece uma vez, com o que está ligado e o que falta ligar 
   assert.equal(vezes(fim, '<details class="svc'), 1);
   assert.equal(vezes(c.slice(0, c.indexOf('data-id="sugestoes"')), '<details class="svc leve"'), 0);
   const provedor = cartao(html, 'provedor-do-sistema');
-  assert.deepEqual(cartoes(html)[3], { id: 'provedor-do-sistema', frase: 'nada ligado ainda · falta um passo antes', selos: ['Falta ligar'], leve: true, aberto: false });
-  assert.ok(provedor.includes('data-id="falta-ligar:provedor-do-sistema"') && !provedor.includes('data-id="ligado:'));
-  assert.ok(provedor.includes('O que falta: esta sessão não tem um conector do provedor do banco ligado'));
+  // Sem nada ligado, o selo "Falta ligar" já diz tudo: o cartão fechado não tem frase, e dentro não repete o título.
+  assert.deepEqual(cartoes(html)[3], { id: 'provedor-do-sistema', frase: '', selos: ['Falta ligar'], leve: true, aberto: false });
+  assert.ok(provedor.includes('data-id="falta-ligar:provedor-do-sistema"') && !provedor.includes('data-id="ligado:') && !provedor.includes('<h3>'));
+  assert.ok(provedor.includes('<span class="ft-oque">esta sessão não tem um conector do provedor do banco ligado</span>'));
   // A que não se aplica não aparece em lugar nenhum da aba.
   assert.doesNotMatch(c, /Histórico do git|o histórico deste repositório começou ontem/);
 });
@@ -196,7 +216,7 @@ test('todos os cartões e todas as linhas vêm fechados, com um selo só no cabe
   const c = aba(html);
   // Nenhum cartão de serviço e nenhuma linha de leitura traz "open": abrir é só no clique (ou no teclado).
   assert.equal(vezes(c, '<details class="svc'), 6);
-  assert.doesNotMatch(c, /<details class="(svc|lt|item|tecnico)[^>]*\sopen/);
+  assert.doesNotMatch(c, /<details class="(svc|lt|item|tecnico)[^>]*\sopen|<div class="lt"[^>]*\sopen/);
   assert.ok(cartoes(html).every((x) => !x.aberto));
   // Um selo por cabeçalho, nem mais nem menos; e a linha da leitura não tem selo nenhum, só texto.
   for (const x of cartoes(html)) assert.equal(x.selos.length, 1, x.id);
@@ -237,13 +257,15 @@ test('a ordem dos cartões: com vulnerabilidade aberta, com sinal fora do normal
   ]);
   const html = paginaDaSituacao(s);
   assert.deepEqual(cartoes(html).map((x) => [x.id, x.frase, x.leve]), [
-    ['banco-de-dados', '1 ligada · 1 vulnerabilidade aberta', false],
-    ['protecao-na-borda', '1 ligada · 1 sinal fora do normal', false],
-    ['fila-de-tarefas', '1 ligada · à espera da primeira leitura', false],
-    ['hospedagem', '1 ligada · dentro do normal', false],
-    ['cobranca', 'nada ligado ainda · dá para conectar agora', true],
-    ['envio-de-mensagens', 'nada ligado ainda · falta um passo antes', true],
+    ['banco-de-dados', '1 ligada', false],
+    ['protecao-na-borda', '1 ligada', false],
+    ['fila-de-tarefas', '1 ligada', false],
+    ['hospedagem', '1 ligada', false],
+    ['cobranca', 'dá para conectar agora', true],
+    ['envio-de-mensagens', '', true],
   ]);
+  // A situação está no selo, uma vez só por cartão.
+  assert.deepEqual(cartoes(html).map((x) => x.selos), [['Vulnerabilidade alta'], ['Fora do normal'], ['Ainda não lida'], ['Dentro do normal'], ['Falta ligar'], ['Falta ligar']]);
   // Os leves ficam todos depois do título "Dá para conectar"; os ligados, todos antes.
   const c = aba(html);
   const titulo = c.indexOf(`<h3>${TITULO_DO_QUE_DA_PARA_CONECTAR}</h3>`);
@@ -259,14 +281,20 @@ test('cada número aparece uma vez: o que está na linha da leitura não volta n
   const html = paginaDaSituacao(p.situacao());
   // Receita conhecida: os números da linha (contados e julgados) não se repetem no detalhe, nem em frases.
   const segredo = leitura(html, 'alertas-de-segredo');
-  assert.deepEqual([...cabecalho(segredo).matchAll(/<span class="lt-num"><b>(\d+)<\/b> <span>(.*?)<\/span><\/span>/g)].map((m) => `${m[1]} ${m[2]}`), ['1 chave ou senha encontrada', '1 virou vulnerabilidade', '1 ainda vale, segundo a fonte']);
-  assert.doesNotMatch(detalhe(segredo), /chaves? ou senhas? encontradas?|viraram? vulnerabilidade|ainda valem?, segundo a fonte|class="lt-num|class="fatos"/);
+  // O que só conta o que virou vulnerabilidade não entra na linha: o cartão dela, no topo do serviço, já diz.
+  assert.deepEqual([...cabecalho(segredo).matchAll(/<span class="lt-num"><b>(\d+)<\/b> <span>(.*?)<\/span><\/span>/g)].map((m) => `${m[1]} ${m[2]}`), ['1 chave ou senha encontrada']);
+  assert.doesNotMatch(segredo, /viraram? vulnerabilidade|ainda valem?, segundo a fonte|class="fatos"/);
+  assert.doesNotMatch(detalhe(segredo), /chaves? ou senhas? encontradas?|class="lt-num/);
   const fora = leitura(html, 'visao-de-fora');
   assert.deepEqual([...cabecalho(fora).matchAll(/<span class="lt-num"><b>(\d+)<\/b> <span>(.*?)<\/span><\/span>/g)].map((m) => `${m[1]} ${m[2]}`), ['0 coisas expostas', '12 requisições ao seu sistema']);
   assert.doesNotMatch(detalhe(fora), /coisas? expostas?|requisiç(ão|ões) ao seu sistema|class="lt-num/);
-  // A conta das vulnerabilidades fica no cabeçalho do serviço; a linha da leitura diz o estado em palavras, sem número.
-  assert.ok(cabecalho(cartao(html, 'github')).includes('1 vulnerabilidade aberta<') && cabecalho(cartao(html, 'github')).includes('>Vulnerabilidade crítica<') && cabecalho(segredo).includes('<span class="e-vuln">vulnerabilidade aberta</span>'));
-  assert.doesNotMatch(cabecalho(segredo), /\d+ vulnerabilidades? abertas?/);
+  // A vulnerabilidade aparece uma vez no serviço: no selo (a gravidade) e no cartão dela. A frase do cabeçalho e a
+  // linha da leitura não a contam de novo.
+  const github = cartao(html, 'github');
+  assert.ok(cabecalho(github).includes('>Vulnerabilidade crítica<') && !/vulnerabilidades? abertas?/.test(cabecalho(github)));
+  assert.doesNotMatch(segredo, /e-vuln|vulnerabilidades? abertas?/);
+  assert.equal(vezes(github, '<h3>Vulnerabilidades (1)</h3>'), 1);
+  assert.equal(vezes(github, `id="achado-${p.chave}"`), 1);
   // Conexão aberta: os números da linha são os sinais da tabela. A linha os marca, e o CSS os tira quando ela abre,
   // porque a tabela os mostra com a faixa normal. Cada sinal está uma vez na tabela.
   const banco = leitura(html, 'banco-de-dados');
@@ -278,7 +306,7 @@ test('cada número aparece uma vez: o que está na linha da leitura não volta n
   assert.ok(cabecalho(segredo).includes('<span class="lt-nums">') && !cabecalho(segredo).includes('na-tabela'));
 });
 
-test('a frase de situação concorda em número e diz o que falta; o selo da vulnerabilidade diz a mais grave', () => {
+test('a frase do cartão diz quantas leituras estão ligadas e quantas faltam, e só acrescenta o que o selo não diz; o selo da vulnerabilidade diz a mais grave', () => {
   const leituraLigada = (mais: Record<string, unknown> = {}) => ({ id: 'x', antiga: false, ...mais });
   const servico = (ligadas: number, falta: number, mais: Partial<ServicoNoPainel> = {}, prontas = 0): ServicoNoPainel =>
     ({
@@ -294,49 +322,57 @@ test('a frase de situação concorda em número e diz o que falta; o selo da vul
       foraDoNormal: 0,
       ...mais,
     }) as unknown as ServicoNoPainel;
-  assert.equal(fraseDoServico(servico(1, 0)), '1 ligada · dentro do normal');
-  assert.equal(fraseDoServico(servico(2, 0)), '2 ligadas · tudo dentro do normal');
+  // O estado quem diz é o selo, ao lado: a frase não o repete.
+  assert.equal(fraseDoServico(servico(1, 0)), '1 ligada');
+  assert.equal(fraseDoServico(servico(2, 0)), '2 ligadas');
   // O que falta ligar vem por extenso, no singular e no plural.
-  assert.equal(fraseDoServico(servico(2, 1)), '2 ligadas · falta 1 · tudo dentro do normal');
-  assert.equal(fraseDoServico(servico(1, 2)), '1 ligada · faltam 2 · dentro do normal');
-  // A gravidade de uma vulnerabilidade só está no selo, e a frase não a repete; de várias, a frase conta as mais graves.
-  assert.equal(fraseDoServico(servico(1, 2, { selo: 'vulnerabilidades', abertas: 1, criticas: 1 })), '1 ligada · faltam 2 · 1 vulnerabilidade aberta');
-  assert.equal(fraseDoServico(servico(1, 0, { selo: 'vulnerabilidades', abertas: 1, altas: 1 })), '1 ligada · 1 vulnerabilidade aberta');
+  assert.equal(fraseDoServico(servico(2, 1)), '2 ligadas · falta 1');
+  assert.equal(fraseDoServico(servico(1, 2)), '1 ligada · faltam 2');
+  // Uma vulnerabilidade só: o selo já a diz, com a gravidade. De várias, a frase conta quantas são e as mais graves; e
+  // o sinal fora do normal, que o selo da vulnerabilidade encobre, a frase diz.
+  assert.equal(fraseDoServico(servico(1, 2, { selo: 'vulnerabilidades', abertas: 1, criticas: 1 })), '1 ligada · faltam 2');
+  assert.equal(fraseDoServico(servico(1, 0, { selo: 'vulnerabilidades', abertas: 1, altas: 1 })), '1 ligada');
+  assert.equal(fraseDoServico(servico(1, 0, { selo: 'vulnerabilidades', abertas: 1, altas: 1, foraDoNormal: 1 })), '1 ligada · 1 sinal fora do normal');
   assert.equal(fraseDoServico(servico(2, 1, { selo: 'vulnerabilidades', abertas: 2, criticas: 1, altas: 1, foraDoNormal: 1 })), '2 ligadas · falta 1 · 2 vulnerabilidades abertas (1 crítica) · 1 sinal fora do normal');
   // Na frase, só o que a pessoa pode fazer ganha o peso do texto comum: o que falta ligar e o que dá para conectar agora.
-  assert.equal(fraseComDestaque('1 ligada · faltam 2 · 1 vulnerabilidade aberta'), '1 ligada · <b>faltam 2</b> · 1 vulnerabilidade aberta');
-  assert.equal(fraseComDestaque('2 ligadas · falta 1 · tudo dentro do normal'), '2 ligadas · <b>falta 1</b> · tudo dentro do normal');
-  assert.equal(fraseComDestaque('nada ligado ainda · dá para conectar agora'), 'nada ligado ainda · <b>dá para conectar agora</b>');
-  assert.equal(fraseComDestaque('nada ligado ainda · falta um passo antes'), 'nada ligado ainda · falta um passo antes');
-  assert.equal(fraseComDestaque('1 ligada · dentro do normal'), '1 ligada · dentro do normal');
+  assert.equal(fraseComDestaque('1 ligada · faltam 2'), '1 ligada · <b>faltam 2</b>');
+  assert.equal(fraseComDestaque('2 ligadas · falta 1 · 2 vulnerabilidades abertas (1 crítica)'), '2 ligadas · <b>falta 1</b> · 2 vulnerabilidades abertas (1 crítica)');
+  assert.equal(fraseComDestaque('dá para conectar agora'), '<b>dá para conectar agora</b>');
+  assert.equal(fraseComDestaque('1 ligada'), '1 ligada');
   assert.equal(seloDaVulnerabilidade({ abertas: 1, criticas: 1, altas: 0 }), 'Vulnerabilidade crítica');
   assert.equal(seloDaVulnerabilidade({ abertas: 3, criticas: 1, altas: 2 }), 'Vulnerabilidade crítica');
   assert.equal(seloDaVulnerabilidade({ abertas: 2, criticas: 0, altas: 1 }), 'Vulnerabilidade alta');
   assert.equal(seloDaVulnerabilidade({ abertas: 1, criticas: 0, altas: 0 }), 'Vulnerabilidade aberta');
   assert.equal(seloDaVulnerabilidade({ abertas: 2, criticas: 0, altas: 0 }), 'Vulnerabilidades abertas');
   assert.equal(fraseDoServico(servico(2, 0, { selo: 'vulnerabilidades', abertas: 3, altas: 2 })), '2 ligadas · 3 vulnerabilidades abertas (2 altas)');
+  // Fora do normal: o selo diz; a frase só conta os sinais quando é mais de um.
   assert.equal(fraseDoServico(servico(3, 0, { selo: 'fora', foraDoNormal: 2 })), '3 ligadas · 2 sinais fora do normal');
-  assert.equal(fraseDoServico(servico(1, 0, { selo: 'fora', foraDoNormal: 1 })), '1 ligada · 1 sinal fora do normal');
-  assert.equal(fraseDoServico(servico(1, 0, { selo: 'nao-leu' })), '1 ligada · a última leitura não deu certo');
-  assert.equal(fraseDoServico(servico(1, 0, { selo: 'nao-lida' })), '1 ligada · à espera da primeira leitura');
-  assert.equal(fraseDoServico(servico(1, 0, { selo: 'sem-base' })), '1 ligada · ainda sem base de comparação');
+  assert.equal(fraseDoServico(servico(1, 0, { selo: 'fora', foraDoNormal: 1 })), '1 ligada');
+  // Os estados que o selo diz inteiros ("Não deu para ler", "Ainda não lida", "Sem base de comparação"): sem frase a mais.
+  for (const selo of ['nao-leu', 'nao-lida', 'sem-base'] as const) assert.equal(fraseDoServico(servico(1, 0, { selo })), '1 ligada', selo);
+  // A leitura antiga: o selo diz que é antiga, e a frase diz de quando.
   assert.equal(fraseDoServico({ ...servico(1, 0, { selo: 'antiga' }), ligadas: [leituraLigada({ antiga: true, dias: 9 })] } as unknown as ServicoNoPainel), '1 ligada · leitura de 9 dias atrás');
-  assert.equal(fraseDoServico(servico(0, 2, { selo: 'falta' })), 'nada ligado ainda · falta um passo antes');
-  assert.equal(fraseDoServico(servico(0, 2, { selo: 'falta' }, 1)), 'nada ligado ainda · dá para conectar agora');
+  // Sem nada ligado, o selo "Falta ligar" basta; a frase só aparece para dizer que dá para conectar agora.
+  assert.equal(fraseDoServico(servico(0, 2, { selo: 'falta' })), '');
+  assert.equal(fraseDoServico(servico(0, 2, { selo: 'falta' }, 1)), 'dá para conectar agora');
+  // Nenhuma frase repete o que o selo dela diz.
+  for (const selo of ['normal', 'fora', 'nao-leu', 'nao-lida', 'sem-base', 'antiga', 'falta'] as const) assert.doesNotMatch(fraseDoServico(servico(selo === 'falta' ? 0 : 1, 1, { selo, foraDoNormal: selo === 'fora' ? 1 : 0 })), /dentro do normal|não deu certo|primeira leitura|base de comparação|nada ligado|passo antes/, selo);
   // O selo é um estado, sem número; o da vulnerabilidade diz a mais grave.
   assert.deepEqual(Object.values(ROTULO_DO_SERVICO).filter((r) => /\d/.test(r)), []);
   const p = projeto();
   p.conecta('Banco de dados', receita());
   const a1 = p.achado('tabela encomendas', 'encomendas', 'Um cliente lê a encomenda de outro cliente');
   p.le('banco-de-dados', { ...lido(), achados: [{ achado: a1, origem: 'a proteção por linha da tabela de encomendas está desligada' }] });
-  assert.deepEqual(cartoes(paginaDaSituacao(p.situacao()))[0], { id: 'banco-de-dados', frase: '1 ligada · 1 vulnerabilidade aberta', selos: ['Vulnerabilidade alta'], leve: false, aberto: false });
+  assert.deepEqual(cartoes(paginaDaSituacao(p.situacao()))[0], { id: 'banco-de-dados', frase: '1 ligada', selos: ['Vulnerabilidade alta'], leve: false, aberto: false });
   const a2 = p.achado('rota pagar', 'pagamentos', 'Qualquer visitante marca um pagamento como feito', 'critico');
   p.le('banco-de-dados', { ...lido(), achados: [{ achado: a1, origem: 'a proteção por linha da tabela de encomendas está desligada' }, { achado: a2, origem: 'a função de pagamento aceita chamada sem conta' }] }, dia(10));
   const html = paginaDaSituacao(p.situacao());
   assert.deepEqual(cartoes(html)[0], { id: 'banco-de-dados', frase: '1 ligada · 2 vulnerabilidades abertas (1 crítica)', selos: ['Vulnerabilidade crítica'], leve: false, aberto: false });
-  const linha = leitura(html, 'banco-de-dados');
-  assert.ok(cabecalho(linha).includes('<span class="e-vuln">vulnerabilidades abertas</span>'));
-  assert.ok(linha.includes('<h4>Vulnerabilidades que vieram daqui</h4>') && linha.includes('<b>Para corrigir as 2 de uma vez, peça</b>'));
+  // As duas estão no bloco do topo do serviço, a mais grave primeiro, com uma frase só para pedir a correção das duas.
+  const bloco = blocoDoServico(html, 'banco-de-dados');
+  assert.deepEqual([...bloco.matchAll(/<details class="item" id="achado-(F-\d+)"/g)].map((m) => m[1]), [a2, a1]);
+  assert.equal(vezes(bloco, '<div class="pedido"><b>Peça ao Claude Code</b> <span class="frase">“Ronda, corrija as vulnerabilidades que vieram da conexão Banco de dados.”</span></div>'), 1);
+  assert.doesNotMatch(leitura(html, 'banco-de-dados'), /e-vuln|vulnerabilidades? abertas?|que vieram daqui|Para corrigir/);
 });
 
 test('o serviço de uma conexão aberta vem da receita aprovada; as leituras do mesmo serviço ficam num cartão só; e a conexão gravada sem serviço fica num cartão com o nome dela', () => {
@@ -363,7 +399,7 @@ test('o serviço de uma conexão aberta vem da receita aprovada; as leituras do 
     ['hospedagem', 'Hospedagem', ['Sinais'], []],
   ]);
   let html = paginaDaSituacao(s);
-  assert.deepEqual(cartoes(html).map((x) => [x.id, x.frase]), [['supabase', '2 ligadas · falta 1 · tudo dentro do normal'], ['hospedagem', '1 ligada · dentro do normal']]);
+  assert.deepEqual(cartoes(html).map((x) => [x.id, x.frase]), [['supabase', '2 ligadas · falta 1'], ['hospedagem', '1 ligada']]);
   const supabase = cartao(html, 'supabase');
   assert.deepEqual([...supabase.matchAll(/<span class="lt-nome">(.*?)<\/span>/g)].map((m) => m[1]), ['Banco de dados', 'Login e cadastro', 'Arquivos enviados']);
   assert.equal(idDoServico('Supabase'), idDoServico('  supabase '));
@@ -394,9 +430,9 @@ test('o serviço de uma conexão aberta vem da receita aprovada; as leituras do 
   ]);
   html = paginaDaSituacao(s);
   assert.deepEqual(cartoes(html).map((x) => [x.id, x.frase, x.selos]), [
-    ['banco-de-dados', '1 ligada · dentro do normal', ['Dentro do normal']],
-    ['hospedagem', '1 ligada · dentro do normal', ['Dentro do normal']],
-    ['login-e-cadastro', '1 ligada · dentro do normal', ['Dentro do normal']],
+    ['banco-de-dados', '1 ligada', ['Dentro do normal']],
+    ['hospedagem', '1 ligada', ['Dentro do normal']],
+    ['login-e-cadastro', '1 ligada', ['Dentro do normal']],
   ]);
   assert.ok(cabecalho(cartao(html, 'banco-de-dados')).includes('<span class="svc-nome">Banco de dados</span>'));
 });
@@ -437,11 +473,11 @@ test('o histórico do git é do serviço onde o repositório está hospedado: o 
   // continua em "Este computador".
   let html = paginaDaSituacao(conexoes('GitHub'));
   assert.deepEqual(cartoes(html), [
-    { id: 'github', frase: '1 ligada · faltam 2 · 1 vulnerabilidade aberta', selos: ['Vulnerabilidade crítica'], leve: false, aberto: false },
-    { id: 'este-computador', frase: '1 ligada · dentro do normal', selos: ['Dentro do normal'], leve: false, aberto: false },
+    { id: 'github', frase: '1 ligada · faltam 2', selos: ['Vulnerabilidade crítica'], leve: false, aberto: false },
+    { id: 'este-computador', frase: '1 ligada', selos: ['Dentro do normal'], leve: false, aberto: false },
   ]);
   const github = cartao(html, 'github');
-  assert.match(github, /<div class="svc-bloco" data-id="ligado:github"><h3>Ligado<\/h3><details class="lt" id="conexao-historico-do-git"/);
+  assert.match(github, /<div class="svc-bloco" data-id="ligado:github"><h3>Leituras ligadas<\/h3><(details|div) class="lt" id="conexao-historico-do-git"/);
   assert.ok(github.includes('<span class="lt-nome">Histórico do git</span>') && github.includes(`id="achado-${chave}"`));
   assert.deepEqual([...github.matchAll(/<li class="ft" data-id="falta:([a-z-]+)">/g)].map((m) => m[1]), ['alertas-de-biblioteca', 'alertas-de-segredo']);
   assert.ok(cartao(html, 'este-computador').includes('id="conexao-auditoria-de-pacotes"') && !cartao(html, 'este-computador').includes('historico-do-git'));
@@ -449,17 +485,17 @@ test('o histórico do git é do serviço onde o repositório está hospedado: o 
   // Outro hospedeiro: o cartão dele, com a logo dele; os alertas do GitHub ficam no cartão do GitHub, sem nada ligado.
   html = paginaDaSituacao(conexoes('GitLab'));
   assert.deepEqual(cartoes(html).map((x) => [x.id, x.frase, x.leve]), [
-    ['gitlab', '1 ligada · 1 vulnerabilidade aberta', false],
-    ['este-computador', '1 ligada · dentro do normal', false],
-    ['github', 'nada ligado ainda · falta um passo antes', true],
+    ['gitlab', '1 ligada', false],
+    ['este-computador', '1 ligada', false],
+    ['github', '', true],
   ]);
   assert.ok(cabecalho(cartao(html, 'gitlab')).includes(`<path d="${LOGOS_DE_MARCA.find((l) => l.nome === 'GitLab')!.d}"/>`));
   // Sem remoto reconhecido: um cartão "Repositório", com a inicial (não há logo para ele).
   html = paginaDaSituacao(conexoes(undefined));
   assert.deepEqual(cartoes(html).map((x) => [x.id, x.frase, x.leve]), [
-    ['repositorio', '1 ligada · 1 vulnerabilidade aberta', false],
-    ['este-computador', '1 ligada · dentro do normal', false],
-    ['github', 'nada ligado ainda · falta um passo antes', true],
+    ['repositorio', '1 ligada', false],
+    ['este-computador', '1 ligada', false],
+    ['github', '', true],
   ]);
   assert.ok(cabecalho(cartao(html, 'repositorio')).includes('<span class="logo inicial" aria-hidden="true">R</span>') && cabecalho(cartao(html, 'repositorio')).includes('<span class="svc-nome">Repositório</span>'));
   // O histórico desligado (por ligar) também vai para o cartão do hospedeiro.
@@ -476,14 +512,14 @@ test('o provedor do projeto: com o nome dito pela sessão, o cartão leva o nome
   // Sem o nome: o cartão genérico, com o desenho da nuvem.
   p.marca(['provedor'], 'desligada', MOTIVO);
   let html = paginaDaSituacao(p.situacao());
-  assert.deepEqual(cartoes(html).map((x) => [x.id, x.frase]), [['provedor-do-sistema', 'nada ligado ainda · falta um passo antes']]);
+  assert.deepEqual(cartoes(html).map((x) => [x.id, x.frase]), [['provedor-do-sistema', '']]);
   assert.ok(cabecalho(cartao(html, 'provedor-do-sistema')).includes(`<path d="${SERVICOS_DO_RONDA.find((l) => l.nome === 'Provedor do sistema')!.d}"/>`));
   // Com o nome (a sessão sabe qual é o provedor pelo próprio projeto): o cartão é o do provedor, com a logo dele.
   assert.equal(p.cli('conexao', 'desligada', 'provedor', '--motivo', MOTIVO, '--servico', 'Supabase'), 0);
   assert.match(p.saida.join('\n'), /O que está ligado no provedor: desligada\. No painel, ela fica em "Falta ligar", no cartão do serviço "Supabase", na aba Conexões/);
   assert.equal(lerConexoes(p.conexoes).provedor!.servico, 'Supabase');
   html = paginaDaSituacao(p.situacao());
-  assert.deepEqual(cartoes(html).map((x) => [x.id, x.frase]), [['supabase', 'nada ligado ainda · falta um passo antes']]);
+  assert.deepEqual(cartoes(html).map((x) => [x.id, x.frase]), [['supabase', '']]);
   const fechado = cabecalho(cartao(html, 'supabase'));
   assert.ok(fechado.includes('<span class="svc-nome">Supabase</span>') && fechado.includes(`<path d="${LOGOS_DE_MARCA.find((l) => l.nome === 'Supabase')!.d}"/>`));
   assert.ok(cartao(html, 'supabase').includes('data-id="falta:provedor"') && !aba(html).includes('Provedor do sistema'));
@@ -496,7 +532,7 @@ test('o provedor do projeto: com o nome dito pela sessão, o cartão leva o nome
   p.conecta('Banco de dados', receita('supabase'));
   p.le('banco-de-dados', lido());
   html = paginaDaSituacao(p.situacao());
-  assert.deepEqual(cartoes(html).map((x) => [x.id, x.frase]), [['supabase', '2 ligadas · tudo dentro do normal']]);
+  assert.deepEqual(cartoes(html).map((x) => [x.id, x.frase]), [['supabase', '2 ligadas']]);
   assert.ok(cartao(html, 'supabase').includes('id="conexao-provedor"') && cartao(html, 'supabase').includes('id="conexao-banco-de-dados"'));
   assert.ok(leitura(html, 'provedor').includes('<span class="lt-nome">O que está ligado no provedor</span>'));
   // Quem diz o serviço é só a receita cujo serviço não é fixo; e o nome passa pela mesma conferência dos outros textos.
@@ -541,7 +577,7 @@ test('a logo do serviço: a marca conhecida em SVG em linha, o desenho do Ronda 
   assert.ok(cabecalho(cartao(html, 'este-computador')).includes('<span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'));
   assert.ok(cabecalho(cartao(html, 'banco-gerenciado')).includes('<span class="logo inicial" aria-hidden="true">B</span><span class="svc-meio"><span class="svc-nome">Banco gerenciado</span>'));
   // A conexão aberta de um serviço com logo fica no cartão dele, com as receitas conhecidas do mesmo serviço.
-  assert.deepEqual([...cartao(html, 'github').matchAll(/<details class="lt" id="conexao-([a-z-]+)"/g)].map((m) => m[1]), ['alertas-de-segredo', 'repositorio']);
+  assert.deepEqual(leituras(cartao(html, 'github')), ['alertas-de-segredo', 'repositorio']);
   // A logo é enfeite: toda ela com aria-hidden, e o nome do serviço sempre escrito ao lado. Uma logo por cartão.
   const c = aba(html);
   assert.equal(vezes(c, '<span class="logo'), vezes(c, '<details class="svc'));
@@ -588,4 +624,180 @@ test('os três arquivos do painel, com logos: a mesma política de conteúdo, le
   const marcas = [...aba(conexoes).matchAll(/<details class="(?:svc|svc leve|lt|tecnico [a-z-]+)"(?: id="[^"]*")?(?: data-id="([^"]*)")?/g)].map((m) => m[1]);
   assert.ok(marcas.length >= 10 && marcas.every(Boolean), 'há um <details> sem data-id na aba Conexões');
   assert.equal(new Set(marcas).size, marcas.length);
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// O serviço aberto no padrão da aba Painel (Ronda 1.21.1)
+
+/** O esqueleto de um pedaço de HTML: cada tag com a classe dela, na ordem, sem o texto, sem id e sem data-id. */
+const esqueleto = (h: string): string[] => [...h.matchAll(/<([a-z0-9]+)(\s[^>]*)?>/g)].map((m) => `${m[1]}${/\sclass="([^"]*)"/.exec(m[2] ?? '')?.[1]?.replace(/^/, '.') ?? ''}`);
+/** O bloco das vulnerabilidades de uma área aberta, na aba Painel: do título "Vulnerabilidades" ao fim do corpo da área. */
+function blocoDaArea(html: string, nome: string): string {
+  const inicio = html.indexOf(`<details class="area" data-id="area:${nome}">`);
+  assert.ok(inicio >= 0, `a área ${nome} não está na página`);
+  const corpo = ate(html, inicio, ['<details class="area" ', '</section>']);
+  return corpo.slice(corpo.indexOf('<h3>Vulnerabilidades'), corpo.lastIndexOf('</div>'));
+}
+/** A linha "Veio de", que só o cartão da aba Conexões tem. */
+const VEIO_DE = /<div data-id="veio-de:[^"]+"><div class="rotulo">[^<]*<\/div>(?:<div>[^<]*<\/div>)?<\/div>/g;
+
+test('o serviço aberto segue o padrão da área do Painel: primeiro o bloco das vulnerabilidades, com os mesmos cartões, e no fim a frase para pedir a correção', () => {
+  const p = casoDeUmServicoComTresLeituras();
+  // Uma vulnerabilidade que a inspeção encontrou, da mesma gravidade: o cartão dela fica na área, na aba Painel.
+  const daArea = p.achado('tabela encomendas', 'encomendas', 'Um cliente lê a encomenda de outro cliente', 'critico');
+  const s = p.situacao();
+  const html = paginaDaSituacao(s);
+  const github = cartao(html, 'github');
+  // A primeira coisa do cartão aberto é o bloco das vulnerabilidades: o título com a conta, a linha discreta com a
+  // contagem por nível e o cartão; depois, a frase pronta; só então "Leituras ligadas" e "Falta ligar".
+  assert.match(github, /<\/summary>\s*<div class="area-corpo svc-corpo">\s*<h3>Vulnerabilidades \(1\)<\/h3><p class="pequeno">1 confirmada pelo código<\/p><details class="item" id="achado-F-\d+" data-id="achado:F-\d+">/);
+  const ordem = ['<h3>Vulnerabilidades (1)</h3>', `id="achado-${p.chave}"`, '<div class="pedido"><b>Peça ao Claude Code</b> <span class="frase">“Ronda, corrija as vulnerabilidades que vieram da conexão', `<h3>${TITULO_DAS_LEITURAS}</h3>`, `<h3>${TITULO_DO_QUE_FALTA}</h3>`].map((t) => github.lastIndexOf(t));
+  assert.ok(ordem.every((x) => x >= 0), JSON.stringify(ordem));
+  assert.deepEqual([...ordem].sort((a, b) => a - b), ordem);
+  // É o mesmo componente da área: tag por tag e classe por classe, o bloco do serviço é o da área. A única diferença
+  // é a linha "Veio de", dentro do detalhe do cartão.
+  const doServico = blocoDoServico(html, 'github');
+  const daAreaHtml = blocoDaArea(html, 'encomendas');
+  assert.ok(daAreaHtml.includes(`id="achado-${daArea}"`) && !daAreaHtml.includes('veio-de'));
+  assert.equal(vezes(doServico, 'data-id="veio-de:'), 1);
+  assert.deepEqual(esqueleto(doServico.replace(VEIO_DE, '')), esqueleto(daAreaHtml));
+  assert.ok(esqueleto(daAreaHtml).length > 20);
+  assert.deepEqual(esqueleto(doServico).slice(0, 4), ['h3', 'p.pequeno', 'details.item', 'summary']);
+  // O cartão, por dentro: o selo da gravidade, o título, o nível, o id e o detalhe inteiro (o pedido e os detalhes técnicos).
+  assert.match(doServico, new RegExp(`<summary><span class="sev s-critico">Crítica</span><span class="titulo">A chave secreta do meio de pagamento está no repositório</span><span class="pequeno">confirmada pela leitura do código</span><span class="fid">${p.chave}</span></summary>`));
+  assert.ok(doServico.includes(`“Ronda, corrija a vulnerabilidade ${p.chave} (A chave secreta do meio de pagamento está no repositório).”`) && doServico.includes('<details class="tecnico"><summary>Detalhes técnicos</summary>'));
+  // De qual leitura veio e o que a fonte apontou: dentro do detalhe do próprio cartão, antes de tudo.
+  assert.match(doServico, new RegExp(`<div class="corpo">\\s*<div data-id="veio-de:${p.chave}"><div class="rotulo">Veio de: Alertas de segredo</div><div>A fonte apontou: chave secreta do meio de pagamento, em config/exemplo\\.env</div></div>`));
+  // A frase para pedir a correção, no mesmo formato da frase da área (a mesma caixa, o mesmo rótulo).
+  const frase = (bloco: string) => bloco.slice(bloco.lastIndexOf('<div class="pedido">'));
+  assert.equal(frase(doServico).trim(), '<div class="pedido"><b>Peça ao Claude Code</b> <span class="frase">“Ronda, corrija as vulnerabilidades que vieram da conexão Alertas de segredo do GitHub.”</span></div>');
+  assert.equal(frase(daAreaHtml).trim(), '<div class="pedido"><b>Peça ao Claude Code</b> <span class="frase">“Ronda, corrija as vulnerabilidades da área Encomendas.”</span></div>');
+  assert.equal(s.conexoes.servicos[0]!.pedidoDeConserto, 'Ronda, corrija as vulnerabilidades que vieram da conexão Alertas de segredo do GitHub.');
+  // O corpo do serviço é o corpo da área (a mesma classe, o mesmo espaçamento e os mesmos títulos), e os títulos dos
+  // blocos do serviço são <h3>, como "Vulnerabilidades": texto forte, sem caixa alta.
+  assert.ok(html.includes('.area-corpo { padding:4px 14px 14px; border-top:1px solid var(--borda); display:flex; flex-direction:column; gap:8px; }'));
+  assert.equal(vezes(github, '<div class="area-corpo svc-corpo">'), 1);
+  assert.deepEqual([...github.matchAll(/<h3>(.*?)<\/h3>/g)].map((m) => m[1]), ['Vulnerabilidades (1)', TITULO_DAS_LEITURAS, TITULO_DO_QUE_FALTA]);
+  const css = /<style>(.*?)<\/style>/s.exec(html)![1]!;
+  assert.doesNotMatch(css, /h[34]\s*\{[^}]*text-transform/);
+  // As caixas das leituras e do que falta ligar têm a borda e o fundo dos cartões de vulnerabilidade.
+  assert.ok(css.includes('details.item { background:var(--fundo); }') && css.includes('.lt, li.ft { background:var(--fundo); border:1px solid var(--borda); border-radius:10px; }'));
+  // A vulnerabilidade continua uma vez só na página, e na área dela fica a linha que leva à aba Conexões.
+  assert.equal(vezes(html, `id="achado-${p.chave}"`), 1);
+});
+
+test('serviço sem vulnerabilidade não mostra o bloco das vulnerabilidades; e a leitura que não tem nada além da linha não abre', () => {
+  const p = casoDeUmServicoComTresLeituras();
+  p.conecta('Proteção na borda', receita());
+  p.le('protecao-na-borda', lido(900));
+  const html = paginaDaSituacao(p.situacao());
+  for (const id of ['este-computador', 'site-publicado', 'protecao-na-borda', 'provedor-do-sistema']) {
+    const c = cartao(html, id);
+    assert.equal(blocoDoServico(html, id).trim(), '', id);
+    assert.doesNotMatch(c, /<h3>Vulnerabilidades|<h3>Suspeitas|<details class="item|<div class="pedido">|veio-de/, id);
+  }
+  // Os sinais continuam dentro da leitura, com a faixa normal ao lado, e o que está fora do normal diz em que sentido.
+  const borda = leitura(html, 'protecao-na-borda');
+  assert.ok(borda.startsWith('<details class="lt" '));
+  assert.ok(borda.includes('<li class="sinal fora" id="sinal-protecao-na-borda-tentativas" data-id="sinal:protecao-na-borda:tentativas"><span class="s-nome">Tentativas de entrada recusadas</span><span class="s-dados"><b class="s-valor">900 por dia</b><span class="s-faixa">normal: até 50 por dia · <span class="s-estado">'));
+  assert.ok(borda.includes('<li class="sinal" id="sinal-protecao-na-borda-espaco" data-id="sinal:protecao-na-borda:espaco"><span class="s-nome">Espaço usado</span><span class="s-dados"><b class="s-valor">40%</b><span class="s-faixa">normal: até 85%</span></span></li>'));
+  // A leitura dos alertas de segredo só tem a linha (o cartão da vulnerabilidade está no topo do serviço): é uma caixa
+  // sem seta e sem nada para abrir, com o mesmo id e o mesmo data-id de sempre.
+  const segredo = leitura(html, 'alertas-de-segredo');
+  assert.match(segredo, /^<div class="lt" id="conexao-alertas-de-segredo" data-id="conexao:alertas-de-segredo"><div class="lt-linha"><span class="lt-cab"><span class="lt-nome">Alertas de segredo<\/span><span class="lt-sub"><span title="[^"]+">lido há 1 dia<\/span><\/span><\/span><span class="lt-nums"><span class="lt-num"><b>1<\/b> <span>chave ou senha encontrada<\/span><\/span><\/span><\/div><\/div>/);
+  assert.doesNotMatch(segredo, /<summary|<details|lt-corpo/);
+});
+
+test('duas leituras do mesmo serviço que trouxeram a mesma vulnerabilidade: um cartão só, que diz as duas, e uma frase só para a correção', () => {
+  const p = projeto();
+  p.conecta('Banco de dados', receita('Supabase'));
+  p.conecta('Login e cadastro', receita('Supabase'));
+  p.conecta('Fila de tarefas', receita());
+  const a1 = p.achado('tabela encomendas', 'encomendas', 'Um cliente lê a encomenda de outro cliente');
+  const a2 = p.achado('rota pagar', 'pagamentos', 'Qualquer visitante marca um pagamento como feito', 'critico');
+  p.le('banco-de-dados', { ...lido(), achados: [{ achado: a1, origem: 'a proteção por linha da tabela de encomendas está desligada' }, { achado: a2, origem: 'a função de pagamento aceita chamada sem conta' }] });
+  const a3 = p.achado('rota cadastro', 'encomendas', 'O cadastro aceita senha de uma letra', 'medio');
+  p.le('login-e-cadastro', { ...lido(), achados: [{ achado: a1, origem: 'o cadastro aberto deixa qualquer pessoa criar conta' }, { achado: a3, origem: 'o tamanho mínimo da senha está em 1' }] });
+  // Outro serviço cita a mesma vulnerabilidade: o cartão fica no primeiro serviço, e lá ele leva um link.
+  p.le('fila-de-tarefas', { ...lido(), achados: [{ achado: a2, origem: 'a fila aceita tarefa de pagamento sem conta' }] });
+  const s = p.situacao();
+  const html = paginaDaSituacao(s);
+  const supabase = s.conexoes.servicos.find((x) => x.id === 'supabase')!;
+  assert.deepEqual(supabase.vulnerabilidades.map((v) => [v.cartao.id, v.leituras, v.fonte]), [
+    [a2, ['Banco de dados'], ['a função de pagamento aceita chamada sem conta']],
+    [a1, ['Banco de dados', 'Login e cadastro'], ['a proteção por linha da tabela de encomendas está desligada', 'o cadastro aberto deixa qualquer pessoa criar conta']],
+    [a3, ['Login e cadastro'], ['o tamanho mínimo da senha está em 1']],
+  ]);
+  const bloco = blocoDoServico(html, 'supabase');
+  assert.ok(bloco.includes('<h3>Vulnerabilidades (3)</h3><p class="pequeno">3 confirmadas pelo código</p>'));
+  assert.deepEqual([...bloco.matchAll(/<details class="item" id="achado-(F-\d+)"/g)].map((m) => m[1]), [a2, a1, a3]);
+  assert.ok(bloco.includes(`<div data-id="veio-de:${a1}"><div class="rotulo">Veio de: Banco de dados e Login e cadastro</div><div>A fonte apontou: a proteção por linha da tabela de encomendas está desligada; o cadastro aberto deixa qualquer pessoa criar conta</div></div>`));
+  assert.equal(vezes(bloco, '<div class="pedido"><b>Peça ao Claude Code</b> <span class="frase">“Ronda, corrija as vulnerabilidades que vieram das conexões Banco de dados e Login e cadastro.”</span></div>'), 1);
+  assert.equal(pedidoDeConserto(['A', 'B', 'C']), 'Ronda, corrija as vulnerabilidades que vieram das conexões A, B e C.');
+  assert.equal(pedidoDeConserto('A'), pedidoDeConserto(['A']));
+  // Cada cartão uma vez só na página; as leituras do serviço não o repetem nem o contam.
+  for (const id of [a1, a2, a3]) assert.equal(vezes(html, `id="achado-${id}"`), 1, id);
+  for (const id of ['banco-de-dados', 'login-e-cadastro']) assert.doesNotMatch(leitura(html, id), /F-\d+|vulnerabilidade/, id);
+  // No outro serviço, a leitura cita a vulnerabilidade numa linha, com o link para o cartão e o nome do serviço onde ele está.
+  const fila = cartao(html, 'fila-de-tarefas');
+  assert.equal(blocoDoServico(html, 'fila-de-tarefas').trim(), '');
+  assert.ok(fila.includes(`<ul class="lista cx-vulns" data-id="citadas:fila-de-tarefas"><li><a href="#achado-${a2}"><span class="fid">${a2}</span> Qualquer visitante marca um pagamento como feito</a> <span class="pequeno">· o cartão dela está em “Supabase”, nesta aba</span> <span class="pequeno">· a fila aceita tarefa de pagamento sem conta</span></li></ul>`));
+});
+
+test('o que foi cortado da aba Conexões não aparece mais, e as duas frases da aba ficam numa linha só, no fim', () => {
+  const p = casoDeUmServicoComTresLeituras();
+  p.conecta('Proteção na borda', receita());
+  p.le('protecao-na-borda', lido(900));
+  p.conecta('Banco de dados', receita('Supabase'));
+  p.le('banco-de-dados', lido());
+  p.conecta('Fila de mensagens', receita());
+  p.conecta('Hospedagem', receita());
+  p.le('hospedagem', lido(), dia(1));
+  registrarFalha(p.conexoes, p.travas, 'fila-de-mensagens', 'o conector do provedor não respondeu nesta sessão', dia(9));
+  const html = paginaDaSituacao(p.situacao());
+  const c = aba(html);
+  for (const cortado of [
+    'O que a fonte disse',
+    'Para corrigir, peça',
+    'Para corrigir as',
+    'que vieram daqui',
+    'que veio daqui',
+    'falta um passo antes',
+    'nada ligado ainda',
+    'O que falta:',
+    'O Ronda já conseguiu ler:',
+    'Sobre esta leitura',
+    'Leitura antiga é a que tem',
+    'Esta conexão ainda não foi lida',
+    'Lida em',
+    'virou vulnerabilidade',
+    'viraram vulnerabilidade',
+    'ainda vale, segundo a fonte',
+    'dentro do normal ·',
+    '· dentro do normal',
+    'tudo dentro do normal',
+    'à espera da primeira leitura',
+    'class="resolver"',
+    'class="cx-origem"',
+    'class="e-vuln"',
+  ])
+    assert.ok(!c.includes(cortado), cortado);
+  // "Para ler todas de novo" e "Para saber o que mais dá para conectar": uma vez cada, na mesma linha discreta, no fim.
+  const pe = /<p class="pequeno cx-pe" data-id="pedidos-das-conexoes">(.*?)<\/p>/s.exec(c)?.[1] ?? '';
+  assert.equal(pe, 'Para ler todas de novo, peça <span class="frase">“Ronda, leia as conexões.”</span> · Para saber o que mais dá para conectar, peça <span class="frase">“Ronda, o que dá para conectar no meu sistema?”</span>');
+  assert.equal(vezes(c, 'Para ler todas de novo'), 1);
+  assert.equal(vezes(c, 'Para saber o que mais dá para conectar'), 1);
+  assert.ok(c.trimEnd().endsWith(`${pe}</p>\n  </section>`));
+  // O selo de cada cartão diz a situação uma vez: a frase ao lado nunca a repete.
+  for (const x of cartoes(html)) assert.ok(!x.frase.toLowerCase().includes(x.selos[0]!.toLowerCase()), `${x.id}: "${x.frase}" repete o selo "${x.selos[0]}"`);
+  assert.deepEqual(cartoes(html).map((x) => [x.id, x.frase, x.selos[0]]), [
+    ['github', '1 ligada · faltam 2', 'Vulnerabilidade crítica'],
+    ['protecao-na-borda', '1 ligada', 'Fora do normal'],
+    ['este-computador', '1 ligada', 'Dentro do normal'],
+    ['site-publicado', '1 ligada', 'Dentro do normal'],
+    ['supabase', '1 ligada', 'Dentro do normal'],
+    ['fila-de-mensagens', '1 ligada', 'Não deu para ler'],
+    ['hospedagem', '1 ligada · leitura de 9 dias atrás', 'Leitura antiga'],
+    ['provedor-do-sistema', '', 'Falta ligar'],
+  ]);
 });
