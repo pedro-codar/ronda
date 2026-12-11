@@ -60,8 +60,11 @@ primeiro, só quando há, com a frase para pedir o conserto no fim; cada cartão
 apontou, dentro do próprio detalhe; depois vêm "Leituras ligadas" e "Falta ligar". A situação de um serviço é dita uma
 vez, pelo selo: a frase ao lado só diz quantas leituras estão ligadas e quantas faltam, e o que o selo não diz. O topo
 de toda aba é uma linha só ("Atualizado em ... · recarrega sozinha a cada 5 minutos"); o que é de sempre (o que está no
-ar e de onde vem, que o painel é só de consulta, o que a recarga faz) fica no rodapé. Texto de tela que só explica o
-que a tela já mostra é para cortar, não para reescrever.
+ar e de onde vem, que o painel é só de consulta, o que a recarga faz) fica no rodapé. As abas Painel e Fechadas
+seguem a mesma regra: a aba Painel não repete as outras duas (só uma linha com link quando há vulnerabilidade vinda de
+conexão), o que é cada nível está no ⓘ do cartão dele, e na aba Fechadas quem diz se há teste é o título do grupo, com
+uma frase, não um rótulo em cada linha. Texto de tela que só explica o que a tela já mostra é para cortar, não para
+reescrever.
 
 ## Regras
 

@@ -18,8 +18,9 @@
 //   - Painel (a que abre): os avisos, só quando existem (entre eles, as correções que ainda não estão no ar); a linha
 //     da autorização, só enquanto falta o sim; os quatro cartões (comprovadas ao vivo, confirmadas pelo código,
 //     suspeitas, sistema conferido); o placar das abertas por gravidade, com o que define cada uma num balão de CSS (o
-//     ⓘ abre no mouse e no foco do teclado); uma linha de resumo de cada uma das outras duas abas, que leva a ela; as
-//     áreas, todas fechadas; as contas de teste; e a linha para corrigir o negócio. Cada área diz quem a usa e as
+//     ⓘ abre no mouse e no foco do teclado; os três primeiros cartões têm o mesmo ⓘ, com o que é cada nível); só
+//     quando há vulnerabilidade vinda de conexão, uma linha que diz quantas e leva à aba Conexões; as áreas, todas
+//     fechadas; as contas de teste; e a linha para corrigir o negócio. Cada área diz quem a usa e as
 //     regras dela; a que saiu do sistema fica numa lista curta, com o histórico. Cada vulnerabilidade mostra, nos
 //     detalhes técnicos, a prova gravada (o controle e a tentativa, sem corpo de resposta). As áreas mostram as
 //     vulnerabilidades da inspeção; a que veio de uma conexão deixa na área só uma linha, que leva à aba Conexões;
@@ -338,24 +339,6 @@ function contaDasConexoes(c: Situacao['conexoes'] | undefined): { texto: string;
   return { texto: [n ? `${plural(n, 'aberta', 'abertas')}${graves ? ` · ${graves}` : ''}` : '', fora ? foraDoNormal(fora) : ''].filter(Boolean).join(' · '), grave: Boolean(graves) };
 }
 
-/** A linha das conexões na aba Painel: o que há nelas, numa linha que leva à aba. */
-function resumoDasConexoes(c: Situacao['conexoes'] | undefined): string {
-  if (!c) return '';
-  const vieram = c.abertas?.vulnerabilidades ?? 0;
-  const fora = c.foraDoNormal?.length ?? 0;
-  const graves = gravesDasConexoes(c);
-  const prontas = c.sugestoes.filter((s) => s.pronta).length;
-  const partes = c.conectadas.length
-    ? [
-        vieram ? `${plural(vieram, 'vulnerabilidade em aberto', 'vulnerabilidades em aberto')}${graves ? ` (${graves})` : ''}: o conserto é pedido de lá` : '',
-        fora ? plural(fora, 'sinal fora do normal', 'sinais fora do normal') : '',
-        plural(c.conectadas.length, 'conectada', 'conectadas'),
-        prontas ? plural(prontas, 'pronta para conectar', 'prontas para conectar') : '',
-      ].filter(Boolean)
-    : [NENHUMA_CONEXAO, c.sugestoes.length ? `${plural(c.sugestoes.length, 'sugestão', 'sugestões')} do que conectar` : 'Veja o que dá para conectar.'];
-  return `<a class="resumo${graves ? ' grave' : ''}" href="#conexoes" data-id="resumo:conexoes"><b>${esc(TITULO_DAS_CONEXOES)}</b><span>${esc(partes.join(' · '))}</span><span class="ir">Ver as conexões</span></a>`;
-}
-
 /**
  * A faixa do topo da aba Painel: os sinais fora do normal, de segurança ou de saúde, cada um com o link para a linha
  * dele, dentro do cartão do serviço, na aba Conexões (o navegador abre o cartão e a leitura ao chegar; no que não
@@ -609,13 +592,12 @@ function contasDeTeste(contas: Situacao['contasDeTeste']): string {
   </section>`;
 }
 
-/** O título da aba das vulnerabilidades fechadas, e as duas etiquetas dela. */
+/** O título da aba das vulnerabilidades fechadas. */
 export const TITULO_DAS_FECHADAS = 'Vulnerabilidades fechadas';
-export const PROTEGIDA_POR_TESTE = 'Protegida por teste';
-export const SEM_TESTE = 'Sem teste automático';
-/** Para que a aba serve, no topo dela. */
-export const PARA_QUE_SERVEM_AS_FECHADAS =
-  'Esta aba mostra, das vulnerabilidades já corrigidas, quais correções estão guardadas por um teste automático no seu projeto e quais não estão. Com o teste, se alguém desfizer a correção, ele falha antes de a mudança ir para o ar; sem o teste, a correção pode ser desfeita sem ninguém perceber.';
+/** A frase de cada grupo da aba: sozinha, com o título, diz o que é e por que importa. */
+export const semTesteAutomatico = (n: number): string =>
+  n === 1 ? 'Não tem teste automático: se alguém a desfizer, só a próxima inspeção do Ronda percebe.' : 'Não têm teste automático: se alguém desfizer uma, só a próxima inspeção do Ronda percebe.';
+export const comTesteAutomatico = (n: number): string => `Se alguém desfizer ${n === 1 ? 'esta correção' : 'uma destas correções'}, o teste falha antes de a mudança ir para o ar.`;
 export const NENHUMA_FECHADA = 'Nenhuma vulnerabilidade foi fechada até agora. Quando uma correção for comprovada, ela aparece aqui, dizendo se ficou guardada por um teste automático.';
 
 /** O número curto do rótulo da aba Fechadas: quantas ficaram sem teste; com todas protegidas, quantas são. */
@@ -623,17 +605,6 @@ function contaDasFechadas(f: Situacao['fechadas'] | undefined): string {
   if (!f?.total) return '';
   const semTeste = f.total - f.protegidas;
   return semTeste ? `${semTeste} sem teste` : `${f.total} ${f.total === 1 ? 'protegida' : 'protegidas'}`;
-}
-
-/** A linha das fechadas na aba Painel, só quando alguma já fechou. */
-function resumoDasFechadas(f: Situacao['fechadas'] | undefined): string {
-  if (!f?.total) return '';
-  const semTeste = f.total - f.protegidas;
-  const partes = [
-    plural(f.total, 'vulnerabilidade corrigida', 'vulnerabilidades corrigidas'),
-    semTeste ? `${plural(semTeste, 'correção pode', 'correções podem')} ser ${semTeste === 1 ? 'desfeita' : 'desfeitas'} sem ninguém perceber` : `${f.total === 1 ? 'a correção está guardada' : 'todas as correções estão guardadas'} por teste automático`,
-  ];
-  return `<a class="resumo" href="#fechadas" data-id="resumo:fechadas"><b>Fechadas</b><span>${esc(partes.join(' · '))}</span><span class="ir">Ver as fechadas</span></a>`;
 }
 
 /**
@@ -644,24 +615,23 @@ function resumoDasFechadas(f: Situacao['fechadas'] | undefined): string {
  */
 function abaDasFechadas(f: Situacao['fechadas'] | undefined): string {
   const abre = `<section class="secao secao-b fechadas" id="fechadas" data-id="fechadas" tabindex="-1" aria-labelledby="t-fechadas">
-    <h2 id="t-fechadas">${esc(TITULO_DAS_FECHADAS)}</h2>
-    <p class="explica">${esc(PARA_QUE_SERVEM_AS_FECHADAS)}</p>`;
+    <h2 id="t-fechadas">${esc(TITULO_DAS_FECHADAS)}</h2>`;
   if (!f?.lista.length)
     return `${abre}
     <p class="vazio">${esc(NENHUMA_FECHADA)}</p>
   </section>`;
   const item = (x: FechadaNoPainel, estado: string) =>
-    `<li id="${ancoraDaFechada(x.id)}" data-id="fechada:${esc(x.id)}"><span class="fid">${esc(x.id)}</span> ${texto(x.titulo)} <span class="pequeno">· ${texto(x.area)} · fechada em ${esc(dia(x.fechadaEm))}${x.conexao ? ` · veio da conexão <a href="#${ancoraDaConexao(x.conexao.id)}">“${texto(x.conexao.nome)}”</a>` : ''}</span> · ${estado}</li>`;
+    `<li id="${ancoraDaFechada(x.id)}" data-id="fechada:${esc(x.id)}"><span class="fid">${esc(x.id)}</span> ${texto(x.titulo)} <span class="pequeno">· ${texto(x.area)} · fechada em ${esc(dia(x.fechadaEm))}${x.conexao ? ` · veio da conexão <a href="#${ancoraDaConexao(x.conexao.id)}">“${texto(x.conexao.nome)}”</a>` : ''}</span>${estado ? ` · ${estado}` : ''}</li>`;
   const semTeste = f.lista.filter((x) => !x.teste?.existe);
   const protegidas = f.lista.filter((x) => x.teste?.existe);
-  const porQue = (x: FechadaNoPainel) => (x.teste ? ` <span class="pequeno">o arquivo do teste (<code>${texto(x.teste.caminho)}</code>) não está mais no projeto</span>` : x.semTeste ? ` <span class="pequeno">${texto(x.semTeste)}</span>` : '');
+  const porQue = (x: FechadaNoPainel) => (x.teste ? `<span class="pequeno">o arquivo do teste (<code>${texto(x.teste.caminho)}</code>) não está mais no projeto</span>` : x.semTeste ? `<span class="pequeno">${texto(x.semTeste)}</span>` : '');
   return `${abre}
     ${
       semTeste.length
         ? `<div class="grupo" data-id="fechadas:sem-teste">
       <h3>Podem ser desfeitas sem ninguém perceber (${semTeste.length})</h3>
-      <p class="pequeno">Nenhum teste automático guarda ${semTeste.length === 1 ? 'esta correção' : 'estas correções'}: se alguém ${semTeste.length === 1 ? 'a' : 'as'} desfizer, só a próxima inspeção do Ronda percebe.</p>
-      <ul class="fech">${semTeste.map((x) => item(x, `<span class="status st-aviso">${esc(SEM_TESTE)}</span>${porQue(x)}`)).join('\n')}</ul>
+      <p class="pequeno">${esc(semTesteAutomatico(semTeste.length))}</p>
+      <ul class="fech">${semTeste.map((x) => item(x, porQue(x))).join('\n')}</ul>
       ${pedido(FRASES.testes)}
     </div>`
         : ''
@@ -670,8 +640,8 @@ function abaDasFechadas(f: Situacao['fechadas'] | undefined): string {
       protegidas.length
         ? `<div class="grupo discreto" data-id="fechadas:protegidas">
       <h3>Guardadas por um teste automático (${protegidas.length})</h3>
-      <p class="pequeno">O teste repete a comprovação: se alguém desfizer ${protegidas.length === 1 ? 'esta correção' : 'uma destas correções'}, ele falha antes de a mudança ir para o ar.</p>
-      <ul class="fech">${protegidas.map((x) => item(x, `<span class="status st-limpa">${esc(PROTEGIDA_POR_TESTE)}</span> <code>${texto(x.teste!.caminho)}</code>`)).join('\n')}</ul>
+      <p class="pequeno">${esc(comTesteAutomatico(protegidas.length))}</p>
+      <ul class="fech">${protegidas.map((x) => item(x, `<code>${texto(x.teste!.caminho)}</code>`)).join('\n')}</ul>
     </div>`
         : ''
     }
@@ -713,6 +683,19 @@ function cartaoConferido(c: Situacao['conferido']): string {
   return `<div class="numero"><b>${p}%</b><span>sistema conferido</span><div class="trilho"><div class="cheio" style="width:${p}%"></div></div><span>${esc(detalhe)}</span>${extra.length ? `<span class="extra">${esc(extra.join(' · '))}</span>` : ''}</div>`;
 }
 
+/** O que é cada nível de certeza, no ⓘ do cartão dele, no topo da aba Painel. */
+export const O_QUE_E_O_NIVEL = {
+  comprovada: 'Comprovada é a vulnerabilidade que uma requisição ao seu sistema mostrou.',
+  confirmada: 'Confirmada pelo código é a que o próprio código prova, sem teste ao vivo.',
+  suspeita: 'Suspeita é o que o código indica e ainda falta comprovar.',
+} as const;
+
+/** O ⓘ com o balão, só com CSS: abre no mouse e no foco do teclado, e o leitor de tela lê o aria-label. */
+function dica(frase: string): string {
+  const f = esc(frase);
+  return `<span class="dica"><span class="info" tabindex="0" role="img" aria-label="${f}">ⓘ</span><span class="balao" aria-hidden="true">${f}</span></span>`;
+}
+
 /**
  * O placar: as vulnerabilidades em aberto (comprovadas ao vivo e confirmadas pelo código) por gravidade. O zero aparece, discreto.
  * O ⓘ é focável e diz, no balão e no aria-label, o que define a gravidade (a frase de O_QUE_DEFINE_A_GRAVIDADE).
@@ -720,8 +703,7 @@ function cartaoConferido(c: Situacao['conferido']): string {
 function placarDaGravidade(n: Situacao['numeros']): string {
   const cartoes = DANGERS.map((g) => {
     const qtd = n.porGravidade[g];
-    const define = esc(O_QUE_DEFINE_A_GRAVIDADE[g]);
-    return `<div class="grav g-${g}${qtd ? '' : ' zero'}"><b>${qtd}</b><span class="grav-nome">${esc(qtd === 1 ? GRAVIDADE[g]! : GRAVIDADE_PLURAL[g]!)}</span><span class="dica"><span class="info" tabindex="0" role="img" aria-label="${define}">ⓘ</span><span class="balao" aria-hidden="true">${define}</span></span></div>`;
+    return `<div class="grav g-${g}${qtd ? '' : ' zero'}"><b>${qtd}</b><span class="grav-nome">${esc(qtd === 1 ? GRAVIDADE[g]! : GRAVIDADE_PLURAL[g]!)}</span>${dica(O_QUE_DEFINE_A_GRAVIDADE[g])}</div>`;
   }).join('');
   const sem = n.semGravidade
     ? `<p class="pequeno">${n.semGravidade === 1 ? '1 vulnerabilidade está sem gravidade anotada.' : `${n.semGravidade} vulnerabilidades estão sem gravidade anotada.`}</p>`
@@ -730,22 +712,15 @@ function placarDaGravidade(n: Situacao['numeros']): string {
 }
 
 /**
- * Logo abaixo do placar, só quando alguma vulnerabilidade em aberto veio de uma conexão: o placar conta todas, e a
- * frase diz quantas estão nas áreas e quantas na aba Conexões.
+ * Logo abaixo do placar, só quando alguma vulnerabilidade em aberto veio de uma conexão: o placar conta todas, e o
+ * rótulo da aba Painel só as das áreas. A linha diz quantas são as outras e leva a elas.
  */
+export const vieramDeConexao = (n: number): string => (n === 1 ? '1 vulnerabilidade veio de uma conexão' : `${n} vulnerabilidades vieram de conexões`);
+export const VER_EM_CONEXOES = 'ver em Conexões';
 function ondeEstaoAsAbertas(s: Situacao): string {
-  const total = s.numeros.vulnerabilidades;
-  const la = Math.min(total, s.conexoes?.abertas?.vulnerabilidades ?? 0);
+  const la = Math.min(s.numeros.vulnerabilidades, s.conexoes?.abertas?.vulnerabilidades ?? 0);
   if (!la) return '';
-  const aqui = total - la;
-  const link = (t: string) => `<a href="#conexoes">${esc(t)}</a>`;
-  const porque = la === 1 ? 'porque veio de uma fonte de fora' : 'porque vieram de fontes de fora';
-  const frase = !aqui
-    ? total === 1
-      ? `A vulnerabilidade em aberto está na ${link('aba Conexões')}, ${porque}.`
-      : `As ${total} vulnerabilidades em aberto estão na ${link('aba Conexões')}, ${porque}.`
-    : `Das ${total} vulnerabilidades em aberto, ${aqui === 1 ? '1 está' : `${aqui} estão`} nas áreas abaixo e ${link(la === 1 ? '1 está na aba Conexões' : `${la} estão na aba Conexões`)}, ${porque}.`;
-  return `<p class="pequeno onde-estao" data-id="onde-estao">${frase}</p>`;
+  return `<p class="pequeno onde-estao" data-id="onde-estao">${esc(vieramDeConexao(la))}: <a href="#conexoes">${esc(VER_EM_CONEXOES)}</a></p>`;
 }
 
 /**
@@ -841,6 +816,10 @@ const CSS = `
   .numero, .cartao { background:var(--cartao); border:1px solid var(--borda); border-radius:10px; padding:12px 14px; }
   .numero b { display:block; font-size:26px; line-height:1.25; } .numero span { display:block; color:var(--apagado); font-size:13px; }
   .numero .extra { font-size:12px; }
+  .numero { position:relative; } .numero .dica { display:block; height:0; } .numero .info { display:inline-flex; position:absolute; top:8px; right:8px; font-size:15px; }
+  .numero .balao { display:none; color:var(--texto); } .numero .dica:hover .balao, .numero .dica:focus-within .balao { display:block; }
+  @media (max-width:760px) { .numero:nth-child(even) .balao { left:auto; right:0; } }
+  @media (max-width:420px) { .numero:nth-child(even) .balao { left:0; right:auto; } }
   .gravidades { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-top:-4px; }
   @media (max-width:560px) { .gravidades { grid-template-columns:repeat(2,minmax(0,1fr)); } }
   .grav { position:relative; display:flex; align-items:center; gap:8px; min-width:0; background:var(--cartao); border:1px solid var(--borda); border-left:4px solid var(--g-cor); border-radius:10px; padding:7px 10px 7px 12px; }
@@ -906,9 +885,6 @@ const CSS = `
     .conteudo:not([data-aba]):not(:has(.secao-b:target, .secao-b :target)) .aba[data-aba="painel"] .aba-atual, .conteudo:not([data-aba]):has(#conexoes:target, #conexoes :target) .aba[data-aba="conexoes"] .aba-atual, .conteudo:not([data-aba]):has(#fechadas:target, #fechadas :target) .aba[data-aba="fechadas"] .aba-atual { display:block; position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
     details.area:has(:target), details.svc:has(:target) { border-color:var(--destaque); }
   }
-  .resumos { display:grid; gap:8px; }
-  a.resumo { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 10px; background:var(--cartao); border:1px solid var(--borda); border-radius:10px; padding:9px 14px; color:var(--texto); text-decoration:none; font-size:14px; }
-  a.resumo > span { flex:1 1 260px; color:var(--cinza-t); } a.resumo > .ir { flex:0 0 auto; color:var(--destaque); font-size:13px; font-weight:600; } a.resumo:hover { border-color:var(--destaque); }
   .secao-b > .explica { margin-top:0; max-width:820px; } .vazio { background:var(--cartao); border:1px solid var(--borda); border-radius:10px; padding:12px 14px; }
   .grupo { display:grid; gap:6px; } .grupo > h3 { font-size:16px; margin:6px 0 0; }
   ul.fech { list-style:none; padding:0; margin:2px 0 0; display:grid; gap:8px; } ul.fech > li { background:var(--cartao); border:1px solid var(--borda); border-radius:10px; padding:10px 14px; font-size:14px; }
@@ -959,13 +935,12 @@ const CSS = `
   .frase { user-select:all; }
   .fora-do-normal { display:grid; gap:4px; background:var(--aviso); border:1px solid var(--borda); border-left:4px solid var(--g-alto); border-radius:10px; padding:10px 14px; font-size:14px; }
   .fora-do-normal ul { list-style:none; padding:0; margin:0; display:grid; gap:2px; } .fora-do-normal a { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 10px; color:var(--texto); text-decoration:none; } .fora-do-normal a > span { color:var(--cinza-t); font-size:13px; } .fora-do-normal a:hover > b { text-decoration:underline; }
-  a.resumo.grave { border-left:4px solid var(--g-critico); }
   a.da-conexao { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 10px; border-left:3px solid var(--pedido-b); padding:4px 10px; font-size:14px; color:var(--texto); text-decoration:none; }
   a.da-conexao > span { flex:1 1 260px; color:var(--cinza-t); } a.da-conexao > .ir { flex:0 0 auto; color:var(--destaque); font-size:13px; font-weight:600; } a.da-conexao:hover > b { text-decoration:underline; }
   .st-aviso { background:var(--aviso); color:var(--texto); }
   .grupo.discreto > h3 { font-size:14px; color:var(--cinza-t); } .grupo.discreto ul.fech { gap:4px; } .grupo.discreto ul.fech > li { background:transparent; border:0; border-bottom:1px solid var(--borda); border-radius:0; padding:5px 2px; font-size:13px; color:var(--cinza-t); }
   @media print {
-    .abas, .botao, a.resumo > .ir, a.da-conexao > .ir { display:none; }
+    .abas, .botao, a.da-conexao > .ir { display:none; }
     .secao { display:flex !important; } .secao-b { margin-top:16px; padding-top:12px; border-top:1px solid var(--borda); }
   }
   .sem-ver { border-left:3px solid var(--pedido-b); padding:2px 10px; display:grid; gap:2px; font-size:14px; }
@@ -1032,7 +1007,6 @@ function conteudoInteiro(s: Situacao, versao: string, aoVivo: boolean, arquivo?:
         n.suspeitas ? `Autorize as comprovações para transformar ${plural(n.suspeitas, 'suspeita', 'suspeitas')} em certeza.` : 'Autorize as comprovações para que o Ronda transforme suspeita em certeza.'
       }</b><span class="pequeno">O Ronda faz poucas requisições no seu próprio sistema, só com contas que ele mesmo criar, sem apagar nada e sem tocar em dado de cliente. Você autoriza uma vez só.</span>${pedido(FRASES.autorizar, 'Envie ao Claude Code')}</div>`;
   const inicio = !s.areas.length ? `<div class="cartao"><b>O Ronda ainda não inspecionou este sistema.</b> ${pedido(FRASES.inspecionar)}</div>` : '';
-  const resumos = [s.areas.length ? resumoDasConexoes(s.conexoes) : '', resumoDasFechadas(s.fechadas)].filter(Boolean).join('\n    ');
   // Ao vivo, a última inspeção fica aqui (o conteúdo é o que a atualização troca); no arquivo, ela está na linha do topo.
   const topo = [aoVivo ? `<p class="pequeno">${ultimaInspecao(s)}</p>` : '', avisoDoAr(s)].filter(Boolean).join('\n    ');
   return `${topo ? `<div class="topo">\n    ${topo}\n  </div>\n  ` : ''}${abas(s, arquivo)}
@@ -1044,17 +1018,16 @@ function conteudoInteiro(s: Situacao, versao: string, aoVivo: boolean, arquivo?:
   ${s.pendencias ? `<div class="autorizar"><b>${s.pendencias === 1 ? '1 decisão do seu negócio espera você.' : `${s.pendencias} decisões do seu negócio esperam você.`}</b><span class="pequeno">A inspeção segue sem elas; a resposta entra na próxima rodada.</span>${pedido(FRASES.pendencias)}</div>` : ''}
   ${inicio}
   <div class="numeros">
-    <div class="numero"><b>${n.comprovadas}</b><span>${n.comprovadas === 1 ? 'vulnerabilidade comprovada ao vivo' : 'vulnerabilidades comprovadas ao vivo'}</span></div>
-    <div class="numero"><b>${n.confirmadas}</b><span>${n.confirmadas === 1 ? 'confirmada pelo código, sem teste ao vivo' : 'confirmadas pelo código, sem teste ao vivo'}</span></div>
-    <div class="numero"><b>${n.suspeitas}</b><span>${n.suspeitas === 1 ? 'suspeita, falta comprovar' : 'suspeitas, falta comprovar'}</span></div>
+    <div class="numero"><b>${n.comprovadas}</b><span>${n.comprovadas === 1 ? 'vulnerabilidade comprovada ao vivo' : 'vulnerabilidades comprovadas ao vivo'}</span>${dica(O_QUE_E_O_NIVEL.comprovada)}</div>
+    <div class="numero"><b>${n.confirmadas}</b><span>${n.confirmadas === 1 ? 'confirmada pelo código, sem teste ao vivo' : 'confirmadas pelo código, sem teste ao vivo'}</span>${dica(O_QUE_E_O_NIVEL.confirmada)}</div>
+    <div class="numero"><b>${n.suspeitas}</b><span>${n.suspeitas === 1 ? 'suspeita, falta comprovar' : 'suspeitas, falta comprovar'}</span>${dica(O_QUE_E_O_NIVEL.suspeita)}</div>
     ${cartaoConferido(s.conferido)}
   </div>
   ${s.areas.length ? placarDaGravidade(n) : ''}
   ${ondeEstaoAsAbertas(s)}
-  ${resumos ? `<div class="resumos">\n    ${resumos}\n  </div>` : ''}
   <section class="areas">
     <h2>Áreas</h2>
-    ${s.areas.length ? '<p class="pequeno">As áreas mais graves aparecem primeiro. Comprovada é a vulnerabilidade que uma requisição ao seu sistema mostrou; confirmada pelo código é a que o próprio código prova, sem teste ao vivo; suspeita é o que o código indica e ainda falta comprovar.</p>' : '<p class="pequeno">As áreas do sistema aparecem aqui depois da primeira inspeção.</p>'}
+    ${s.areas.length ? '' : '<p class="pequeno">As áreas do sistema aparecem aqui depois da primeira inspeção.</p>'}
     ${s.areas.map(area).join('\n')}
     ${
       s.arquivadas.length

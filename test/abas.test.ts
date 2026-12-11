@@ -15,7 +15,7 @@ import { rodar } from '../plugin/src/cli.ts';
 import { registrarOlhadas } from '../plugin/src/cobertura.ts';
 import { achadosDaLeitura, lerConexoes, numerosDaLeitura, pedidoDeConserto, RECEITAS_CONHECIDAS, type Leitura } from '../plugin/src/conexoes.ts';
 import { conexoesNoPainel, lerSituacao, type AchadoNoPainel } from '../plugin/src/painel/dados.ts';
-import { ABA_ABERTA, ABAS, conteudoDoPainel, INTRO_DAS_CONEXOES, NENHUMA_CONEXAO, CSP_AO_VIVO, CSP_DA_FOTO, FRASES, NENHUMA_FECHADA, paginaDaSituacao } from '../plugin/src/painel/pagina.ts';
+import { ABA_ABERTA, ABAS, conteudoDoPainel, INTRO_DAS_CONEXOES, NENHUMA_CONEXAO, O_QUE_E_O_NIVEL, CSP_AO_VIVO, CSP_DA_FOTO, FRASES, NENHUMA_FECHADA, paginaDaSituacao } from '../plugin/src/painel/pagina.ts';
 import { SCRIPT_AO_VIVO } from '../plugin/src/painel/servidor.ts';
 import { abrirPasta } from '../plugin/src/projeto.ts';
 import { evidenciaDeTeste } from './apoio.ts';
@@ -167,11 +167,17 @@ test('as três abas no HTML gerado: na ordem, logo abaixo do cabeçalho, cada um
   const painel = secao(html, 'painel');
   for (const t of ['<div class="numeros">', '<div class="gravidades"', '<h2>Áreas</h2>', `data-id="achado:${p.nota}"`, 'Algo errado sobre o seu negócio?']) assert.ok(painel.includes(t), t);
   assert.doesNotMatch(painel, /data-id="conexao:|data-id="fechada:|data-id="sugestoes"|data-id="fora-do-normal"/);
-  assert.match(painel, /<a class="resumo grave" href="#conexoes" data-id="resumo:conexoes"><b>Conexões<\/b><span>1 vulnerabilidade em aberto \(alta\): o conserto é pedido de lá · 2 conectadas<\/span><span class="ir">Ver as conexões<\/span><\/a>/);
-  assert.match(painel, /<a class="resumo" href="#fechadas" data-id="resumo:fechadas"><b>Fechadas<\/b><span>1 vulnerabilidade corrigida · a correção está guardada por teste automático<\/span>/);
-  assert.equal(vezes(painel, '<a class="resumo'), 2);
-  // As linhas de resumo ficam logo depois do placar, antes das áreas: à vista no começo.
-  assert.ok(painel.indexOf('class="resumos"') > painel.indexOf('class="gravidades"') && painel.indexOf('class="resumos"') < painel.indexOf('<h2>Áreas</h2>'));
+  // Das outras duas abas, a aba Painel não repete nada (os rótulos das abas já dizem os números): só, quando há
+  // vulnerabilidade vinda de conexão, uma linha discreta que diz quantas e leva a elas, logo depois do placar.
+  assert.ok(painel.includes('<p class="pequeno onde-estao" data-id="onde-estao">1 vulnerabilidade veio de uma conexão: <a href="#conexoes">ver em Conexões</a></p>'));
+  assert.ok(painel.indexOf('data-id="onde-estao"') > painel.indexOf('class="gravidades"') && painel.indexOf('data-id="onde-estao"') < painel.indexOf('<h2>Áreas</h2>'));
+  assert.doesNotMatch(html, /class="resumos?[ "]|Ver as conexões|Ver as fechadas|o conserto é pedido de lá|nas áreas abaixo|fontes? de fora/);
+  // O que é cada nível fica no ⓘ do cartão dele (o mesmo balão de CSS da gravidade, com a frase no aria-label); o
+  // parágrafo que explicava a tela, antes das áreas, saiu.
+  for (const f of Object.values(O_QUE_E_O_NIVEL)) assert.equal(vezes(painel, `<span class="dica"><span class="info" tabindex="0" role="img" aria-label="${f}">ⓘ</span><span class="balao" aria-hidden="true">${f}</span></span></div>`), 1, f);
+  assert.match(painel, /<div class="numero"><b>\d+<\/b><span>[^<]*comprovadas? ao vivo<\/span><span class="dica">/);
+  assert.doesNotMatch(html, /As áreas mais graves aparecem primeiro|<p class="pequeno">[^<]*Comprovada é/);
+  assert.match(painel, /<h2>Áreas<\/h2>\s*<details class="area"/);
   // As outras duas abas não repetem o que é da aba Painel.
   for (const id of ['conexoes', 'fechadas']) assert.doesNotMatch(secao(html, id), /class="numeros"|<h2>Áreas<\/h2>|data-id="area:/);
   assert.doesNotMatch(secao(html, 'fechadas'), /data-id="achado:/);
@@ -317,9 +323,8 @@ test('a vulnerabilidade que veio de uma conexão: o cartão completo na aba Cone
   const [noPainel, nasConexoes] = rotulos(html).map(([t]) => Number.parseInt(t, 10)) as [number, number];
   assert.equal(noPainel + nasConexoes, s.numeros.vulnerabilidades);
   assert.equal(Object.values(s.numeros.porGravidade).reduce((a, b) => a + b, 0), 3);
-  assert.ok(painel.includes('<p class="pequeno onde-estao" data-id="onde-estao">Das 3 vulnerabilidades em aberto, 1 está nas áreas abaixo e <a href="#conexoes">2 estão na aba Conexões</a>, porque vieram de fontes de fora.</p>'));
+  assert.ok(painel.includes('<p class="pequeno onde-estao" data-id="onde-estao">2 vulnerabilidades vieram de conexões: <a href="#conexoes">ver em Conexões</a></p>'));
   assert.ok(painel.indexOf('class="gravidades"') < painel.indexOf('data-id="onde-estao"') && painel.indexOf('data-id="onde-estao"') < painel.indexOf('<h2>Áreas</h2>'));
-  assert.match(painel, /<a class="resumo grave" href="#conexoes" data-id="resumo:conexoes"><b>Conexões<\/b><span>2 vulnerabilidades em aberto \(1 crítica\): o conserto é pedido de lá · /);
   const css = /<style>(.*?)<\/style>/s.exec(html)?.[1] ?? '';
   assert.ok(css.includes('.aba-n.grave { background:var(--verm-f); color:var(--verm-t); }'));
 
@@ -534,11 +539,9 @@ test('as abas vazias dizem isso numa frase: sem conexão verificada e sem nenhum
   assert.doesNotMatch(fechadas, /<ul|class="pedido"/);
   // Nada com cara de erro nas duas.
   for (const t of [conexoes, fechadas]) assert.doesNotMatch(t, /class="aviso"|st-vulneravel|\berro\b|falhou|não consegui/i);
-  // Na aba Painel, a linha das conexões diz que não há nenhuma; a das fechadas não aparece, nem a faixa do fora do normal.
+  // Na aba Painel, nenhuma linha sobre as outras abas, nem a faixa do fora do normal.
   const painel = secao(html, 'painel');
-  assert.ok(painel.includes(`<a class="resumo" href="#conexoes" data-id="resumo:conexoes"><b>Conexões</b><span>${NENHUMA_CONEXAO} · Veja o que dá para conectar.</span>`));
-  assert.doesNotMatch(painel, /data-id="fora-do-normal"/);
-  assert.doesNotMatch(painel, /data-id="resumo:fechadas"/);
+  assert.doesNotMatch(painel, /class="resumo|data-id="onde-estao"|data-id="fora-do-normal"/);
 
   // Antes da primeira inspeção, as três abas existem e a aba Painel não tem linha de resumo nenhuma.
   const vazio = mkdtempSync(join(tmpdir(), 'ronda-abas-vazio-'));

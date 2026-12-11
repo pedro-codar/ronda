@@ -81,9 +81,10 @@ e o que falta ligar dentro dele ([As conexões](#as-conexões)): os números que
 saúde do sistema, e as vulnerabilidades que vieram de cada leitura, cada uma com o cartão completo: é dali que você
 pede o conserto. A aba **Fechadas** responde quais correções estão guardadas por um teste
 automático no projeto e quais podem ser desfeitas sem ninguém perceber: primeiro as que ficaram sem teste, com a
-frase pronta para pedir o teste, depois as protegidas. Na aba Painel, cada uma das outras duas tem uma linha de
-resumo que leva até ela. A vulnerabilidade que veio de uma conexão não se repete na lista da área (lá fica uma
-linha que leva à aba Conexões), o placar do topo conta todas e diz quantas estão lá, e o rótulo da aba Conexões
+frase pronta para pedir o teste, depois as protegidas. A aba Painel não repete as outras duas: os rótulos das abas
+já dizem os números. A vulnerabilidade que veio de uma conexão não se repete na lista da área (lá fica uma
+linha que leva à aba Conexões), o placar do topo conta todas, uma linha logo abaixo dele diz quantas vieram de
+conexão e leva a elas, e o rótulo da aba Conexões
 conta o que pede atenção (as vulnerabilidades em aberto e os números fora do normal), com destaque quando há
 crítica ou alta. As abas não dependem de
 script: funcionam igual no painel em arquivo e no painel ao vivo. O mapa do negócio e o aprendizado

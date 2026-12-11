@@ -146,8 +146,6 @@ test('cada aba é um arquivo: cada um mostra a sua seção, os links das abas tr
   // A vulnerabilidade que veio de uma conexão: na aba Painel, a linha da área leva ao cartão no arquivo da aba Conexões.
   assert.ok(paginas.painel.includes(`<a class="da-conexao" href="situacao-conexoes.html#achado-${p.biblioteca}"`));
   assert.ok(paginas.conexoes.includes(`<details class="item" id="achado-${p.biblioteca}"`));
-  // O resumo das fechadas na aba Painel leva ao arquivo da aba Fechadas.
-  assert.ok(paginas.painel.includes('<a class="resumo" href="situacao-fechadas.html" data-id="resumo:fechadas">'));
   // Fora os links, a barra e a recarga, os três arquivos têm o mesmo conteúdo inteiro (as três seções).
   for (const a of ABAS) for (const x of ABAS) assert.match(paginas[a.id], new RegExp(`<section class="secao[^"]*" id="${x.id}"`), `${a.id} sem a seção ${x.id}`);
   // O CSS mostra a seção pelo arquivo, sem depender de `:has()` nem do alvo do endereço.

@@ -592,8 +592,9 @@ voltar para a aba em que a pessoa está. Diga à pessoa em qual está o que ela 
 
 - **Painel:** no topo, só quando há algum, a faixa dos sinais fora do normal das conexões, cada um com o link para
   a linha dele, no cartão do serviço; o placar (que conta todas as vulnerabilidades em aberto, venham de onde vierem), as áreas com as
-  regras do negócio e as vulnerabilidades que a inspeção encontrou, cada uma no seu cartão, e uma linha de resumo
-  de cada uma das outras duas abas.
+  regras do negócio e as vulnerabilidades que a inspeção encontrou, cada uma no seu cartão. Quando há vulnerabilidade
+  vinda de conexão, uma linha logo abaixo do placar diz quantas e leva à aba Conexões. O que é cada nível
+  (comprovada, confirmada pelo código, suspeita) está no ⓘ do cartão dele.
 - **Conexões:** um cartão por serviço (o GitHub, o provedor do banco, a hospedagem, este computador, o site
   publicado), que abre e fecha e vem sempre fechado. Fechado, uma linha: a logo, o nome, quantas leituras estão
   ligadas e quantas faltam ("1 ligada · faltam 2") e um selo só, que diz a situação (vulnerabilidade crítica, alta ou

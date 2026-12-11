@@ -653,7 +653,7 @@ test('a aba Conexões com zero, uma e várias conexões: um cartão por serviço
 
   // O rótulo da aba Conexões conta o que pede atenção: as vulnerabilidades em aberto e os sinais fora do normal.
   assert.deepEqual(rotulos(html), ['', '1 aberta · crítica · 2 fora do normal', '']);
-  assert.match(painel, /data-id="resumo:conexoes"><b>Conexões<\/b><span>1 vulnerabilidade em aberto \(crítica\): o conserto é pedido de lá · 2 sinais fora do normal · 3 conectadas<\/span>/);
+  assert.ok(painel.includes('<p class="pequeno onde-estao" data-id="onde-estao">1 vulnerabilidade veio de uma conexão: <a href="#conexoes">ver em Conexões</a></p>'));
   // O sinal fora do normal não entra no placar das vulnerabilidades, nem derruba a nota de uma área.
   assert.equal(s.numeros.vulnerabilidades, 1);
 
@@ -736,7 +736,7 @@ test('as sugestões: quem as grava é a sessão; pronta é só a que ela consegu
   assert.ok(cartao(html, 'hospedagem').includes('<div class="svc-bloco" data-id="falta-ligar:hospedagem"><ul class="faltas"><li class="ft so" data-id="falta:hospedagem"><div class="ft-corpo"><span class="ft-oque">o comando do provedor de hospedagem já está com a conta da pessoa</span><div class="pedido leve"><b>Para conectar, peça</b> <span class="frase">“Ronda, conecte a hospedagem.”</span></div></div></li></ul></div>'));
   assert.ok(cartao(html, 'protecao-na-borda').includes('<li class="ft so" data-id="falta:protecao-na-borda"><div class="ft-corpo"><span class="ft-oque">esta sessão não tem um conector do provedor nem o comando dele instalado</span><div class="pedido leve"><b>Feito isso, peça</b> <span class="frase">“Ronda, conecte Proteção na borda.”</span></div></div></li>'));
   assert.doesNotMatch(aba, /data-id="ligado:/);
-  assert.match(secao(html, 'painel'), /data-id="resumo:conexoes"><b>Conexões<\/b><span>Nenhuma conexão ainda\. · 3 sugestões do que conectar<\/span>/);
+  assert.doesNotMatch(secao(html, 'painel'), /class="resumo|data-id="onde-estao"/);
   // Sugestão não é defeito: nada pintado de vermelho, e nenhum número no rótulo da aba.
   assert.doesNotMatch(aba, /st-vulneravel|st-aviso/);
   assert.deepEqual(rotulos(html), ['', '', '']);
@@ -750,7 +750,7 @@ test('as sugestões: quem as grava é a sessão; pronta é só a que ela consegu
   assert.deepEqual(cartoes(html).map((c) => [c[0], c[3]]), [['hospedagem', ''], ['banco-gerenciado', 'leve'], ['protecao-na-borda', 'leve']]);
   assert.ok(aba.indexOf('data-id="sugestoes"') > aba.indexOf('data-id="conexao:hospedagem"'));
   assert.equal(vezes(aba, 'id="servico-hospedagem"'), 1);
-  assert.match(secao(html, 'painel'), /1 conectada · 1 pronta para conectar/);
+  assert.doesNotMatch(secao(html, 'painel'), /pronta para conectar|class="resumo/);
   // A lista nova substitui a anterior; a vazia apaga, e a aba volta a mostrar só a frase para descobrir.
   assert.equal(p.cli('conexao', 'sugere', '--arquivo', p.arquivo('sugestoes.json', [])), 0);
   assert.deepEqual(lerSugestoes(p.conexoes), []);

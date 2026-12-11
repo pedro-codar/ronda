@@ -339,8 +339,9 @@ Nunca edite à mão: é o `ronda achado novo|muda|correcao` que grava. O que o c
 - `fechamento`: a evidência da comprovação refeita, com o veredito `protegido`.
 - `teste`: o teste de regressão que o conserto deixou no projeto, no framework de teste que o projeto já usa:
   `ronda achado muda F-003 --teste test/notas.test.js --nota "..."`. O caminho é relativo à raiz do projeto, sem
-  `..`, e o arquivo precisa existir. O painel mostra a vulnerabilidade fechada, na aba "Fechadas", como "Protegida por teste" enquanto o
-  arquivo existir.
+  `..`, e o arquivo precisa existir. O painel mostra a vulnerabilidade fechada, na aba "Fechadas", no grupo "Guardadas por um
+  teste automático", com o caminho do teste, enquanto o arquivo existir.
 - `semTeste`: `{ "motivo": "...", "em": "AAAA-MM-DD" }`, no lugar do `teste`, quando o conserto ficou sem teste (o
   projeto não tem framework de teste, a pessoa não quis): `ronda achado muda F-003 --sem-teste "<motivo>" --nota "..."`.
-  O painel mostra "Sem teste automático", com o motivo, no começo da aba "Fechadas".
+  O painel mostra a vulnerabilidade, com o motivo, no grupo "Podem ser desfeitas sem ninguém perceber", no começo da aba
+  "Fechadas".
