@@ -1,6 +1,6 @@
 ---
 name: ronda
-description: O Ronda inspeciona a segurança de qualquer projeto (qualquer stack, com ou sem banco, com ou sem Docker). Aprende o negócio do sistema (quem usa, o que cada um pode, o que vale dinheiro, as regras que nunca podem quebrar), percorre cada parte do sistema com o catálogo de vulnerabilidades, comprova o que achou com o sim da pessoa, propõe o conserto e mostra tudo num painel em linguagem de negócio. Use quando pedirem "/ronda", "o meu projeto está seguro?", "inspeciona a segurança", "inspeciona a área X", "o Ronda acha vulnerabilidade nisto?", "Ronda, corrija F-NNN", "Ronda, comprove a suspeita F-NNN", "consertaram o F-NNN", "Ronda, revise o que mudou", "Ronda, confira as correções", "Ronda, o que há de novo?", "Ronda, o que as minhas conexões dizem?", "Ronda, olhe o sistema por fora", "Ronda, ligue os alertas do GitHub", "revise esta PR com o Ronda", "Ronda, pare de me avisar", "o painel do Ronda", "está errado no meu negócio", "versão do Ronda", "o que o Ronda faz".
+description: O Ronda inspeciona a segurança de qualquer projeto (qualquer stack, com ou sem banco ou Docker). Aprende o negócio do sistema (quem usa, o que cada um pode, o que vale dinheiro, as regras que nunca podem quebrar), percorre cada parte do sistema com o catálogo de vulnerabilidades, comprova o que achou com o sim da pessoa, propõe o conserto e mostra tudo num painel em linguagem de negócio. Use quando pedirem "/ronda", "o meu projeto está seguro?", "inspeciona a segurança", "inspeciona a área X", "o Ronda acha vulnerabilidade nisto?", "Ronda, corrija F-NNN", "Ronda, comprove a suspeita F-NNN", "consertaram o F-NNN", "Ronda, revise o que mudou", "Ronda, confira as correções", "Ronda, o que há de novo?", "Ronda, conecte X" (ou desconecte), "Ronda, leia as conexões", "Ronda, olhe o sistema por fora", "Ronda, ligue os alertas do GitHub", "revise esta PR com o Ronda", "Ronda, pare de me avisar", "o painel do Ronda", "está errado no meu negócio", "versão do Ronda", "o que o Ronda faz".
 allowed-tools:
   - Bash(node --version)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" *)
@@ -44,9 +44,10 @@ do comando do Ronda, diga à pessoa numa linha o que aprovar e por quê.
   `--branch <b>`, se publicam de outra branch). A correção que mexe ali só conta como publicada quando chega lá;
   quando a pessoa disser que publicou o banco, `ronda producao banco --commit <hash do que foi publicado>`.
 - **O Ronda junta, não refaz.** Ele não é scanner: o que outras fontes já sabem do sistema (os alertas do GitHub, a
-  auditoria do gerenciador de pacotes, o histórico do git, o conector do provedor) você lê com o que a pessoa já
-  tem ligado, julga com o mapa do negócio e guarda no mesmo painel ([`CONEXOES.md`](CONEXOES.md)). Nada é instalado, e a
-  conexão desligada não é defeito nem baixa nota.
+  auditoria do gerenciador de pacotes, o histórico do git, o conector do provedor, e qualquer serviço que a pessoa
+  pedir para conectar) você lê com o que ela já tem ligado, **só leitura**, julga com o mapa do negócio e guarda no
+  mesmo painel ([`CONEXOES.md`](CONEXOES.md)). Nada é instalado, nenhuma chave é pedida, e a conexão desligada não é
+  defeito nem baixa nota.
 - **Com a pessoa, as palavras são "vulnerabilidade" e "comprovação"**, e o achado é escrito em linguagem de
   negócio: "Um aluno consegue ver a nota de outro aluno", nunca "a tabela notas sem RLS". O técnico fica dentro.
 
@@ -57,7 +58,7 @@ do comando do Ronda, diga à pessoa numa linha o que aprovar e por quê.
 | `.ronda/negocio.json` | O mapa do negócio: atores, o que cada um pode e não pode, o que vale dinheiro, as regras que nunca podem quebrar e o estado de cada uma. É o centro do Ronda. |
 | `.ronda/partes.json` | As áreas (as telas do sistema, com o nome que a pessoa vê, quem as usa) e as partes do sistema (tabelas, coleções, rotas, funções, filas, buckets). |
 | `.ronda/aprendizado.json` | O que o Ronda aprendeu deste projeto, por data. |
-| `.ronda/dados/` (fora do git) | Os achados, as evidências das comprovações, a cobertura, a rodada aberta, a autorização, as contas de teste que o Ronda criou no sistema (`contas-de-teste.json`), o que as conexões disseram (`conexoes.json`, sem valor de segredo nenhum), as pendências, os briefs de conserto e o painel em arquivo (`situacao.html` e os arquivos das outras duas abas). |
+| `.ronda/dados/` (fora do git) | Os achados, as evidências das comprovações, a cobertura, a rodada aberta, a autorização, as contas de teste que o Ronda criou no sistema (`contas-de-teste.json`), o que as conexões disseram e a receita que a pessoa aprovou para cada uma (`conexoes.json`, sem valor de segredo nenhum), as últimas leituras dos sinais delas (`sinais.json`: números e estados, nunca uma credencial nem uma lista de gente), as pendências, os briefs de conserto e o painel em arquivo (`situacao.html` e os arquivos das outras duas abas). |
 
 Os formatos, com exemplos, estão em [`FORMATOS.md`](FORMATOS.md). `.ronda/` vai para o git do projeto (o git
 desfaz qualquer engano); `.ronda/dados/` nunca.
@@ -77,9 +78,9 @@ verdade, cada classe que vale testada, a comprovação ao vivo feita. Rodada lar
   (quem usa, o que vale dinheiro, quantas áreas), **quanto tempo cada área leva** (o `partes conferir` dá, por área,
   pequena, média ou grande e os minutos aproximados, e o total) e que **dá para parar a qualquer momento e voltar
   depois sem perder nada** (o que foi olhado fica no `.ronda/`, e o próximo `/ronda` retoma de onde parou). Com o
-  mapa pronto, veja uma vez o que está ligado (`ronda conexao`: só descobrir e registrar cada conexão como ligada,
+  mapa pronto, veja uma vez o que está ligado (`ronda conexao`: só descobrir e registrar cada receita conhecida como ligada,
   desligada ou não se aplica, sem ler nada ainda e sem perguntar nada; [`CONEXOES.md`](CONEXOES.md)) e diga numa linha só
-  quantas fontes de fora o Ronda vai poder usar e que a aba "Conexões" do painel mostra o que cada uma das outras destrava. Diga
+  quantas fontes de fora o Ronda vai poder usar, e que na aba "Conexões" do painel ela pode conectar os serviços que o sistema usa (o banco, a hospedagem) só pedindo pelo nome. Não conecte nenhum por conta própria. Diga
   também, numa linha simples, que o Ronda é só para o sistema da própria pessoa, ou com autorização do dono, porque
   ele faz requisições de verdade para comprovar. Termine
   sugerindo a primeira área, como o `partes conferir` diz: "Sugiro começar por Cadastro e login, por onde quem
@@ -311,24 +312,40 @@ sistema.
 
 ## As conexões
 
-O Ronda junta o básico que outras fontes já sabem do sistema, em vez de refazer o que elas fazem: as bibliotecas com
-falha conhecida, os segredos no repositório e no histórico, o que está no ar e não está no repositório, e o que um
-desconhecido vê de fora. Cada fonte é uma **conexão**, e quem a consulta é você, com o que a pessoa já tem ligado; o
-`ronda conexao` não usa a rede: recebe o que você leu já julgado, confere, mascara, guarda e mostra no painel.
+O Ronda junta o básico que outras fontes já sabem do sistema, em vez de refazer o que elas fazem. Cada fonte é uma
+**conexão**, e quem a consulta é você, com o que a pessoa já tem ligado; o `ronda conexao` não usa a rede: recebe o
+que você leu, confere, mascara, guarda e mostra no painel. Há dois jeitos de uma conexão existir:
 
-**Antes de cuidar de uma conexão, leia [`CONEXOES.md`](CONEXOES.md)** (como ler cada uma, os limites e o que a pessoa
-pede). Você só precisa dela quando o `ronda producao` terminar com a linha CONEXÕES, quando uma parte depender do
-que está ligado fora do repositório, ou quando a pessoa pedir ("Ronda, o que as minhas conexões dizem?", "Ronda, olhe
-o sistema por fora", "Ronda, confira o que está ligado no provedor", "Ronda, ligue os alertas do GitHub"). O que
-vale sempre, mesmo sem abrir a página:
+- **A conexão que a pessoa pede, pelo nome** ("Ronda, conecte o Supabase", a hospedagem, a proteção na borda,
+  qualquer serviço): você vê se há um jeito de **ler** (um conector desta sessão, um comando já com a conta dela),
+  testa uma leitura, propõe uma lista curta de **sinais** em linguagem de negócio (números de segurança e de saúde
+  do sistema, cada um com a faixa normal), e só grava depois do sim dela (`ronda conexao conecta`). Daí em diante,
+  toda leitura traz os mesmos sinais, e é o código do Ronda que diz qual está fora do normal.
+- **As receitas conhecidas**, que a inspeção cuida sozinha: as bibliotecas com falha conhecida, os segredos no
+  repositório e no histórico, o que está no ar e não está no repositório, e o que um desconhecido vê de fora.
 
-- Nunca pergunte à pessoa o que está ligado: descubra sozinho. Nada é instalado, nenhuma conta é criada, nenhum
-  termo é aceito, nenhuma configuração é mudada, e de fonte nenhuma se faz mais do que ler.
+**Antes de cuidar de uma conexão, leia [`CONEXOES.md`](CONEXOES.md)** (como conectar, propor os sinais, ler,
+desconectar e sugerir; os limites; o que a pessoa pede). Você só precisa dela quando o `ronda producao` terminar com
+a linha CONEXÕES, quando uma parte depender do que está ligado fora do repositório, ou quando a pessoa pedir
+("Ronda, conecte o Supabase", "Ronda, leia as conexões", "Ronda, desconecte a hospedagem", "Ronda, o que dá para
+conectar no meu sistema?", "Ronda, olhe o sistema por fora", "Ronda, ligue os alertas do GitHub"). O que vale
+sempre, mesmo sem abrir a página:
+
+- **Só leitura, mesmo quando o conector permite escrever**, e só no sistema da própria pessoa. Nunca peça chave,
+  token ou senha a ela. Nada é instalado, nenhuma conta é criada, nenhum termo é aceito, nenhuma configuração é
+  mudada.
+- Nunca pergunte à pessoa o que está ligado: descubra sozinho. A única pergunta de uma conexão é o sim dela para a
+  lista de sinais.
+- Se a leitura falhar, grave que não deu para ler, com o motivo em palavras simples (`ronda conexao nao-deu`).
+  Nunca invente um número.
+- O valor de um sinal é um número ou um estado. Lista de IPs, de e-mails, de usuários ou de endereços não entra.
+- **Sinal fora do normal não é vulnerabilidade**: é um aviso. Só vira suspeita com evidência do que ele indica no
+  sistema (regras 22 a 24 do [juiz](JUIZ.md)).
 - Alerta não é achado: só vira vulnerabilidade o que alcança o sistema; o resto fica contado, com o porquê.
 - O valor de um segredo nunca é lido para guardar, repetido, testado nem escrito em lugar nenhum.
 - A visão de fora é comprovação: só com o sim gravado, só leituras sem conta, no máximo 30 requisições.
-- Conexão desligada não é defeito, não entra em contagem e não segura a rodada. Sem a linha CONEXÕES, não rode nada
-  nem fale delas.
+- Conexão desligada não é defeito, não entra em contagem e não segura a rodada. Sem a linha CONEXÕES e sem pedido
+  da pessoa, não rode nada nem fale delas, e não conecte nada por conta própria.
 
 ## O juiz
 
@@ -424,11 +441,9 @@ programa). O Ronda não impõe processo: o conserto segue o jeito que o projeto 
 migration, os testes, a revisão). O que o Ronda traz são as regras de cuidado, que valem em qualquer caminho
 (o método completo está em `catalogo/_COMO-USAR.md`, "O método do conserto").
 
-O pedido pela origem ("Ronda, corrija as vulnerabilidades que vieram do GitHub", ou deste computador, do provedor, do
-site publicado: a frase de cada grupo da aba Conexões do painel) é o mesmo conserto, só que escolhido por de onde a
-vulnerabilidade veio. O `ronda conexao` diz, em cada conexão lida, os achados que vieram dela: do GitHub são os de
-`alertas-de-biblioteca` e `alertas-de-segredo`; deste computador, os de `auditoria-de-pacotes` e `historico-do-git`;
-do provedor, os de `provedor`; do site publicado, os de `visao-de-fora`. Conserte os que seguem em aberto, pelos
+O pedido pela origem ("Ronda, corrija as vulnerabilidades que vieram da conexão Supabase", ou de outra: a frase de
+cada grupo da aba Conexões do painel) é o mesmo conserto, só que escolhido por de onde a vulnerabilidade veio. O
+`ronda conexao` diz, em cada conexão lida, os achados que vieram dela. Conserte os que seguem em aberto, pelos
 mesmos passos. No segredo, o conserto é trocar a chave no provedor, e quem troca é a pessoa
 ([`CONEXOES.md`](CONEXOES.md)).
 
@@ -574,20 +589,25 @@ O painel tem três abas, no topo, e abre na primeira. No arquivo, cada aba é um
 (`situacao.html`, `situacao-conexoes.html` e `situacao-fechadas.html`), gravados juntos: é o que faz a recarga
 voltar para a aba em que a pessoa está. Diga à pessoa em qual está o que ela pediu:
 
-- **Painel:** o placar (que conta todas as vulnerabilidades em aberto, venham de onde vierem), as áreas com as
+- **Painel:** no topo, só quando há algum, a faixa dos sinais fora do normal das conexões, cada um com o link para
+  a conexão dele; o placar (que conta todas as vulnerabilidades em aberto, venham de onde vierem), as áreas com as
   regras do negócio e as vulnerabilidades que a inspeção encontrou, cada uma no seu cartão, e uma linha de resumo
   de cada uma das outras duas abas.
-- **Conexões:** o que as fontes de fora disseram, agrupadas pela fonte (GitHub, Este computador, Provedor, Site
-  publicado); as vulnerabilidades que vieram delas, cada uma com o cartão completo e a frase para pedir o conserto,
-  dentro da conexão que a trouxe; e, das desligadas, o que cada uma destrava e o passo para ligar
+- **Conexões:** só o que está conectado, um grupo por conexão, que abre e fecha. Fechado: o selo (vulnerabilidades
+  em aberto, fora do normal, dentro do normal, leitura antiga: a que tem sete dias ou mais), o nome, até três
+  números e há quanto tempo foi lido. Aberto: os sinais de "Segurança e abuso" e, abaixo, os de "Saúde do sistema",
+  cada um com o valor e a faixa normal ao lado, e as vulnerabilidades que vieram dela, cada uma com o cartão
+  completo e a frase para pedir o conserto. O grupo com algo fora do normal ou com vulnerabilidade em aberto já vem
+  aberto. No fim da aba, as sugestões do que ainda dá para conectar, com a frase de cada uma
   ([`CONEXOES.md`](CONEXOES.md)).
 - **Fechadas:** as vulnerabilidades já corrigidas: primeiro as que ficaram sem teste automático, com a frase pronta
   para pedir o teste, depois as protegidas por teste.
 
 A vulnerabilidade que veio de uma conexão não se repete na lista da área: lá fica uma linha ("1 vulnerabilidade
 desta área veio de uma conexão") que leva à aba Conexões, e é de lá que a pessoa pede o conserto. O rótulo da aba
-Conexões diz quantas vulnerabilidades em aberto ela tem, com destaque quando há crítica ou alta; ao contar o placar
-à pessoa, diga também quantas estão lá. As abas funcionam igual no arquivo, que não tem script, e no painel ao vivo.
+Conexões conta o que pede atenção nela: as vulnerabilidades em aberto, com destaque quando há crítica ou alta, e os
+sinais fora do normal; ao contar o placar à pessoa, diga também quantas estão lá. "Lido há X" e o selo de leitura
+antiga valem na hora do "Atualizado em" do topo: o arquivo é regravado quando um dado muda. As abas funcionam igual no arquivo, que não tem script, e no painel ao vivo.
 
 **Quando a pessoa não está na frente desta máquina**, abrir o navegador aqui não serve, e o endereço ao vivo
 também não: ele só abre aqui. É o caso de quem acompanha a sessão pelo celular ou pelo Remote Control, de uma sessão

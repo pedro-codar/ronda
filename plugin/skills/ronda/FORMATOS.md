@@ -109,11 +109,83 @@ o servidor executa, quem a chama e que regra esse chamador aplica; na varredura 
 quantas recusaram (as regras 13 a 17 do [juiz](JUIZ.md)). O lote só vale com a rodada aberta.
 
 
+## A receita de uma conexão (`ronda conexao conecta <nome> --arquivo <receita.json> --por "<quem aprovou>"`)
+
+A lista de sinais que a pessoa aprovou ver de um serviço, e como ler cada um. Só é gravada depois do sim dela
+(o `--por` diz quem aprovou, nas palavras da conversa) e fica em `.ronda/dados/conexoes.json`, com a data. O nome é
+livre ("Supabase", "Hospedagem", "Proteção na borda"). Apague o arquivo depois de gravar.
+
+```json
+{
+  "le": "o conector do provedor desta sessão, só as leituras",
+  "sinais": [
+    { "id": "tabelas-sem-protecao", "nome": "Tabelas sem proteção por linha", "tipo": "seguranca", "como_ler": "listar as tabelas pelo conector e contar as que estão com a proteção por linha desligada", "normal": { "ate": 0 } },
+    { "id": "entradas-recusadas", "nome": "Tentativas de entrada recusadas", "tipo": "seguranca", "unidade": "por dia", "como_ler": "contar, no registro de entradas do provedor, as tentativas recusadas das últimas 24 horas", "normal": { "historico": "sobe" } },
+    { "id": "espaco-do-banco", "nome": "Espaço usado do banco", "tipo": "saude", "unidade": "%", "como_ler": "o uso de disco do banco dividido pelo limite do plano, em percentual", "normal": { "ate": 85 } },
+    { "id": "copia-de-seguranca", "nome": "Cópia de segurança de ontem", "tipo": "saude", "como_ler": "o estado da última cópia de segurança diária", "normal": { "estados": ["ok"] } }
+  ]
+}
+```
+
+- `le`: com o que a sessão lê, numa frase. Nunca uma chave, um token ou uma senha: a receita com o que parece uma
+  credencial é recusada inteira.
+- De cada sinal: `id` (minúsculas com hífen, sem repetir), `nome` (linguagem de negócio), `tipo` (`seguranca` ou
+  `saude`), `unidade` (só no sinal de número), `como_ler` (qual leitura fazer; sem credencial, sem e-mail e sem
+  endereço de rede) e `normal`.
+- `normal`, de um destes jeitos: `{ "ate": 85 }` ou `{ "desde": 15 }` (limite fixo; os dois juntos também valem);
+  `{ "estados": ["ligado"] }` (sinal de estado; os estados são `ligado`, `desligado`, `ok` e `com-falha`); ou
+  `{ "historico": "sobe" }` (compara com as leituras anteriores: `sobe`, `desce` ou `muda`).
+- Até 24 sinais por conexão (o painel mostra 8 à vista); qualquer outro campo é recusado.
+
+## As sugestões de conexão (`ronda conexao sugere --arquivo <json>`)
+
+As tecnologias que o sistema usa e ainda não estão conectadas, para o fim da aba Conexões. Uma lista de até 8; a
+lista nova substitui a anterior, e `[]` apaga.
+
+```json
+[
+  { "nome": "Hospedagem", "pronta": true, "como": "o comando do provedor de hospedagem já está com a conta da pessoa", "pedido": "Ronda, conecte a hospedagem." },
+  { "nome": "Proteção na borda", "pronta": false, "falta": "esta sessão não tem o conector do provedor nem o comando dele" }
+]
+```
+
+- `pronta`: `true` **só** quando esta sessão conseguiu ler numa leitura de teste, com o `como` (com o que leu). Na
+  outra, `falta`: o que falta para ler, em palavras simples.
+- `pedido` é a frase da pessoa ("Ronda, conecte ... ."); sem ele, o Ronda monta a frase com o nome.
+
 ## A leitura de uma conexão (`ronda conexao grava <id> --arquivo <json>`)
 
 O que você leu de uma fonte de fora, **já julgado**. O Ronda confere a forma, guarda só os campos abaixo (o campo
 desconhecido é deixado de fora, com aviso) e grava em `.ronda/dados/conexoes.json`. Apague o arquivo depois de
 gravar. `fonte` diz de onde veio, em poucas palavras.
+
+Uma conexão aberta, a que a pessoa conectou pelo nome (os sinais da receita dela; `ronda conexao receita <id>`
+mostra o molde):
+
+```json
+{
+  "pode_escrever": true,
+  "sinais": {
+    "tabelas-sem-protecao": 1,
+    "entradas-recusadas": 14,
+    "espaco-do-banco": { "nao_deu": "a conta desta sessão não vê o uso do disco" },
+    "copia-de-seguranca": "ok"
+  },
+  "achados": [
+    { "achado": "F-007", "origem": "a tabela de consultas está com a proteção por linha desligada no provedor", "sinal": "tabelas-sem-protecao" }
+  ]
+}
+```
+
+- `sinais` traz **exatamente os sinais da receita**, nem um a mais nem um a menos: um número no sinal de número, um
+  estado no sinal de estado, ou `{ "nao_deu": "o motivo" }` no que não deu para ler. Nunca um número inventado, e
+  nunca um texto ou uma lista. Os valores vão para `.ronda/dados/sinais.json` (as últimas 30 leituras de cada
+  sinal, uma por dia), e é com elas que o Ronda decide o que está fora do normal.
+- `pode_escrever`: o que você usou para ler também consegue escrever no provedor? O Ronda usa só as leituras.
+- `achados` (opcional): o que a leitura mostrou e **já virou achado**, com a evidência dele (as regras 22 e 23 do
+  [juiz](JUIZ.md): sinal fora do normal não é achado sozinho). Cite de novo, em cada leitura, os que continuam
+  valendo. `fonte` é opcional aqui: sem ela, vale o `le` da receita.
+- Qualquer outro campo é recusado (lista de endereços, de e-mails ou de usuários não entra).
 
 As bibliotecas (`alertas-de-biblioteca`, `auditoria-de-pacotes`):
 
