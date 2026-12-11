@@ -42,7 +42,16 @@ o código (`src/sinais.ts`: limite fixo aprovado, estado esperado, ou a mediana 
 "ainda sem base de comparação"), nunca a opinião de quem leu, e sinal fora do normal não é vulnerabilidade sozinho
 (regras 22 a 24 do juiz). No painel, a aba Conexões mostra só o conectado, um grupo `<details>` por conexão, com as
 sugestões no fim (quem as grava é a sessão, `ronda conexao sugere`), e a aba Painel ganha uma faixa no topo só quando
-há sinal fora do normal. O desenho está no documento do dono (link na memória da sessão, não aqui).
+há sinal fora do normal. Desde a 1.21, a aba Conexões é organizada por serviço: cada conexão sabe de que serviço é
+(`servico` e `leitura` em `DefinicaoDaConexao`; nas receitas conhecidas é fixo, na conexão aberta vem do campo
+opcional `servico` da receita aprovada, e a gravada sem ele é o próprio serviço), e o painel mostra um cartão por
+serviço (`servicosNoPainel`, em `src/painel/dados.ts`), sempre fechado: no cabeçalho, a logo, o nome, a frase de
+situação e um selo só; dentro, "Ligado" (uma linha por leitura, que abre para os sinais e para as vulnerabilidades
+que vieram dela) e "Falta ligar"; os serviços sem nada ligado ficam no fim, em "Dá para conectar". Um número aparece
+uma vez (o que está na linha não volta no detalhe), e todo número concorda em singular e plural. As logos
+(`src/painel/logos.ts`) são SVG em linha, do Simple Icons (CC0 1.0; a origem está no arquivo e no `plugin/NOTICE`):
+nada é buscado na rede, a CSP é a mesma, e o serviço sem logo usa a inicial. O desenho está no documento do dono
+(link na memória da sessão, não aqui).
 
 ## Regras
 

@@ -137,7 +137,8 @@ computador.
 
 O painel é um arquivo em `.ronda/dados/` (`situacao.html` e os arquivos das outras duas abas), aberto direto do
 disco. Ele não tem script, e a política da página proíbe carregar qualquer coisa de fora: abrir o painel não fala
-com ninguém. A página se recarrega sozinha a cada 5 minutos, do próprio disco. O Ronda regrava o arquivo no fim de
+com ninguém. As logos dos serviços, na aba Conexões, são desenhos embutidos na própria página, não imagens buscadas
+na internet. A página se recarrega sozinha a cada 5 minutos, do próprio disco. O Ronda regrava o arquivo no fim de
 cada comando que muda o que ele mostra, sem usar a rede; nada fica rodando nem agendado para isso, e o gancho da
 abertura da sessão não regrava o painel.
 

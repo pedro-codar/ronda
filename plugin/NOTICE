@@ -2,3 +2,9 @@ Ronda
 Copyright 2026 Pedro Codar
 
 Este produto inclui software desenvolvido por Pedro Codar.
+
+As logos dos serviços no painel (plugin/src/painel/logos.ts) vêm do projeto Simple Icons
+(simpleicons.org), versão 16.40.0, pacote npm "simple-icons", distribuído sob CC0 1.0 Universal
+(domínio público). Só o desenho de cada ícone foi copiado, sem alteração, e só de ícones sem licença
+própria no catálogo do Simple Icons. A CC0 cobre o desenho, não a marca: cada nome e cada logo
+continua sendo marca do seu dono, e aparece no painel só para dizer de que serviço é a leitura.

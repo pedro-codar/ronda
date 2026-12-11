@@ -130,6 +130,10 @@ arquivo depois de gravar.
 
 - `le`: com o que a sessão lê, numa frase. Nunca uma chave, um token ou uma senha: a receita com o que parece uma
   credencial é recusada inteira.
+- `servico` (opcional): o serviço de que esta conexão é uma parte, quando o nome dela não é o do serviço
+  (`"servico": "Supabase"` na conexão "Banco de dados"). No painel há um cartão por serviço, e as conexões do mesmo
+  serviço ficam juntas nele, cada uma como uma leitura. Sem o campo, a conexão é o próprio serviço. Vale a regra do
+  nome: até 40 letras e números, sem e-mail, endereço de rede nem nada com cara de credencial.
 - De cada sinal: `id` (minúsculas com hífen, sem repetir), `nome` (linguagem de negócio), `tipo` (`seguranca` ou
   `saude`), `unidade` (só no sinal de número), `como_ler` (qual leitura fazer; sem credencial, sem e-mail e sem
   endereço de rede) e `normal`.
@@ -140,8 +144,9 @@ arquivo depois de gravar.
 
 ## As sugestões de conexão (`ronda conexao sugere --arquivo <json>`)
 
-As tecnologias que o sistema usa e ainda não estão conectadas, para o fim da aba Conexões. Uma lista de até 8; a
-lista nova substitui a anterior, e `[]` apaga.
+As tecnologias que o sistema usa e ainda não estão conectadas, para a aba Conexões (em "Falta ligar", no cartão do
+serviço, ou num cartão do fim, em "Dá para conectar"). Uma lista de até 8; a lista nova substitui a anterior, e `[]`
+apaga.
 
 ```json
 [
@@ -153,6 +158,8 @@ lista nova substitui a anterior, e `[]` apaga.
 - `pronta`: `true` **só** quando esta sessão conseguiu ler numa leitura de teste, com o `como` (com o que leu). Na
   outra, `falta`: o que falta para ler, em palavras simples.
 - `pedido` é a frase da pessoa ("Ronda, conecte ... ."); sem ele, o Ronda monta a frase com o nome.
+- `servico` (opcional): o serviço de que a sugestão é uma parte (`"servico": "GitHub"` na "Varredura de código do
+  GitHub"), para ela ficar no cartão dele. Sem o campo, a sugestão é o próprio serviço.
 
 ## A leitura de uma conexão (`ronda conexao grava <id> --arquivo <json>`)
 

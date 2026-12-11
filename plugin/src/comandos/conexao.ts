@@ -170,7 +170,7 @@ export function runConexao(pasta: string | undefined, sub: string | undefined, i
         for (const c of pedem) out(aFazer(c));
         out('O que veio de fora só vira achado quando alcança o sistema; o resto fica contado, com o porquê. O valor de um segredo nunca entra no arquivo. De um provedor, só leitura.');
       } else out('Nada a fazer agora: as leituras estão em dia.');
-      if (conta('desligada')) out('Conexão desligada não é defeito nem baixa nota: no painel ela não aparece entre as conectadas, só na linha de sugestões do fim da aba. Para ligar, é a pessoa quem faz; o Ronda não cria conta, não aceita termo e não muda configuração.');
+      if (conta('desligada')) out('Conexão desligada não é defeito nem baixa nota: no painel ela não aparece entre as leituras ligadas: fica em "Falta ligar", no cartão do serviço dela, na aba Conexões. Para ligar, é a pessoa quem faz; o Ronda não cria conta, não aceita termo e não muda configuração.');
       return 0;
     }
     case 'conecta': {
@@ -180,6 +180,7 @@ export function runConexao(pasta: string | undefined, sub: string | undefined, i
       const { id, registro, nova } = conectar(arquivo, travas, nome, lerJson(o.arquivo, 'A receita de uma conexão'), o.por, agora);
       const r = registro.receita!;
       out(`${nova ? 'Conectada' : 'Receita trocada'}: ${r.nome} (${id}), com ${plural(r.sinais.length, 'sinal', 'sinais')}, aprovada por ${r.aprovada.por}.`);
+      out(`No painel, ela fica no cartão do serviço "${r.servico ?? r.nome}", na aba Conexões${r.servico ? '' : ' (para juntar esta leitura às outras de um mesmo serviço, a receita diz "servico": "<o nome do serviço>")'}.`);
       for (const { sinal, juizo } of sinaisDe(p, id, registro)) out(linhaDoSinal(sinal, juizo));
       if (r.sinais.length > SINAIS_A_VISTA) out(`No painel, ${SINAIS_A_VISTA} sinais ficam à vista e os outros atrás de "ver todos": os primeiros da receita e os que estiverem fora do normal. O teto de uma conexão é ${TETO_DE_SINAIS}.`);
       if (r.sinais.some((s) => 'historico' in s.normal)) out(`Sinal comparado com o histórico: ${REGRA_DO_HISTORICO}`);
@@ -222,8 +223,8 @@ export function runConexao(pasta: string | undefined, sub: string | undefined, i
     case 'sugere': {
       if (!o.arquivo) throw new UsageError(`use: conexao sugere --arquivo <json> (uma lista de até ${TETO_DE_SUGESTOES}: [{ "nome", "pronta", "como" ou "falta", "pedido" }]; o formato está em skills/ronda/FORMATOS.md, "As sugestões de conexão").`);
       const lista = gravarSugestoes(arquivo, travas, lerJson(o.arquivo, 'As sugestões de conexão'), agora);
-      if (!lista.length) out('Sugestões apagadas: o fim da aba Conexões não sugere mais nada.');
-      else out(`${plural(lista.length, 'sugestão gravada', 'sugestões gravadas')}: ${lista.map((s) => `${s.nome} (${s.pronta ? 'pronta' : 'falta algo para ler'})`).join(', ')}. O fim da aba Conexões mostra cada uma com a frase para pedir; a que já estiver conectada não aparece.`);
+      if (!lista.length) out('Sugestões apagadas: a aba Conexões não sugere mais nada.');
+      else out(`${plural(lista.length, 'sugestão gravada', 'sugestões gravadas')}: ${lista.map((s) => `${s.nome} (${s.pronta ? 'pronta' : 'falta algo para ler'})`).join(', ')}. A aba Conexões mostra cada uma no cartão do serviço dela, em "Falta ligar", com a frase para pedir; a que já estiver conectada não aparece.`);
       return 0;
     }
     case 'ligada':
@@ -237,7 +238,7 @@ export function runConexao(pasta: string | undefined, sub: string | undefined, i
       for (const id of ids) {
         const d = receitaConhecida(id)!;
         if (sub === 'ligada') out(`${d.nome}: ligada. Leia, julgue e grave: "conexao grava ${id} --arquivo <json>".`);
-        else if (sub === 'desligada') out(`${d.nome}: desligada. No painel, ela fica na linha de sugestões do fim da aba Conexões, com o que falta e a frase da pessoa: "${d.pedido}"`);
+        else if (sub === 'desligada') out(`${d.nome}: desligada. No painel, ela fica em "Falta ligar", no cartão do serviço "${d.servico}", na aba Conexões, com o que falta e a frase da pessoa: "${d.pedido}"`);
         else out(`${d.nome}: não se aplica a este projeto. Ela não aparece no painel.`);
       }
       return 0;
@@ -270,7 +271,7 @@ export function runConexao(pasta: string | undefined, sub: string | undefined, i
         out(`Leitura gravada: ${nome}. ${plural(sinais.length, 'sinal', 'sinais')}: ${partesDoResumo.join(', ')}.`);
         for (const { sinal, juizo } of sinais) out(linhaDoSinal(sinal, juizo));
         if (conta('fora')) out('Sinal fora do normal não é vulnerabilidade sozinho. Diga à pessoa como aviso, em linguagem de negócio. Só vira suspeita com evidência do que ele indica no sistema (regras 22 a 24 do juiz): investigue antes, registre com "achado novo" e cite na próxima leitura ("achados").');
-        if (l.achados.length) out(`${plural(l.achados.length, 'achado ligado', 'achados ligados')} a esta conexão: o cartão de cada um aparece no grupo dela, na aba Conexões.`);
+        if (l.achados.length) out(`${plural(l.achados.length, 'achado ligado', 'achados ligados')} a esta conexão: o cartão de cada um aparece na leitura dela, dentro do cartão do serviço, na aba Conexões.`);
         if (l.pode_escrever) out('O que esta sessão usou para ler também escreve no provedor: o Ronda usa só as leituras. Diga isso à pessoa numa linha, e que o modo só de leitura é o mais seguro.');
       } else out(`Leitura gravada: ${nome}. ${resumoDaLeitura(l)}.`);
       for (const a of avisos) out(`  aviso: ${a}`);

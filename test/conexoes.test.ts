@@ -371,7 +371,7 @@ test('a aba do painel: a conexão desligada não aparece como conexão, vira uma
   assert.deepEqual(s.areas.map((a) => [a.nome, a.status]), antes.areas.map((a) => [a.nome, a.status]));
   const html = paginaDaSituacao(s);
   const bloco = html.slice(html.indexOf('data-id="conexoes"'), html.indexOf('</section>', html.indexOf('data-id="conexoes"')));
-  // Nenhuma das seis está conectada: nenhuma tem grupo na aba. As duas desligadas ficam na linha de sugestões do fim.
+  // Nenhuma das seis está conectada: nenhuma tem linha de leitura na aba. As duas desligadas ficam em "Falta ligar", no cartão do serviço delas.
   for (const id of IDS_CONHECIDOS) assert.doesNotMatch(bloco, new RegExp(`data-id="conexao:${id}"`));
   assert.deepEqual(s.conexoes.sugestoes.map((x) => x.nome), ['Alertas de biblioteca do GitHub', 'Alertas de segredo do GitHub']);
   const def = RECEITAS_CONHECIDAS.find((c) => c.id === 'alertas-de-biblioteca')!;
