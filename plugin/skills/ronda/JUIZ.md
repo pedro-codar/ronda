@@ -110,9 +110,10 @@ Estas regras valem para ele:
 ### O que vem de fora
 
 O Ronda junta o que as fontes de fora já sabem (os alertas do GitHub, a auditoria do gerenciador de pacotes, o
-histórico do git, o conector do provedor, o sistema visto sem conta) e julga com o que conhece do negócio. Quem
-consulta é você, com o que a pessoa já tem ligado; o `ronda conexao grava` só recebe o que você já julgou. Estas
-regras valem para tudo o que vem de uma conexão:
+histórico do git, o conector do provedor, o sistema visto sem conta, e qualquer serviço que a pessoa conectar) e
+julga com o que conhece do negócio. Quem consulta é você, com o que a pessoa já tem ligado; o `ronda conexao grava`
+só recebe o que você já julgou. Estas regras valem para tudo o que vem de uma conexão (as regras 22 a 24 são as dos
+sinais, os números que uma conexão traz):
 
 18. **Alerta não é achado: o alcance decide.** A biblioteca com falha conhecida só vira achado quando a falha
     alcança o sistema. São quatro perguntas, nesta ordem, e a primeira que responde "não" encerra: a biblioteca vai
@@ -147,6 +148,32 @@ regras valem para tudo o que vem de uma conexão:
     achado comum, com a evidência (o controle é o pedido à página que é pública de propósito; a tentativa, o
     pedido ao que não devia responder). O que precisa de conta, de escrita ou de mais pedidos é comprovação
     comum, pelas regras 1 a 12.
+22. **Sinal fora do normal não é vulnerabilidade.** O número que saiu da faixa (as tentativas de entrada recusadas
+    que dobraram, o espaço do banco que passou do limite, a proteção que apareceu desligada) é um **aviso**: o
+    painel o mostra na faixa do topo e no grupo da conexão, e você o diz à pessoa como aviso, em linguagem de
+    negócio. Ele nunca vira `achado novo` por estar alto, nem suspeita por parecer estranho, e não entra no placar
+    das vulnerabilidades. Quem decide se está fora do normal é o código do Ronda, pelo limite que a pessoa aprovou
+    ou pela comparação com as leituras anteriores: você não opina, não arredonda para caber e não muda a receita
+    para o sinal voltar ao normal (o limite só muda com um sim novo da pessoa). Com poucas leituras, o sinal está
+    "ainda sem base de comparação": não o chame de normal nem de fora do normal.
+23. **O sinal só vira suspeita com evidência do que ele indica no sistema.** Antes de registrar, investigue o que
+    explicaria aquele número e ache a parte do mapa. O sinal de estado que é a própria configuração aberta (a
+    proteção por linha desligada no ar) é o que foi lido no provedor: vale como o trecho de código (regra 20), e o
+    achado é `confirmada pelo código`, na parte que depende dela, com o que fica aberto dito em linguagem de
+    negócio. O sinal de contagem (tentativas, bloqueios, erros) pede o trecho que mostra a falha: a porta sem
+    limite de tentativas, a rota que erra com a entrada de fora. Com o trecho, é achado pelas regras de sempre
+    (`suspeita forte` ou `confirmada pelo código`, conforme a prova; `comprovada` só pelas regras 1 a 12). Sem o
+    trecho, não há achado: fica o aviso, e você diz à pessoa o que olhou e que não achou a causa no sistema. O sinal
+    de saúde (espaço, lentidão, publicação que falhou) quase nunca é vulnerabilidade. O achado que nasceu de um
+    sinal é citado na leitura (`achados`, com o `sinal`), e a prova dele nunca é só "o número subiu".
+24. **Do provedor, só leitura, e o número é o que foi lido.** Você lê com o que a pessoa já tem ligado, só no
+    sistema dela, e usa só o que lê, mesmo quando o conector permite escrever (diga `pode_escrever` na leitura).
+    Nunca peça chave, token ou senha à pessoa. O valor de um sinal é o número ou o estado que a fonte mostrou
+    agora: nunca um chute, uma estimativa, a média do que você lembra nem o valor da leitura anterior. O que não
+    deu para ler vai como `nao_deu`, com o motivo em palavras simples; se nada deu, `ronda conexao nao-deu`. Toda
+    leitura traz os mesmos sinais da receita aprovada, nem um a mais nem um a menos. E o sinal é contagem,
+    percentual ou estado: lista de endereços, de e-mails ou de usuários não entra na leitura, na receita nem na
+    conversa.
 
 ## Os vereditos
 

@@ -46,9 +46,13 @@ sob os termos da Claude Code Action.
 ## As conexões: o que cada uma lê, de onde e com a credencial de quem
 
 O Ronda junta o que outras fontes já sabem do sistema. **O código do Ronda não consulta nenhuma delas**: quem
-consulta é o Claude da pessoa, na sessão dela, com o que ela já tem ligado, e só quando ela pede uma inspeção ou
-uma leitura. O comando `conexao` do Ronda não usa a rede: recebe o que o Claude leu, confere, mascara e guarda.
-Nada é instalado, nenhuma conta é criada, nenhum termo é aceito e nenhuma configuração é mudada pelo Ronda.
+consulta é o Claude da pessoa, na sessão dela, com o que ela já tem ligado, e só quando ela pede uma inspeção, uma
+conexão ou uma leitura. O comando `conexao` do Ronda não usa a rede: recebe o que o Claude leu, confere, mascara e
+guarda. Nada é instalado, nenhuma conta é criada, nenhum termo é aceito e nenhuma configuração é mudada pelo Ronda.
+
+As seis primeiras linhas são as leituras que a inspeção faz sozinha. A última é a de qualquer serviço que a pessoa
+pede para conectar, pelo nome ("Ronda, conecte o Supabase"): ela só existe depois do pedido e do sim da pessoa à
+lista do que será lido.
 
 | Conexão | O que o Claude lê | De onde, e com a credencial de quem | O que sai da máquina | O que fica guardado |
 | --- | --- | --- | --- | --- |
@@ -58,6 +62,7 @@ Nada é instalado, nenhuma conta é criada, nenhum termo é aceito e nenhuma con
 | Histórico do git | Em que commit e em que arquivo um segredo entrou | O git desta máquina, sem rede | Nada | O mesmo do alerta de segredo. **Nunca o valor** |
 | O que está ligado no provedor | O que existe no ar (funções, gatilhos, tarefas agendadas, a proteção das tabelas, a configuração de cadastro e login, os avisos do provedor) | O conector do provedor que a pessoa ligou no Claude Code, com a conta dela no provedor. O Ronda usa só as leituras, mesmo que o conector também escreva, e não lê dado de cliente | O que o conector já troca com o provedor, sob os termos dele | Por diferença: o nome do que difere, o tipo e uma nota. Nenhuma chave e nenhum dado de cliente |
 | O sistema visto de fora | Poucas páginas e arquivos públicos do sistema da própria pessoa | O endereço que o repositório publica, ou o ambiente local, sem conta nenhuma | No máximo 30 pedidos de leitura (`GET` e `HEAD`) ao sistema da pessoa, e só com o sim das comprovações gravado | O endereço, quantas requisições foram feitas, e o que estava exposto ou certo |
+| Uma conexão que a pessoa pediu (o banco gerenciado, a hospedagem, a proteção na borda, outro serviço) | Só os **sinais** que ela aprovou: números (uma contagem, um percentual) e estados (ligado, desligado, ok, com falha) do projeto dela naquele serviço | O conector ou o comando daquele serviço que a pessoa já ligou, com a conta dela. O Ronda usa só as leituras, mesmo que o conector também escreva, e não lê dado de cliente | O que o conector ou o comando já troca com o provedor para responder a leitura, sob os termos dele | A lista de sinais aprovada (o nome de cada um, como ler e a faixa normal), quem aprovou e quando; e, por sinal, as últimas 30 leituras: **um número ou um estado, e a data**. Nunca uma credencial, e nunca uma lista de IPs, de e-mails, de usuários ou de endereços |
 
 - **Conexão desligada não lê nem manda nada.** O Ronda só guarda que ela está desligada e por quê, e o painel diz o
   que ela destrava e o que a pessoa faz para ligar. Ligar é com a pessoa.
@@ -68,6 +73,14 @@ Nada é instalado, nenhuma conta é criada, nenhum termo é aceito e nenhuma con
   reconhece, e por isso os formatos não têm campo para o valor e a skill manda o Claude nunca escrevê-lo.
 - **O Ronda não pede nem guarda chave, token ou senha** de nenhuma dessas fontes: usa o acesso que a pessoa já
   deu ao `gh`, ao gerenciador de pacotes e ao conector.
+- **De um provedor ficam números e estados, nunca credenciais.** A lista de sinais de uma conexão só é gravada com
+  o sim da pessoa, e toda leitura traz só aqueles sinais: o comando `conexao` recusa a leitura com um sinal a mais,
+  com texto ou lista no lugar do número, com e-mail ou endereço de rede, e a que traz o que parece uma chave. Quem
+  decide se um número está fora do normal é o código do Ronda, com o limite aprovado ou com as leituras guardadas
+  no próprio projeto: nada é mandado para fora para comparar.
+- **Quando a leitura falha, fica só o motivo**, em palavras simples. Nenhum número é inventado.
+- **Desconectar apaga** a lista de sinais e as leituras daquela conexão. Os achados que vieram dela continuam no
+  registro de achados do projeto.
 - **De quanto em quanto tempo:** uma leitura vale por sete dias; nesse prazo, a inspeção não consulta a fonte de
   novo. Fora de uma inspeção ou de um pedido da pessoa, ninguém consulta nada.
 
@@ -80,7 +93,7 @@ Nada é instalado, nenhuma conta é criada, nenhum termo é aceito e nenhuma con
   as que ele mesmo criou.
 - **Para o remoto git da própria pessoa:** só o pedido de leitura do `git fetch`.
 - **Para as fontes das conexões, pelo Claude e com o que a pessoa já tem ligado:** os pedidos de leitura da tabela
-  acima (o GitHub, o registro de pacotes do projeto, o provedor). É o Claude da pessoa que os faz, com as
+  acima (o GitHub, o registro de pacotes do projeto, o provedor e os serviços que a pessoa pediu para conectar). É o Claude da pessoa que os faz, com as
   ferramentas dela; o código do Ronda não.
 - **Para mais ninguém.** Nada vai para a Anthropic, para o autor do Ronda nem para terceiros. O código do Ronda não
   fala com a internet fora do `git fetch`.
@@ -97,7 +110,10 @@ Tudo fica na pasta `.ronda/` do projeto, no computador da pessoa:
 - em `.ronda/dados/`, fora do git: os achados, as evidências das comprovações, a cobertura, o sim das comprovações,
   o registro das contas de teste que ele criou no sistema da pessoa (o e-mail de teste, a data, a área e se já foi
   apagada; nunca a senha, e nunca o e-mail de uma pessoa: só domínio de teste), o que as conexões disseram
-  (`conexoes.json`: o estado de cada uma, a data da leitura e o resumo julgado, sem valor de segredo), as
+  (`conexoes.json`: o estado de cada uma, a data da leitura, o resumo julgado, a lista de sinais que a pessoa
+  aprovou para cada conexão, com quem aprovou e quando, e as sugestões do que ainda dá para conectar; sem valor de
+  segredo), as leituras dos sinais (`sinais.json`: números e estados lidos dos provedores e a data de cada leitura,
+  até 30 por sinal; nunca credenciais, nunca lista de gente ou de endereços), as
   pendências, o painel em arquivo, o que o aviso da abertura da sessão já disse (códigos e números), o código do
   que está no ar (`producao/codigo/`, tirado do git do próprio projeto) e a memória do que esse git respondeu
   (`producao/leitura-do-git.json`: ids de commit e nomes de arquivo do repositório, para o painel não perguntar

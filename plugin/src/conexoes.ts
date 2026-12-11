@@ -2,82 +2,43 @@
 //
 // O Ronda não é scanner. Quem consulta a fonte de fora é o Claude da pessoa, com o que ela já tem ligado (o `gh` já
 // autenticado, o comando de auditoria do gerenciador de pacotes do projeto, um conector só de leitura do provedor), e
-// julga o que veio com o que sabe do negócio. Este arquivo é o lugar onde isso fica: para cada conexão, se está ligada,
-// quando foi lida pela última vez e o resumo do que ela disse. O código daqui não usa a rede: recebe, confere a forma,
-// mascara, guarda e mostra.
+// julga o que veio com o que sabe do negócio. Este arquivo é o lugar onde isso fica. O código daqui não usa a rede:
+// recebe, confere a forma, mascara, guarda e mostra.
 //
-//   .ronda/dados/conexoes.json   fora do git do projeto, como os achados (o resumo cita bibliotecas com falha e onde
-//                                um segredo esteve)
+// Desde a 1.20, as conexões são abertas: a pessoa conecta o que quiser (o banco gerenciado, a hospedagem, a proteção
+// na borda, o que existir), e o código não tem um conjunto fechado. Uma conexão aberta tem uma receita, aprovada pela
+// pessoa uma vez: os sinais que ela quer ver (src/sinais.ts) e a instrução de como ler cada um. As seis conexões das
+// versões 1.17 a 1.19 viraram receitas conhecidas (RECEITAS_CONHECIDAS): continuam com o formato de leitura delas, com
+// as mesmas regras, e não pedem aprovação, porque a inspeção cuida delas sozinha.
 //
-// Três regras que o código cobra:
-//   - conexão desligada não é defeito nem nota: é só o que o Ronda ainda não consegue ver, com a frase do que ela
-//     destrava e do que a pessoa faz para ligar;
+//   .ronda/dados/conexoes.json   fora do git do projeto, como os achados: de cada conexão, o estado, a receita aprovada
+//                                (quem aprovou e quando), a última leitura e o que ela disse; e as sugestões do que
+//                                ainda dá para conectar
+//   .ronda/dados/sinais.json     as últimas leituras de cada sinal (números e estados), para a comparação
+//
+// Regras que o código cobra:
+//   - conexão desligada não é defeito nem nota: é só o que o Ronda ainda não consegue ver;
 //   - o que veio de fora só vira achado quando alcança o sistema: cada alerta sai julgado (alcança, com o achado; sem
 //     alcance, com o porquê; ou ainda por avaliar), e o que não alcança fica só contado;
 //   - o valor de um segredo nunca é gravado: o item que traz o valor é recusado, só os campos conhecidos ficam, e todo
-//     texto passa por `mascarar`.
+//     texto passa por `mascarar`. A receita guarda a instrução de como ler, nunca uma credencial;
+//   - toda leitura de uma conexão aberta traz os mesmos sinais da receita, e o valor de um sinal é um número ou um
+//     estado: nunca uma lista de gente ou de endereços;
+//   - "fora do normal" é decidido pelo código (src/sinais.ts), e não é vulnerabilidade sozinho.
+import { dirname, join } from 'node:path';
 import { BEARER, CHAVE, CHAVE_PRIVADA, JWT, mascarar, RefusedError, SEGREDO_SOLTO, SENHA_NO_ENDERECO } from './guard.ts';
 import { withLock, writeFileAtomic } from './lock.ts';
 import { lerJsonSe } from './projeto.ts';
+import { conferirSinaisDaReceita, conferirValores, EMAIL_OU_ENDERECO, gravarSinais, idReservado, juntarLeituras, lerSinais, type LeituraDoSinal, type SinalDaReceita } from './sinais.ts';
 
-export type TipoDeConexao = 'bibliotecas' | 'segredos' | 'ar' | 'fora';
-
-/** De onde a conexão vem: é assim que o painel as agrupa, para a pessoa ver o que vem de onde. */
-export type FonteDaConexao = 'github' | 'computador' | 'provedor' | 'site';
-
-export interface DefinicaoDaFonte {
-  id: FonteDaConexao;
-  /** Como a pessoa vê no painel. */
-  nome: string;
-  /** O que aquela fonte é, numa frase. */
-  oQueE: string;
-  /**
-   * Quando todas as conexões da fonte estão desligadas pelo mesmo motivo: um passo só para ligar todas, e a frase
-   * pronta, em vez de repetir o passo em cada uma.
-   */
-  ligarJunto?: { ligar: string; pedido: string };
-  /** A frase pronta para pedir o conserto de todas as vulnerabilidades em aberto que vieram desta fonte. */
-  pedidoDeConserto: string;
-}
-
-/** As fontes, na ordem em que o painel as mostra. A fonte de cada conexão está na definição dela (`fonte`). */
-export const FONTES: readonly DefinicaoDaFonte[] = [
-  {
-    id: 'github',
-    nome: 'GitHub',
-    oQueE: 'O que o GitHub já sabe do repositório do seu sistema: as bibliotecas com falha conhecida e as chaves ou senhas que foram parar no código. O Ronda lê com a sua conta do GitHub, sem alterar nada.',
-    ligarJunto: {
-      ligar:
-        'As duas se ligam no mesmo lugar. No GitHub, abra o repositório do sistema, entre em Settings e depois em "Advanced Security" (na parte "Security and quality" do menu). Clique em "Enable" ao lado de "Dependabot alerts" e ao lado de "Secret Protection" (de graça em repositório público; em repositório privado, depende do plano do GitHub). Quem faz isso é quem administra o repositório. Neste computador, o comando `gh` precisa estar instalado e com a sua conta. O Ronda não muda configuração do repositório nem entra em conta por ninguém.',
-      pedido: 'Ronda, ligue os alertas do GitHub.',
-    },
-    pedidoDeConserto: 'Ronda, corrija as vulnerabilidades que vieram do GitHub.',
-  },
-  {
-    id: 'computador',
-    nome: 'Este computador',
-    oQueE: 'O que dá para ver daqui mesmo, no projeto que está neste computador. Funcionam sem conta nenhuma.',
-    pedidoDeConserto: 'Ronda, corrija as vulnerabilidades que vieram deste computador.',
-  },
-  {
-    id: 'provedor',
-    nome: 'Provedor',
-    oQueE: 'O serviço onde o sistema roda de verdade (o banco, a hospedagem, o login). Mostra o que existe no ar e não está no código.',
-    pedidoDeConserto: 'Ronda, corrija as vulnerabilidades que vieram do provedor.',
-  },
-  {
-    id: 'site',
-    nome: 'Site publicado',
-    oQueE: 'O sistema como um desconhecido o vê pela internet, sem conta. É uma comprovação: só acontece com o seu sim.',
-    pedidoDeConserto: 'Ronda, corrija as vulnerabilidades que vieram do site publicado.',
-  },
-];
+/** O formato da leitura: os quatro das receitas conhecidas, e o das conexões abertas (os sinais da receita). */
+export type TipoDeConexao = 'bibliotecas' | 'segredos' | 'ar' | 'fora' | 'sinais';
 
 export interface DefinicaoDaConexao {
   id: string;
   tipo: TipoDeConexao;
-  /** De onde ela vem (o grupo do painel). */
-  fonte: FonteDaConexao;
+  /** É uma das receitas conhecidas (as seis das versões 1.17 a 1.19), que a inspeção cuida sozinha. */
+  conhecida: boolean;
   /** Como a pessoa vê no painel. */
   nome: string;
   /** O que a conexão destrava, numa frase de negócio. */
@@ -97,11 +58,15 @@ export const TETO_DA_VISAO_DE_FORA = 30;
 /** Uma leitura vale por estes dias; depois, a inspeção lê de novo (e confere de novo a que estava desligada). */
 export const DIAS_DA_LEITURA = 7;
 
-export const CONEXOES: readonly DefinicaoDaConexao[] = [
+/**
+ * As receitas conhecidas: as seis conexões das versões 1.17 a 1.19. Não são a lista das conexões (qualquer nome é
+ * aceito): são as que já vêm com o formato de leitura pronto e que a inspeção verifica e lê sem ninguém pedir.
+ */
+export const RECEITAS_CONHECIDAS: readonly DefinicaoDaConexao[] = [
   {
     id: 'alertas-de-biblioteca',
     tipo: 'bibliotecas',
-    fonte: 'github',
+    conhecida: true,
     nome: 'Alertas de biblioteca do GitHub',
     destrava: 'O Ronda fica sabendo quando uma biblioteca que o seu sistema usa tem uma falha conhecida, e diz se ela alcança o seu sistema ou não.',
     le: 'A lista dos alertas de dependência do repositório (Dependabot), pelo comando `gh` que você já usa, com a sua conta do GitHub. Só leitura.',
@@ -113,7 +78,7 @@ export const CONEXOES: readonly DefinicaoDaConexao[] = [
   {
     id: 'auditoria-de-pacotes',
     tipo: 'bibliotecas',
-    fonte: 'computador',
+    conhecida: true,
     nome: 'Auditoria do gerenciador de pacotes',
     destrava: 'A mesma resposta sobre bibliotecas com falha conhecida, sem depender do GitHub: usa a auditoria do gerenciador de pacotes que o projeto já tem.',
     le: 'O comando de auditoria do gerenciador de pacotes do próprio projeto (por exemplo, `npm audit`). Ele manda a lista das bibliotecas e versões do projeto ao registro de pacotes que o projeto já usa e recebe as falhas conhecidas. Nada é instalado.',
@@ -124,7 +89,7 @@ export const CONEXOES: readonly DefinicaoDaConexao[] = [
   {
     id: 'alertas-de-segredo',
     tipo: 'segredos',
-    fonte: 'github',
+    conhecida: true,
     nome: 'Alertas de segredo do GitHub',
     destrava: 'O Ronda fica sabendo quando uma chave ou senha foi parar no repositório, onde ela está e se ainda vale, sem nunca guardar o valor dela.',
     le: 'A lista dos alertas de segredo do repositório (secret scanning), pelo comando `gh`, com a sua conta do GitHub, pedindo ao GitHub que não mande o valor. Só leitura; o valor do segredo nunca é gravado nem mostrado.',
@@ -136,7 +101,7 @@ export const CONEXOES: readonly DefinicaoDaConexao[] = [
   {
     id: 'historico-do-git',
     tipo: 'segredos',
-    fonte: 'computador',
+    conhecida: true,
     nome: 'Histórico do git',
     destrava: 'Achar a chave ou a senha que saiu do código mas continua no histórico, ao alcance de quem tem o repositório.',
     le: 'O histórico do git deste computador (os commits que ele já tem), para achar onde um segredo entrou. Não usa a rede. Se uma ferramenta de varredura de segredos já estiver instalada, o Claude pode usá-la; nada é instalado.',
@@ -147,7 +112,7 @@ export const CONEXOES: readonly DefinicaoDaConexao[] = [
   {
     id: 'provedor',
     tipo: 'ar',
-    fonte: 'provedor',
+    conhecida: true,
     nome: 'O que está ligado no provedor',
     destrava:
       'Ver o que existe de fato no ar e não está no repositório: função, gatilho ou tarefa agendada criada direto no provedor, proteção de tabela desligada, e as configurações de cadastro, login e limites que só existem no painel dele.',
@@ -160,7 +125,7 @@ export const CONEXOES: readonly DefinicaoDaConexao[] = [
   {
     id: 'visao-de-fora',
     tipo: 'fora',
-    fonte: 'site',
+    conhecida: true,
     nome: 'O sistema visto de fora',
     destrava: 'Saber o que um desconhecido vê no seu sistema publicado, sem conta: proteção do navegador que falta, arquivo que não devia estar acessível, chave no código entregue ao navegador, erro que entrega detalhe interno.',
     le: `Poucas páginas e arquivos públicos do seu próprio sistema (no máximo ${TETO_DA_VISAO_DE_FORA} requisições, só leitura, sem conta), feitas pelo Claude e só depois do seu sim para as comprovações.`,
@@ -170,13 +135,63 @@ export const CONEXOES: readonly DefinicaoDaConexao[] = [
   },
 ];
 
-/** A frase do bloco inteiro, no painel. */
-export const PEDIDO_DAS_CONEXOES = 'Ronda, o que as minhas conexões dizem?';
+/** As frases da aba, no painel: ler tudo de novo, e descobrir o que ainda dá para conectar. */
+export const PEDIDO_DAS_CONEXOES = 'Ronda, leia as conexões.';
+export const PEDIDO_DAS_SUGESTOES = 'Ronda, o que dá para conectar no meu sistema?';
 
-export const IDS_DAS_CONEXOES: readonly string[] = CONEXOES.map((c) => c.id);
-export const definicaoDe = (id: string): DefinicaoDaConexao | undefined => CONEXOES.find((c) => c.id === id);
-/** As conexões de uma fonte, na ordem em que foram definidas. */
-export const conexoesDaFonte = (fonte: FonteDaConexao): DefinicaoDaConexao[] => CONEXOES.filter((c) => c.fonte === fonte);
+export const IDS_CONHECIDOS: readonly string[] = RECEITAS_CONHECIDAS.map((c) => c.id);
+/** A receita conhecida com este id, se for uma delas. */
+export const receitaConhecida = (id: string): DefinicaoDaConexao | undefined => RECEITAS_CONHECIDAS.find((c) => c.id === id);
+
+/** Quantas conexões abertas um projeto pode ter, e quantas sugestões ficam guardadas. */
+export const TETO_DE_CONEXOES = 20;
+export const TETO_DE_SUGESTOES = 8;
+
+/** O id de uma conexão: palavras minúsculas com hífen ("supabase", "protecao-na-borda"). */
+export const ID_DE_CONEXAO = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** O id que sai de um nome livre: sem acento, em minúsculas, com hífen ("Proteção na borda" vira "protecao-na-borda"). */
+export function idDaConexao(nome: string): string {
+  return idInteiro(nome).slice(0, TAMANHO_DO_ID).replace(/-+$/, '');
+}
+const TAMANHO_DO_ID = 40;
+/** O mesmo id, sem o corte: o nome que passa do tamanho é recusado ao conectar, para dois nomes longos não virarem um id só. */
+const idInteiro = (nome: string): string =>
+  nome
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+/** A receita de uma conexão aberta: o que a pessoa aprovou ver, e como ler. Nunca uma credencial. */
+export interface Receita {
+  /** O nome da conexão, como a pessoa disse ("Supabase", "Hospedagem"). */
+  nome: string;
+  /** Com o que a sessão lê (o conector, o comando já com a conta da pessoa), numa frase. */
+  le: string;
+  sinais: SinalDaReceita[];
+  /** Quem aprovou a lista de sinais, e quando (como o sim das comprovações). */
+  aprovada: { por: string; em: string };
+}
+
+/** A definição de uma conexão aberta, a partir da receita dela. */
+export function definicaoAberta(id: string, r: Pick<Receita, 'nome' | 'le'>): DefinicaoDaConexao {
+  return {
+    id,
+    tipo: 'sinais',
+    conhecida: false,
+    nome: r.nome,
+    destrava: 'Os números que você aprovou ver desta conexão, de segurança e de saúde do sistema, e o aviso quando um deles sai do normal.',
+    le: r.le,
+    ligar: '',
+    pedido: `Ronda, leia a conexão ${r.nome}.`,
+    descobrir: '',
+  };
+}
+
+/** A frase pronta para pedir o conserto de todas as vulnerabilidades em aberto que vieram de uma conexão, e a de tirá-la. */
+export const pedidoDeConserto = (nome: string): string => `Ronda, corrija as vulnerabilidades que vieram da conexão ${nome}.`;
+export const pedidoDeDesconectar = (nome: string): string => `Ronda, desconecte ${nome}.`;
 
 export const ESTADOS_DA_CONEXAO = ['ligada', 'desligada', 'nao-se-aplica'] as const;
 export type EstadoDaConexao = (typeof ESTADOS_DA_CONEXAO)[number];
@@ -263,7 +278,29 @@ export type Leitura =
   | (BaseDaLeitura & { tipo: 'bibliotecas'; alertas: AlertaDeBiblioteca[] })
   | (BaseDaLeitura & { tipo: 'segredos'; segredos: SegredoAchado[] })
   | (BaseDaLeitura & { tipo: 'ar'; pode_escrever: boolean; comparado: string; itens: ItemDoAr[] })
-  | (BaseDaLeitura & { tipo: 'fora'; endereco: string; requisicoes: number; itens: ItemDeFora[] });
+  | (BaseDaLeitura & { tipo: 'fora'; endereco: string; requisicoes: number; itens: ItemDeFora[] })
+  | (BaseDaLeitura & { tipo: 'sinais'; pode_escrever: boolean; achados: AchadoDaConexao[] });
+
+/** Numa conexão aberta: o achado que a leitura trouxe (já registrado, com evidência), e o que a fonte mostrou dele. */
+export interface AchadoDaConexao {
+  achado: string;
+  /** O que a fonte mostrou, numa frase de negócio. */
+  origem: string;
+  /** O sinal que levou a ele, quando foi um. */
+  sinal?: string;
+}
+
+/** Uma tecnologia que o projeto usa e ainda não está conectada: quem diz é a sessão, que sabe o que alcança. */
+export interface Sugestao {
+  nome: string;
+  /** A sessão conseguiu ler (testou uma leitura): dá para conectar agora. */
+  pronta: boolean;
+  /** Na pronta: com o que deu para ler. Na outra: o que falta para ler, em palavras simples. */
+  como?: string;
+  falta?: string;
+  /** A frase para pedir ("Ronda, conecte a Vercel."). */
+  pedido: string;
+}
 
 export interface RegistroDaConexao {
   estado: EstadoDaConexao;
@@ -274,11 +311,23 @@ export interface RegistroDaConexao {
   /** O commit curto do que estava no ar quando foi conferida (para a que não se aplica ser conferida de novo quando o sistema muda). */
   commit?: string;
   leitura?: Leitura;
+  /** Na conexão aberta: a receita aprovada. */
+  receita?: Receita;
+  /** A última tentativa de leitura não deu certo: quando, e o motivo em palavras simples. Some na leitura seguinte. */
+  falha?: { em: string; motivo: string };
+  /** A pessoa pediu para desconectar: a inspeção não confere de novo sozinha. */
+  a_pedido?: true;
 }
 
+/**
+ * O arquivo. A versão 1 (Ronda 1.17 a 1.19) tinha só `conexoes`, com as seis conexões fixas; a versão 2 aceita
+ * qualquer conexão e guarda as sugestões. O registro de cada conexão tem a mesma forma nas duas: o arquivo antigo é
+ * lido como está, sem perder estado, leitura nem o achado que a leitura cita, e sai na versão 2 na primeira gravação.
+ */
 interface ArquivoDasConexoes {
-  versao: 1;
+  versao: 1 | 2;
   conexoes: Record<string, RegistroDaConexao>;
+  sugestoes?: { em: string; lista: Sugestao[] };
 }
 
 export class ConexaoError extends RefusedError {
@@ -295,10 +344,28 @@ export const LIMITE_DE_ITENS = 500;
 const CAMPO_COM_O_VALOR = /^(secret|secrets|valor|value|segredo|match|raw|token|chave|key|senha|password|conteudo|content|trecho|snippet|linha_inteira|line_content)$/i;
 
 const texto = (x: unknown): x is string => typeof x === 'string' && x.trim().length > 0;
+/**
+ * A credencial escrita num comando ou numa frase, que as formas conhecidas não pegam: `curl -u usuario:senha`,
+ * `--pass X`, `-pX`, `X-API-Key: X`, "senha do painel: X". É uma rede, não uma garantia: a skill manda nunca escrever
+ * a credencial, e a recusa pega o descuido mais comum.
+ */
+const CREDENCIAL_NO_TEXTO = [
+  /(?:^|\s)(?:-u|--user)\s+[^\s:]+:\S+/,
+  /(?:^|\s)--?(?:pass(?:word|wd)?|senha|pwd|secret|token|api[-_]?key|auth)(?:\s+|=)\S+/i,
+  /(?:^|\s)-p(?=\S*\d)\S{6,}/,
+  /\b[A-Za-z-]*(?:api[-_ ]?key|token|secret|auth(?:orization)?)[A-Za-z-]*\s*[:=]\s*(?=\S*\d)\S{6,}/i,
+  /\b(?:senha|password|passwd|chave|segredo|secret|token)\b[^.:=\n]{0,30}[:=]\s*(?=\S*\d)\S{6,}/i,
+];
 /** O texto traz o que parece o valor de um segredo (chave com prefixo conhecido, token, chave privada)? */
 const FORMAS_DE_SEGREDO = [CHAVE_PRIVADA, JWT, CHAVE, BEARER, SEGREDO_SOLTO, SENHA_NO_ENDERECO].map((r) => new RegExp(r.source, r.flags.replace('g', '')));
 /** Além das formas conhecidas, o texto que a máscara mudaria por causa de um rótulo de segredo (senha=, token:, DB_PASS=). */
-export const temSegredo = (x: string): boolean => FORMAS_DE_SEGREDO.some((r) => r.test(x)) || /<apagado>/.test(mascarar(x.replace(/<apagado>/g, '')));
+export const temSegredo = (x: string): boolean => FORMAS_DE_SEGREDO.some((r) => r.test(x)) || CREDENCIAL_NO_TEXTO.some((r) => r.test(x)) || /<apagado>/.test(mascarar(x.replace(/<apagado>/g, '')));
+/**
+ * O texto traz o que não é do Ronda guardar: um e-mail, um endereço de rede, ou o que a máscara apagaria (documento,
+ * telefone). Vale para o nome de uma conexão e para as frases de uma conexão aberta: elas dizem o serviço e o que
+ * falta, nunca quem nem de onde.
+ */
+const temGenteOuEndereco = (x: string): boolean => EMAIL_OU_ENDERECO.test(x) || mascarar(x) !== x;
 const curto = (x: string, limite = LIMITE_DO_TEXTO): string => {
   const t = mascarar(x.trim().replace(/\s+/g, ' '));
   return t.length > limite ? `${t.slice(0, limite)}…` : t;
@@ -313,51 +380,105 @@ const CAMINHO = /^[^\s=:;'"<>|?*][^=:;'"<>|?*]{0,298}$/;
 /** O nome de um campo que dá para ecoar num aviso. */
 const NOME_DE_CAMPO = /^[A-Za-z_][A-Za-z0-9_-]{0,39}$/;
 
-export function lerConexoes(arquivo: string): Record<string, RegistroDaConexao> {
-  const a = lerJsonSe<Partial<ArquivoDasConexoes>>(arquivo);
-  if (!a || typeof a.conexoes !== 'object' || !a.conexoes) return {};
-  const out: Record<string, RegistroDaConexao> = {};
-  for (const [id, r] of Object.entries(a.conexoes)) {
-    if (IDS_DAS_CONEXOES.includes(id) && r && ESTADOS_DA_CONEXAO.includes(r.estado) && typeof r.visto_em === 'string') out[id] = r;
-  }
-  return out;
+const receitaValida = (r: unknown): r is Receita => {
+  const x = r as Partial<Receita> | undefined;
+  if (!(x && typeof x.nome === 'string' && x.nome.trim() && typeof x.le === 'string' && Array.isArray(x.sinais) && x.aprovada && typeof x.aprovada.por === 'string' && typeof x.aprovada.em === 'string')) return false;
+  // O arquivo mexido à mão não derruba o painel: a receita com um sinal fora do formato não se lê.
+  return conferirSinaisDaReceita(x.sinais, temSegredo).problemas.length === 0;
+};
+
+interface Conteudo {
+  conexoes: Record<string, RegistroDaConexao>;
+  sugestoes?: { em: string; lista: Sugestao[] };
 }
 
-function gravar(arquivo: string, conexoes: Record<string, RegistroDaConexao>): void {
+/** Lê o arquivo, o de agora e o das versões 1.17 a 1.19. O que não tem a forma de um registro fica de fora. */
+function lerArquivo(arquivo: string): Conteudo {
+  const a = lerJsonSe<Partial<ArquivoDasConexoes>>(arquivo);
+  if (!a || typeof a.conexoes !== 'object' || !a.conexoes) return { conexoes: {} };
+  const conexoes: Record<string, RegistroDaConexao> = {};
+  for (const [id, r] of Object.entries(a.conexoes)) {
+    if (!r || !ESTADOS_DA_CONEXAO.includes(r.estado) || typeof r.visto_em !== 'string') continue;
+    // Uma receita conhecida, ou uma conexão aberta com a receita dela. O registro sem nenhuma das duas não se lê.
+    if (receitaConhecida(id) || (ID_DE_CONEXAO.test(id) && !idReservado(id) && receitaValida(r.receita))) conexoes[id] = r;
+  }
+  const s = a.sugestoes;
+  const lista = Array.isArray(s?.lista) ? s.lista.filter((x) => x && typeof x.nome === 'string' && typeof x.pedido === 'string' && typeof x.pronta === 'boolean') : [];
+  return { conexoes, ...(s && typeof s.em === 'string' && lista.length ? { sugestoes: { em: s.em, lista } } : {}) };
+}
+
+export function lerConexoes(arquivo: string): Record<string, RegistroDaConexao> {
+  return lerArquivo(arquivo).conexoes;
+}
+
+/** As sugestões que a sessão gravou: o que o projeto usa e ainda dá (ou falta algo) para conectar. */
+export function lerSugestoes(arquivo: string): Sugestao[] {
+  return lerArquivo(arquivo).sugestoes?.lista ?? [];
+}
+
+/** Onde ficam as leituras dos sinais: ao lado do registro das conexões. */
+export const arquivoDosSinais = (arquivoDasConexoes: string): string => join(dirname(arquivoDasConexoes), 'sinais.json');
+
+function gravar(arquivo: string, c: Conteudo): void {
   const a = {
-    $comentario: 'O que as fontes de fora disseram do seu sistema, e quando o Ronda as leu. Nenhum valor de chave, token ou senha fica aqui.',
-    versao: 1,
-    conexoes,
+    $comentario: 'As conexões deste projeto: o que as fontes de fora disseram do seu sistema, quando o Ronda as leu e a receita que você aprovou para cada uma. Nenhum valor de chave, token ou senha fica aqui.',
+    versao: 2,
+    conexoes: c.conexoes,
+    ...(c.sugestoes ? { sugestoes: c.sugestoes } : {}),
   };
   writeFileAtomic(arquivo, `${JSON.stringify(a, null, 2)}\n`);
 }
 
-function exigirConexao(id: string): DefinicaoDaConexao {
-  const d = definicaoDe(id);
-  if (!d) throw new ConexaoError(`"${id}" não é uma conexão do Ronda. As conexões: ${IDS_DAS_CONEXOES.join(', ')}.`);
+/** A definição de uma conexão: a receita conhecida, ou a da conexão aberta que está no registro. */
+export function definicaoDe(id: string, conexoes: Record<string, RegistroDaConexao> = {}): DefinicaoDaConexao | undefined {
+  const conhecida = receitaConhecida(id);
+  if (conhecida) return conhecida;
+  const r = conexoes[id]?.receita;
+  return r ? definicaoAberta(id, r) : undefined;
+}
+
+/** O id de uma conexão a partir do que foi digitado: o id, ou o nome que a pessoa deu. */
+export function acharConexao(dito: string, conexoes: Record<string, RegistroDaConexao>): string | undefined {
+  const d = dito.trim();
+  if (receitaConhecida(d) || Object.hasOwn(conexoes, d)) return d;
+  const id = idDaConexao(d);
+  if (receitaConhecida(id) || Object.hasOwn(conexoes, id)) return id;
+  return Object.entries(conexoes).find(([, r]) => r.receita?.nome.toLowerCase() === d.toLowerCase())?.[0];
+}
+
+const conectadas = (conexoes: Record<string, RegistroDaConexao>): string => {
+  const abertas = Object.keys(conexoes).filter((id) => !receitaConhecida(id));
+  return `As receitas conhecidas: ${IDS_CONHECIDOS.join(', ')}.${abertas.length ? ` As conectadas neste projeto: ${abertas.join(', ')}.` : ''} Para conectar outra: "conexao conecta <nome> --arquivo <receita.json> --por <quem aprovou>".`;
+};
+
+function exigirConexao(id: string, conexoes: Record<string, RegistroDaConexao>): DefinicaoDaConexao {
+  const d = definicaoDe(id, conexoes);
+  if (!d) throw new ConexaoError(`"${ID_DE_CONEXAO.test(id) ? id : 'isso'}" não é uma conexão deste projeto. ${conectadas(conexoes)}`);
   return d;
 }
 
 /**
- * O Claude conferiu se as conexões estão disponíveis: ligada (dá para ler, e ainda não leu), desligada (com o motivo)
- * ou não se aplica a este projeto (com o motivo). A leitura anterior de uma conexão fica guardada.
+ * O Claude conferiu se uma receita conhecida está disponível: ligada (dá para ler, e ainda não leu), desligada (com o
+ * motivo) ou não se aplica a este projeto (com o motivo). A leitura anterior fica guardada. A conexão aberta não passa
+ * por aqui: ela entra com a receita aprovada (`conectar`) e sai com `desconectar`.
  */
 export function marcarConexoes(arquivo: string, travas: string, ids: readonly string[], estado: EstadoDaConexao, motivo: string | undefined, agora = new Date(), commit?: string): RegistroDaConexao[] {
-  if (!ids.length) throw new ConexaoError(`diga a conexão: ${IDS_DAS_CONEXOES.join(', ')}.`);
-  ids.forEach(exigirConexao);
+  if (!ids.length) throw new ConexaoError(`diga a conexão: ${IDS_CONHECIDOS.join(', ')}.`);
+  const abertas = ids.filter((id) => !receitaConhecida(id));
+  if (abertas.length) throw new ConexaoError(`"ligada", "desligada" e "nao-se-aplica" valem para as receitas conhecidas (${IDS_CONHECIDOS.join(', ')}). Uma conexão aberta entra com a receita aprovada ("conexao conecta <nome> --arquivo <receita.json> --por <quem aprovou>") e sai com "conexao desconecta <nome>".`);
   if (estado !== 'ligada' && !texto(motivo)) throw new ConexaoError(estado === 'desligada' ? 'diga por que está desligada (--motivo): o que faltou para ler, em palavras simples.' : 'diga por que não se aplica a este projeto (--motivo).');
   return withLock(
     'conexoes',
     () => {
-      const todas = lerConexoes(arquivo);
+      const c = lerArquivo(arquivo);
       const out: RegistroDaConexao[] = [];
       for (const id of ids) {
-        const antes = todas[id];
+        const antes = c.conexoes[id];
         const r: RegistroDaConexao = { estado, visto_em: agora.toISOString(), ...(texto(motivo) ? { motivo: curto(motivo) } : {}), ...(commit ? { commit } : {}), ...(antes?.leitura ? { leitura: antes.leitura } : {}) };
-        todas[id] = r;
+        c.conexoes[id] = r;
         out.push(r);
       }
-      gravar(arquivo, todas);
+      gravar(arquivo, c);
       return out;
     },
     { dir: travas, what: 'registrar o estado de uma conexão' },
@@ -373,10 +494,14 @@ export interface ContextoDaLeitura {
   autorizado: boolean;
   /** O commit curto do que está no ar. */
   commit?: string;
+  /** Na conexão aberta: a receita aprovada, contra a qual a leitura é conferida. */
+  receita?: Receita;
 }
 
 interface Conferencia {
   leitura?: Leitura;
+  /** Na conexão aberta: o valor de cada sinal da receita. */
+  valores?: Record<string, LeituraDoSinal>;
   problemas: string[];
   /** O que foi deixado de fora sem recusar (um campo desconhecido). */
   avisos: string[];
@@ -441,8 +566,44 @@ export function conferirLeitura(def: DefinicaoDaConexao, raw: unknown, ctx: Cont
   const avisos: string[] = [];
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { problemas: ['a leitura é um objeto JSON (veja skills/ronda/FORMATOS.md, "A leitura de uma conexão").'], avisos };
   const r = raw as Record<string, unknown>;
-  if (!texto(r.fonte)) p.push('falta "fonte": de onde veio, em poucas palavras (o comando, ou o conector).');
-  const base: BaseDaLeitura = { em: agora.toISOString(), ...(ctx.commit ? { commit: ctx.commit } : {}), fonte: texto(r.fonte) ? curto(r.fonte, 200) : '' };
+  // Na conexão aberta, a receita já diz com o que se lê: a "fonte" da leitura é opcional.
+  if (!texto(r.fonte) && def.tipo !== 'sinais') p.push('falta "fonte": de onde veio, em poucas palavras (o comando, ou o conector).');
+  const base: BaseDaLeitura = { em: agora.toISOString(), ...(ctx.commit ? { commit: ctx.commit } : {}), fonte: texto(r.fonte) ? curto(r.fonte, 200) : (ctx.receita?.le ?? '') };
+
+  if (def.tipo === 'sinais') {
+    const receita = ctx.receita;
+    if (!receita) return { problemas: ['esta conexão não tem receita aprovada: proponha os sinais à pessoa e grave com "conexao conecta".'], avisos };
+    for (const k of Object.keys(r)) {
+      if (['fonte', 'pode_escrever', 'sinais', 'achados'].includes(k)) continue;
+      if (!NOME_DE_CAMPO.test(k) || temSegredo(k)) p.push('a leitura tem um campo de nome inesperado. Nada do que vier nele é guardado: tire-o do arquivo.');
+      else if (CAMPO_COM_O_VALOR.test(k)) p.push(`o campo "${k}" não é aceito. O valor de um segredo nunca é gravado: tire o campo do arquivo.`);
+      else p.push(`o campo "${k}" não é da leitura de uma conexão aberta. Ela traz só "sinais" (o valor de cada sinal da receita), "pode_escrever" e, quando houver, "achados". Lista de endereços, de e-mails ou de usuários não entra: o sinal é contagem, percentual ou estado.`);
+    }
+    if (typeof r.pode_escrever !== 'boolean') p.push('falta "pode_escrever" (true ou false): o que esta sessão usou para ler também consegue escrever no provedor? O Ronda usa só as leituras de qualquer jeito, e o painel diz isso.');
+    const { leituras, problemas } = conferirValores(receita.sinais, r.sinais, agora, temSegredo);
+    p.push(...problemas);
+    const brutos = r.achados === undefined || r.achados === null ? [] : r.achados;
+    if (Array.isArray(brutos) && brutos.length > LIMITE_DE_ITENS) p.push(`"achados" tem ${brutos.length} itens, e uma leitura guarda até ${LIMITE_DE_ITENS}.`);
+    if (!Array.isArray(brutos)) p.push('"achados" é a lista do que a leitura mostrou e já virou achado ([{ "achado": "F-NNN", "origem": "o que a fonte mostrou" }]); sem nenhum, deixe de fora.');
+    const achados = (Array.isArray(brutos) ? brutos.slice(0, LIMITE_DE_ITENS) : []).flatMap((x, i): AchadoDaConexao[] => {
+      const onde = `achados[${i}]`;
+      if (!x || typeof x !== 'object' || Array.isArray(x)) {
+        p.push(`${onde}: cada item é um objeto ({ "achado": "F-NNN", "origem": "o que a fonte mostrou" }).`);
+        return [];
+      }
+      const it = x as Record<string, unknown>;
+      camposDeFora(onde, it, ['achado', 'origem', 'sinal'], p, avisos);
+      const achado = conferirAchado(onde, it, ctx, p);
+      if (!achado) p.push(`${onde}: falta "achado" (F-NNN). Sinal fora do normal não é vulnerabilidade sozinho: o que entra aqui é o achado já registrado, com a evidência dele.`);
+      if (!texto(it.origem)) p.push(`${onde}: falta "origem": o que a fonte mostrou, numa frase de negócio.`);
+      else if (temSegredo(it.origem)) p.push(`${onde}: o campo "origem" traz o que parece o valor de um segredo.`);
+      else if (EMAIL_OU_ENDERECO.test(it.origem)) p.push(`${onde}: o campo "origem" traz um e-mail ou um endereço de rede. Diga o que a fonte mostrou, sem dizer quem nem de onde.`);
+      const sinal = texto(it.sinal) ? it.sinal.trim() : undefined;
+      if (sinal && !receita.sinais.some((s) => s.id === sinal)) p.push(`${onde}: "sinal" é o id de um sinal da receita (${receita.sinais.map((s) => s.id).join(', ')}).`);
+      return achado && texto(it.origem) ? [{ achado, origem: curto(it.origem), ...(sinal ? { sinal } : {}) }] : [];
+    });
+    return p.length ? { problemas: p, avisos } : { leitura: { ...base, tipo: 'sinais', pode_escrever: r.pode_escrever === true, achados }, valores: leituras, problemas: [], avisos };
+  }
 
   if (def.tipo === 'bibliotecas') {
     const alertas = lista(r, 'alertas', p).map((x, i): AlertaDeBiblioteca => {
@@ -559,21 +720,199 @@ export function conferirLeitura(def: DefinicaoDaConexao, raw: unknown, ctx: Cont
   return p.length ? { problemas: p, avisos } : { leitura: { ...base, tipo: 'fora', endereco, requisicoes: n as number, itens }, problemas: [], avisos };
 }
 
-/** Grava a leitura de uma conexão (ela passa a ligada). Recusa a que não passa na conferência. */
+/**
+ * Grava a leitura de uma conexão (ela passa a ligada). Recusa a que não passa na conferência. Na conexão aberta, o
+ * valor de cada sinal vai para o histórico (.ronda/dados/sinais.json), e a leitura guarda só quando foi e os achados.
+ */
 export function gravarLeitura(arquivo: string, travas: string, id: string, raw: unknown, ctx: ContextoDaLeitura, agora = new Date()): { registro: RegistroDaConexao; avisos: string[] } {
-  const def = exigirConexao(id);
-  const { leitura, problemas, avisos } = conferirLeitura(def, raw, ctx, agora);
-  if (!leitura) throw new ConexaoError(`a leitura não foi gravada:\n  - ${problemas.join('\n  - ')}`);
   return withLock(
     'conexoes',
     () => {
-      const todas = lerConexoes(arquivo);
-      const registro: RegistroDaConexao = { estado: 'ligada', visto_em: agora.toISOString(), leitura };
-      todas[id] = registro;
-      gravar(arquivo, todas);
+      const c = lerArquivo(arquivo);
+      const def = exigirConexao(id, c.conexoes);
+      const antes = c.conexoes[id];
+      const { leitura, valores, problemas, avisos } = conferirLeitura(def, raw, { ...ctx, ...(antes?.receita ? { receita: antes.receita } : {}) }, agora);
+      if (!leitura) throw new ConexaoError(`a leitura não foi gravada:\n  - ${problemas.join('\n  - ')}`);
+      if (antes?.receita && valores) {
+        const sinais = arquivoDosSinais(arquivo);
+        const historico = lerSinais(sinais);
+        historico[id] = juntarLeituras(historico[id], antes.receita.sinais, valores);
+        gravarSinais(sinais, historico);
+      }
+      const registro: RegistroDaConexao = { estado: 'ligada', visto_em: agora.toISOString(), leitura, ...(antes?.receita ? { receita: antes.receita } : {}) };
+      c.conexoes[id] = registro;
+      gravar(arquivo, c);
       return { registro, avisos };
     },
     { dir: travas, what: 'gravar a leitura de uma conexão' },
+  );
+}
+
+/**
+ * Conecta: grava a receita que a pessoa aprovou (os sinais, como ler cada um e a faixa normal), com quem aprovou e
+ * quando. Conectar de novo troca a receita (é outra aprovação): as leituras dos sinais que continuam ficam guardadas.
+ */
+export function conectar(arquivo: string, travas: string, nome: string, raw: unknown, por: string | undefined, agora = new Date()): { id: string; registro: RegistroDaConexao; nova: boolean } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new ConexaoError('a receita é um objeto JSON: { "le": "com o que a sessão lê", "sinais": [ ... ] } (veja skills/ronda/FORMATOS.md, "A receita de uma conexão").');
+  const r = raw as Record<string, unknown>;
+  if (texto(r.nome) && texto(nome) && idDaConexao(r.nome) !== idDaConexao(nome)) throw new ConexaoError('o "nome" dentro do arquivo da receita é diferente do nome dito no comando. Vale o do comando: tire o "nome" do arquivo.');
+  const nomeDito = (texto(nome) ? nome : texto(r.nome) ? r.nome : '').trim().replace(/\s+/g, ' ');
+  if (!nomeDito) throw new ConexaoError('diga o nome da conexão, como a pessoa disse ("Supabase", "Hospedagem").');
+  if (temSegredo(nomeDito)) throw new ConexaoError('o nome da conexão traz o que parece uma chave, um token ou uma senha.');
+  if (temGenteOuEndereco(nomeDito)) throw new ConexaoError('o nome da conexão traz um e-mail, um endereço de rede ou um número de documento. Use o nome do serviço ("Supabase", "Hospedagem"), sem dizer quem nem de onde.');
+  if (idInteiro(nomeDito).length > TAMANHO_DO_ID) throw new ConexaoError(`o nome da conexão é longo demais. Use o nome curto do serviço, com até ${TAMANHO_DO_ID} letras e números ("Supabase", "Banco de produção").`);
+  const id = idDaConexao(nomeDito);
+  if (!id) throw new ConexaoError('o nome da conexão precisa de pelo menos uma letra ou um número.');
+  if (idReservado(id)) throw new ConexaoError('esse nome não pode ser usado para uma conexão. Use o nome do serviço ("Supabase", "Hospedagem").');
+  const conhecida = receitaConhecida(id);
+  if (conhecida) throw new ConexaoError(`"${id}" é uma receita conhecida (${conhecida.nome}): ela não pede receita. Veja se dá para ler e registre com "conexao ligada ${id}" e "conexao grava ${id} --arquivo <json>".`);
+  if (!texto(por)) throw new ConexaoError('diga quem aprovou a lista de sinais (--por), nas palavras da conversa. A receita só é gravada depois do sim da pessoa.');
+  const p: string[] = [];
+  if (!texto(r.le)) p.push('falta "le": com o que a sessão lê esta conexão, numa frase ("o conector do provedor desta sessão, só as leituras"; "o comando do provedor, já com a conta da pessoa").');
+  else if (temSegredo(r.le)) p.push('o campo "le" traz o que parece uma chave, um token ou uma senha. A receita diz com o que se lê, nunca a credencial.');
+  else if (temGenteOuEndereco(r.le.trim())) p.push('o campo "le" traz um e-mail, um endereço de rede ou um número de documento. Diga com o que se lê ("o conector do provedor desta sessão"), sem dizer quem nem de onde.');
+  for (const k of Object.keys(r)) {
+    if (['nome', 'le', 'sinais'].includes(k)) continue;
+    if (!NOME_DE_CAMPO.test(k) || temSegredo(k)) p.push('a receita tem um campo de nome inesperado. Nada do que vier nele é guardado: tire-o do arquivo.');
+    else if (CAMPO_COM_O_VALOR.test(k)) p.push(`o campo "${k}" não é aceito. A receita nunca guarda chave, token ou senha: tire o campo do arquivo.`);
+    else p.push(`o campo "${k}" não é da receita. Ela tem "le" e "sinais".`);
+  }
+  const { sinais, problemas } = conferirSinaisDaReceita(r.sinais, temSegredo);
+  p.push(...problemas);
+  if (p.length) throw new ConexaoError(`a receita não foi gravada:\n  - ${p.join('\n  - ')}`);
+  return withLock(
+    'conexoes',
+    () => {
+      const c = lerArquivo(arquivo);
+      const antes = c.conexoes[id];
+      const abertas = Object.keys(c.conexoes).filter((x) => !receitaConhecida(x));
+      if (!antes && abertas.length >= TETO_DE_CONEXOES) throw new ConexaoError(`este projeto já tem ${abertas.length} conexões, e o teto é ${TETO_DE_CONEXOES}. Desconecte uma antes ("conexao desconecta <nome>").`);
+      const receita: Receita = { nome: curto(nomeDito, 60), le: curto(r.le as string, 200), sinais, aprovada: { por: curto(por!, 120), em: agora.toISOString() } };
+      const registro: RegistroDaConexao = { estado: 'ligada', visto_em: agora.toISOString(), receita, ...(antes?.leitura?.tipo === 'sinais' ? { leitura: antes.leitura } : {}) };
+      c.conexoes[id] = registro;
+      // As leituras dos sinais que saíram da receita saem junto; as dos que ficaram continuam valendo.
+      const arq = arquivoDosSinais(arquivo);
+      const historico = lerSinais(arq);
+      if (historico[id]) {
+        historico[id] = juntarLeituras(historico[id], sinais, {});
+        gravarSinais(arq, historico);
+      }
+      // A sugestão que virou conexão sai da lista das sugestões.
+      if (c.sugestoes) {
+        const lista = c.sugestoes.lista.filter((s) => idDaConexao(s.nome) !== id);
+        if (lista.length) c.sugestoes = { ...c.sugestoes, lista };
+        else delete c.sugestoes;
+      }
+      gravar(arquivo, c);
+      return { id, registro, nova: !antes };
+    },
+    { dir: travas, what: 'gravar a receita de uma conexão' },
+  );
+}
+
+/**
+ * Desconecta: tira a conexão. Os achados que vieram dela continuam no registro de achados (ninguém os apaga): só
+ * deixam de aparecer como vindos dela. A receita conhecida fica desligada "a pedido", e a inspeção não a confere de
+ * novo sozinha; a conexão aberta sai com a receita e as leituras dos sinais.
+ */
+export function desconectar(arquivo: string, travas: string, dito: string, agora = new Date()): { id: string; nome: string; achados: string[] } {
+  return withLock(
+    'conexoes',
+    () => {
+      const c = lerArquivo(arquivo);
+      const id = acharConexao(dito, c.conexoes);
+      const def = id ? definicaoDe(id, c.conexoes) : undefined;
+      if (!id || !def) throw new ConexaoError(`não achei essa conexão neste projeto. ${conectadas(c.conexoes)}`);
+      const antes = c.conexoes[id];
+      const achados = antes?.leitura && antes.estado === 'ligada' ? achadosDaLeitura(antes.leitura).map((a) => a.achado) : [];
+      if (def.conhecida) c.conexoes[id] = { estado: 'desligada', visto_em: agora.toISOString(), motivo: 'Desconectada a seu pedido.', a_pedido: true };
+      else {
+        delete c.conexoes[id];
+        const arq = arquivoDosSinais(arquivo);
+        const historico = lerSinais(arq);
+        if (historico[id]) {
+          delete historico[id];
+          gravarSinais(arq, historico);
+        }
+      }
+      gravar(arquivo, c);
+      return { id, nome: def.nome, achados };
+    },
+    { dir: travas, what: 'desconectar uma conexão' },
+  );
+}
+
+/**
+ * A leitura não deu certo (o conector não respondeu, a conta não tem acesso, o comando não está mais logado): fica o
+ * motivo, em palavras simples, e os valores da leitura anterior continuam como estavam. Nenhum número é inventado.
+ */
+export function registrarFalha(arquivo: string, travas: string, id: string, motivo: string | undefined, agora = new Date()): RegistroDaConexao {
+  if (!texto(motivo)) throw new ConexaoError('diga por que não deu para ler (--motivo), em palavras simples.');
+  if (temSegredo(motivo)) throw new ConexaoError('o motivo traz o que parece uma chave, um token ou uma senha. Diga só o que faltou para ler.');
+  if (temGenteOuEndereco(motivo.trim())) throw new ConexaoError('o motivo traz um e-mail, um endereço de rede ou um número de documento. Diga só o que faltou para ler, sem dizer quem nem de onde.');
+  return withLock(
+    'conexoes',
+    () => {
+      const c = lerArquivo(arquivo);
+      exigirConexao(id, c.conexoes);
+      const antes = c.conexoes[id];
+      if (!antes || antes.estado !== 'ligada') throw new ConexaoError(`"${id}" não está conectada. A receita conhecida que não dá para ler fica "desligada", com o motivo ("conexao desligada ${id} --motivo").`);
+      const registro: RegistroDaConexao = { ...antes, falha: { em: agora.toISOString(), motivo: curto(motivo, 200) } };
+      c.conexoes[id] = registro;
+      gravar(arquivo, c);
+      return registro;
+    },
+    { dir: travas, what: 'registrar a leitura que não deu certo' },
+  );
+}
+
+/**
+ * As sugestões: as tecnologias que o projeto usa e ainda não estão conectadas. Quem diz é a sessão, porque só ela sabe
+ * o que alcança: "pronta" é só a que ela conseguiu ler numa leitura de teste; na outra, o que falta para ler. A lista
+ * nova substitui a anterior (a lista vazia apaga).
+ */
+export function gravarSugestoes(arquivo: string, travas: string, raw: unknown, agora = new Date()): Sugestao[] {
+  if (!Array.isArray(raw)) throw new ConexaoError('as sugestões são uma lista JSON: [{ "nome": "Hospedagem", "pronta": true, "como": "o comando do provedor já está com a conta da pessoa", "pedido": "Ronda, conecte a hospedagem." }]. A lista vazia, [], apaga as sugestões.');
+  if (raw.length > TETO_DE_SUGESTOES) throw new ConexaoError(`são ${raw.length} sugestões, e o Ronda guarda até ${TETO_DE_SUGESTOES}: fique com as que mais importam para este sistema.`);
+  const p: string[] = [];
+  const vistos = new Set<string>();
+  const lista = raw.flatMap((x, i): Sugestao[] => {
+    const onde = `sugestões[${i}]`;
+    if (!x || typeof x !== 'object' || Array.isArray(x)) {
+      p.push(`${onde}: cada sugestão é um objeto ({ "nome", "pronta", "como" ou "falta", "pedido" }).`);
+      return [];
+    }
+    const s = x as Record<string, unknown>;
+    const antes = p.length;
+    for (const k of Object.keys(s)) if (!['nome', 'pronta', 'como', 'falta', 'pedido'].includes(k)) p.push(`${onde}: tem um campo que não é da sugestão. Ela tem "nome", "pronta", "como" ou "falta", e "pedido".`);
+    if (!texto(s.nome) || !idDaConexao(s.nome)) p.push(`${onde}: falta "nome" (a tecnologia, como a pessoa a chama: "Hospedagem", "Proteção na borda").`);
+    else if (idInteiro(s.nome).length > TAMANHO_DO_ID || idReservado(idDaConexao(s.nome))) p.push(`${onde}: o "nome" é longo demais ou não pode ser usado. Use o nome curto do serviço, com até ${TAMANHO_DO_ID} letras e números.`);
+    else if (vistos.has(idDaConexao(s.nome))) p.push(`${onde}: "${curto(s.nome, 60)}" está repetida.`);
+    else vistos.add(idDaConexao(s.nome));
+    if (typeof s.pronta !== 'boolean') p.push(`${onde}: falta "pronta" (true ou false): true só quando esta sessão conseguiu ler numa leitura de teste.`);
+    if (s.pronta === true && !texto(s.como)) p.push(`${onde}: a sugestão pronta diz com o que a leitura de teste foi feita ("como"). Sem ter conseguido ler, ela não é pronta.`);
+    if (s.pronta === false && !texto(s.falta)) p.push(`${onde}: a sugestão que não está pronta diz o que falta para ler ("falta"), em palavras simples.`);
+    if (s.pedido !== undefined && !(typeof s.pedido === 'string' && /^Ronda, conecte .+\.$/.test(s.pedido.trim()))) p.push(`${onde}: "pedido" é a frase da pessoa, no formato "Ronda, conecte a hospedagem.".`);
+    for (const campo of ['nome', 'como', 'falta', 'pedido'] as const) {
+      const v = s[campo];
+      if (texto(v) && temSegredo(v)) p.push(`${onde}: o campo "${campo}" traz o que parece uma chave, um token ou uma senha.`);
+      else if (texto(v) && temGenteOuEndereco(v.trim())) p.push(`${onde}: o campo "${campo}" traz um e-mail, um endereço de rede ou um número de documento. Diga o serviço e o que falta, sem dizer quem nem de onde.`);
+    }
+    if (p.length > antes) return [];
+    const nomeDaSugestao = curto(s.nome as string, 60);
+    return [{ nome: nomeDaSugestao, pronta: s.pronta === true, ...(s.pronta === true ? { como: curto(s.como as string, 200) } : { falta: curto(s.falta as string, 200) }), pedido: texto(s.pedido) ? curto(s.pedido, 120) : `Ronda, conecte ${nomeDaSugestao}.` }];
+  });
+  if (p.length) throw new ConexaoError(`as sugestões não foram gravadas:\n  - ${p.join('\n  - ')}`);
+  return withLock(
+    'conexoes',
+    () => {
+      const c = lerArquivo(arquivo);
+      if (lista.length) c.sugestoes = { em: agora.toISOString(), lista };
+      else delete c.sugestoes;
+      gravar(arquivo, c);
+      return lista;
+    },
+    { dir: travas, what: 'gravar as sugestões de conexão' },
   );
 }
 
@@ -581,6 +920,10 @@ const plural = (n: number, um: string, varios: string): string => `${n} ${n === 
 
 /** O que a leitura disse, numa frase: quantos vieram, quantos alcançam o sistema e quantos ficaram só contados. */
 export function resumoDaLeitura(l: Leitura): string {
+  if (l.tipo === 'sinais') {
+    const achados = [...new Set(l.achados.map((a) => a.achado))];
+    return `sinais lidos${achados.length ? `; ${plural(achados.length, 'vulnerabilidade veio', 'vulnerabilidades vieram')} desta leitura (${achados.join(', ')})` : ''}`;
+  }
   if (l.tipo === 'bibliotecas') {
     if (!l.alertas.length) return 'nenhum alerta aberto';
     const alcancam = l.alertas.filter((a) => a.alcance === 'alcanca');
@@ -625,6 +968,8 @@ export function resumoDaLeitura(l: Leitura): string {
  * contados e quantos falta avaliar; quantos segredos; quantas requisições e quantas coisas estavam expostas.
  */
 export function fatosDaLeitura(l: Leitura): string[] {
+  // Na conexão aberta, o que a leitura disse são os sinais (src/sinais.ts), mostrados à parte.
+  if (l.tipo === 'sinais') return [];
   if (l.tipo === 'bibliotecas') {
     if (!l.alertas.length) return ['Nenhum alerta aberto'];
     const conta = (a: Alcance) => l.alertas.filter((x) => x.alcance === a).length;
@@ -667,7 +1012,9 @@ export function fatosDaLeitura(l: Leitura): string[] {
  */
 export function achadosDaLeitura(l: Leitura): Array<{ achado: string; origem: string[] }> {
   const itens: Array<[string | undefined, string]> =
-    l.tipo === 'bibliotecas'
+    l.tipo === 'sinais'
+      ? l.achados.map((a) => [a.achado, a.origem])
+      : l.tipo === 'bibliotecas'
       ? l.alertas.map((a) => [a.achado, `${a.pacote}${a.versao ? ` ${a.versao}` : ''}${a.id ? ` (${a.id})` : ''}`])
       : l.tipo === 'segredos'
         ? l.segredos.map((s) => [s.achado, `${s.tipo}${s.arquivo ? `, em ${s.arquivo}` : ''}`])
@@ -681,10 +1028,42 @@ export function achadosDaLeitura(l: Leitura): Array<{ achado: string; origem: st
 
 /** O que ficou só contado, com o porquê de cada um: o painel mostra numa lista fechada, nunca como vulnerabilidade. */
 export function soContados(l: Leitura): string[] {
+  if (l.tipo === 'sinais') return [];
   if (l.tipo === 'bibliotecas') return l.alertas.filter((a) => a.alcance !== 'alcanca').map((a) => `${a.pacote}${a.versao ? ` ${a.versao}` : ''}${a.id ? ` (${a.id})` : ''}: ${a.alcance === 'a-avaliar' ? 'ainda por avaliar' : (a.porque ?? 'sem alcance')}`);
   if (l.tipo === 'segredos') return l.segredos.filter((s) => !s.achado).map((s) => `${s.tipo}${s.arquivo ? `, em ${s.arquivo}` : ''}: ${s.porque ?? 'sem risco'}`);
   if (l.tipo === 'ar') return l.itens.filter((i) => !i.achado).map((i) => `${i.tipo ? `${i.tipo} ` : ''}${i.nome}: ${i.nota}`);
   return l.itens.filter((i) => i.resultado === 'ok').map((i) => `${i.nome}: ${i.nota}`);
+}
+
+/**
+ * Os números de uma leitura de receita conhecida, para a linha do grupo fechado no painel (até três): quantos alertas,
+ * quantos alcançam o sistema, quantos segredos, quantas coisas expostas.
+ */
+export function numerosDaLeitura(l: Leitura): Array<{ rotulo: string; valor: number }> {
+  if (l.tipo === 'bibliotecas')
+    return [
+      { rotulo: 'alertas abertos', valor: l.alertas.length },
+      { rotulo: 'alcançam o seu sistema', valor: l.alertas.filter((a) => a.alcance === 'alcanca').length },
+      { rotulo: 'por avaliar', valor: l.alertas.filter((a) => a.alcance === 'a-avaliar').length },
+    ];
+  if (l.tipo === 'segredos')
+    return [
+      { rotulo: 'chaves ou senhas encontradas', valor: l.segredos.length },
+      { rotulo: 'viraram vulnerabilidade', valor: l.segredos.filter((s) => s.achado).length },
+      { rotulo: 'ainda valem, segundo a fonte', valor: l.segredos.filter((s) => s.valido === 'sim').length },
+    ];
+  if (l.tipo === 'ar')
+    return [
+      { rotulo: 'diferenças entre o ar e o repositório', valor: l.itens.filter((i) => i.diferenca === 'so-no-ar' || i.diferenca === 'difere').length },
+      { rotulo: 'configurações só no painel do provedor', valor: l.itens.filter((i) => i.diferenca === 'so-no-provedor').length },
+      { rotulo: 'avisos de segurança do provedor', valor: l.itens.filter((i) => i.diferenca === 'aviso').length },
+    ];
+  if (l.tipo === 'fora')
+    return [
+      { rotulo: 'requisições ao seu sistema', valor: l.requisicoes },
+      { rotulo: 'coisas expostas', valor: l.itens.filter((i) => i.resultado === 'exposto').length },
+    ];
+  return [];
 }
 
 export type SituacaoDaConexao = EstadoDaConexao | 'sem-verificar';
@@ -704,6 +1083,8 @@ const diasDesde = (iso: string, agora: Date): number => {
   const t = Date.parse(iso);
   return Number.isNaN(t) ? 9999 : Math.max(0, Math.floor((agora.getTime() - t) / 86_400_000));
 };
+/** A leitura que não deu certo há menos de DIAS_DA_LEITURA dias: a inspeção não tenta de novo sozinha antes disso. */
+const tentouHaPouco = (r: RegistroDaConexao, agora: Date): boolean => Boolean(r.falha && diasDesde(r.falha.em, agora) < DIAS_DA_LEITURA);
 /** O mesmo commit, com o hash abreviado em tamanhos diferentes. */
 const mesmoCommit = (a: string, b: string): boolean => a.startsWith(b) || b.startsWith(a);
 
@@ -714,7 +1095,7 @@ const mesmoCommit = (a: string, b: string): boolean => a.startsWith(b) || b.star
  * só é conferida de novo depois desse prazo e se o que está no ar mudou (o projeto pode ter ganho o que a conexão lê).
  */
 export function situacaoDasConexoes(conexoes: Record<string, RegistroDaConexao>, agora = new Date(), commitDoAr?: string): ConexaoEmDia[] {
-  return CONEXOES.map((def): ConexaoEmDia => {
+  const conhecidas = RECEITAS_CONHECIDAS.map((def): ConexaoEmDia => {
     const registro = conexoes[def.id];
     if (!registro) return { def, situacao: 'sem-verificar', aFazer: 'verificar' };
     if (registro.estado === 'nao-se-aplica') {
@@ -724,15 +1105,30 @@ export function situacaoDasConexoes(conexoes: Record<string, RegistroDaConexao>,
     }
     if (registro.estado === 'desligada') {
       const dias = diasDesde(registro.visto_em, agora);
-      return { def, registro, situacao: 'desligada', dias, ...(dias >= DIAS_DA_LEITURA ? { aFazer: 'conferir-de-novo' as const } : {}) };
+      // A que a pessoa pediu para desconectar não é conferida de novo sozinha.
+      return { def, registro, situacao: 'desligada', dias, ...(dias >= DIAS_DA_LEITURA && !registro.a_pedido ? { aFazer: 'conferir-de-novo' as const } : {}) };
     }
     if (!registro.leitura) return { def, registro, situacao: 'ligada', aFazer: 'ler' };
     const dias = diasDesde(registro.leitura.em, agora);
     const daParaComparar = Boolean(commitDoAr && registro.leitura.commit);
     const vencida = def.id === 'historico-do-git' && daParaComparar ? !mesmoCommit(commitDoAr!, registro.leitura.commit!) : dias >= DIAS_DA_LEITURA;
-    return { def, registro, situacao: 'ligada', dias, ...(vencida ? { aFazer: 'ler-de-novo' as const } : {}) };
+    return { def, registro, situacao: 'ligada', dias, ...(vencida && !tentouHaPouco(registro, agora) ? { aFazer: 'ler-de-novo' as const } : {}) };
   });
+  // As conexões abertas, pelo nome: conectada é a que tem a receita aprovada.
+  const abertas = Object.entries(conexoes)
+    .filter(([id, r]) => !receitaConhecida(id) && r.receita)
+    .map(([id, registro]): ConexaoEmDia => {
+      const def = definicaoAberta(id, registro.receita!);
+      if (!registro.leitura) return { def, registro, situacao: 'ligada', ...(tentouHaPouco(registro, agora) ? {} : { aFazer: 'ler' as const }) };
+      const dias = diasDesde(registro.leitura.em, agora);
+      return { def, registro, situacao: 'ligada', dias, ...(dias >= DIAS_DA_LEITURA && !tentouHaPouco(registro, agora) ? { aFazer: 'ler-de-novo' as const } : {}) };
+    })
+    .sort((a, b) => a.def.nome.localeCompare(b.def.nome, 'pt-BR'));
+  return [...conhecidas, ...abertas];
 }
+
+/** A leitura antiga: a que tem DIAS_DA_LEITURA dias ou mais. É o critério do selo "leitura antiga" do painel. */
+export const leituraAntiga = (c: Pick<ConexaoEmDia, 'dias'>): boolean => c.dias !== undefined && c.dias >= DIAS_DA_LEITURA;
 
 /**
  * De que conexão veio cada achado: a primeira, na ordem das conexões, que segue ligada e cuja leitura o cita. É o que

@@ -12,7 +12,7 @@ import { erroAtual, lerAtualizacao, type ErroDaAtualizacao } from '../atualizaca
 import { lerAutorizacao } from '../autorizacao.ts';
 import { PASTA_DOS_BRIEFS } from '../brief.ts';
 import { lerCobertura, lerRodada, NAO_DEU_PARA_VER, olhadaQueVale, percentualConferido, proximaArea } from '../cobertura.ts';
-import { achadosDaLeitura, definicaoDe, fatosDaLeitura, FONTES, lerConexoes, origemDosAchados, resumoDaLeitura, situacaoDasConexoes, soContados, type FonteDaConexao, type SituacaoDaConexao } from '../conexoes.ts';
+import { achadosDaLeitura, definicaoDe, fatosDaLeitura, idDaConexao, leituraAntiga, lerConexoes, lerSugestoes, numerosDaLeitura, origemDosAchados, pedidoDeConserto, pedidoDeDesconectar, resumoDaLeitura, situacaoDasConexoes, soContados, type SituacaoDaConexao, type Sugestao } from '../conexoes.ts';
 import { lerContas, type EstadoDaConta } from '../contas.ts';
 import { estimativaDaArea, minutosDe, tempoEmTexto } from '../estimativa.ts';
 import { lerEvidencias, passoEmTexto, type Evidencia } from '../evidencia.ts';
@@ -22,6 +22,7 @@ import { lerPartesSe, partesAtivas, PROJETO_INTEIRO, type AreaDoSistema } from '
 import { lerPendencias, naCaixa } from '../pendencias.ts';
 import { ConsultasAoGit, correcoesNoAr, desatualizadasNoAr, fraseDoAr, gitDe, LeituraDoQueMudou, lerCodigoLido, lerProducao, pastasDaProducao, type CodigoLido, type Git } from '../producao.ts';
 import { caminhos, nomeDoProjeto, type Pasta } from '../projeto.ts';
+import { julgarSinais, lerSinais, type Historico, type SituacaoDoSinal, type TipoDeSinal } from '../sinais.ts';
 import { areasParaConferir, versoesInspecionadas } from '../comandos/producao.ts';
 import { fichasDoCatalogo } from './catalogo.ts';
 
@@ -112,7 +113,7 @@ export interface AchadoNoPainel {
    * De que conexão o achado veio (a leitura dela o cita). O cartão dele fica na aba Conexões, dentro dessa conexão, e
    * não na lista da área; a área guarda só uma linha que leva até lá.
    */
-  conexao?: { id: string; nome: string; fonte: FonteDaConexao };
+  conexao?: { id: string; nome: string };
 }
 
 /** Uma vulnerabilidade fechada, para a lista do painel: está protegida por um teste de regressão ou não. */
@@ -189,23 +190,63 @@ export interface VulnerabilidadeDaConexao {
   origem: string[];
 }
 
-/** Uma conexão (uma fonte de fora), para a aba Conexões do painel. */
+/** Um sinal de uma conexão, como o painel o mostra: o valor, a faixa normal e o que o código decidiu. */
+export interface SinalNoPainel {
+  id: string;
+  nome: string;
+  tipo: TipoDeSinal;
+  situacao: SituacaoDoSinal;
+  /** "62%", "14 por dia", "ligado", "não deu para ler". */
+  valor: string;
+  /** "até 85%", "ligado", "até 30 por dia, pelas últimas leituras", "ainda sem base de comparação". */
+  faixa: string;
+  /** No fora do normal: "acima do normal", "abaixo do normal", "diferente do esperado". */
+  porque?: string;
+  /** No que não deu para ler: o motivo. */
+  motivo?: string;
+}
+
+/**
+ * O selo de uma conexão conectada, do que mais pede atenção para o que menos: tem vulnerabilidade em aberto; tem sinal
+ * fora do normal; a última tentativa de leitura não deu certo; ainda não foi lida; a leitura é antiga (DIAS_DA_LEITURA
+ * dias ou mais); está dentro do normal; os sinais ainda não têm base de comparação; ou, na receita conhecida sem
+ * sinais, foi lida.
+ */
+export type SeloDaConexao = 'vulnerabilidades' | 'fora' | 'nao-leu' | 'nao-lida' | 'antiga' | 'normal' | 'sem-base' | 'lida';
+
+/** Uma conexão, para a aba Conexões do painel. */
 export interface ConexaoNoPainel {
   id: string;
   nome: string;
-  /** De onde ela vem: o grupo da aba (GitHub, este computador, provedor, site publicado). */
-  fonte: FonteDaConexao;
+  /** É uma receita conhecida (a inspeção cuida sozinha) ou uma conexão aberta (com a receita que a pessoa aprovou). */
+  conhecida: boolean;
   situacao: SituacaoDaConexao;
   /** O que ela destrava, numa frase de negócio. */
   destrava: string;
-  /** O que a pessoa faz para ligar. */
+  /** O que a pessoa faz para ligar (nas receitas conhecidas). */
   ligar: string;
   /** A frase pronta para pedir ao Claude Code. */
   pedido: string;
   /** Na desligada e na que não se aplica: por quê. */
   motivo?: string;
-  /** Quando foi lida pela última vez (ISO). */
+  /** Com o que a sessão lê, e quem aprovou a receita e quando (na conexão aberta). */
+  le?: string;
+  aprovada?: { por: string; em: string };
+  /** Quando foi lida pela última vez (ISO), e há quantos dias. */
   lidaEm?: string;
+  dias?: number;
+  /** A leitura tem DIAS_DA_LEITURA dias ou mais. */
+  antiga: boolean;
+  /** A última tentativa de leitura não deu certo: quando, e o motivo. */
+  falha?: { em: string; motivo: string };
+  selo: SeloDaConexao;
+  /** Até três números para a linha do grupo fechado: o que está fora do normal primeiro. */
+  numeros: Array<{ rotulo: string; valor: string; fora?: boolean }>;
+  /** Os sinais da receita, na ordem dela, já julgados. */
+  sinais: SinalNoPainel[];
+  /** Quantos sinais estão fora do normal, e quantas vulnerabilidades em aberto têm o cartão aqui. */
+  foraDoNormal: number;
+  abertas: number;
   /** O que a leitura disse, numa frase. */
   resumo?: string;
   /** O que a leitura disse, em frases curtas e sem id de achado (os achados vão em `vulnerabilidades`). */
@@ -214,20 +255,26 @@ export interface ConexaoNoPainel {
   vulnerabilidades: VulnerabilidadeDaConexao[];
   /** O que ficou só contado, com o porquê (nunca como vulnerabilidade). */
   contados: string[];
-  /** Na leitura do provedor: o conector da sessão também escreve (o Ronda usou só as leituras). */
+  /** O que a sessão usou para ler também escreve no provedor (o Ronda usou só as leituras). */
   podeEscrever?: boolean;
+  /** A frase pronta para pedir o conserto de todas as vulnerabilidades em aberto que vieram dela: só quando há alguma. */
+  pedidoDeConserto?: string;
+  /** A frase para tirar a conexão. */
+  pedidoDeDesconectar: string;
 }
 
-/** Um grupo da aba Conexões: a fonte, o que ela é e as conexões dela. */
-export interface FonteNoPainel {
-  id: FonteDaConexao;
+/** Uma tecnologia que o projeto usa e ainda não está conectada: a linha de sugestão do fim da aba. */
+export interface SugestaoNoPainel {
   nome: string;
-  oQueE: string;
-  conexoes: ConexaoNoPainel[];
-  /** Todas as conexões da fonte estão desligadas pelo mesmo motivo: um "como ligar" só para o grupo. */
-  ligarJunto?: { motivo: string; ligar: string; pedido: string };
-  /** A frase pronta para pedir o conserto de todas as vulnerabilidades em aberto do grupo: só quando há alguma. */
-  pedidoDeConserto?: string;
+  /** A sessão conseguiu ler: dá para conectar agora. */
+  pronta: boolean;
+  /** Na pronta, com o que deu para ler; na outra, o que falta. */
+  detalhe: string;
+  /** A frase para pedir. */
+  pedido: string;
+  /** Na receita conhecida desligada: o que a pessoa faz para ligar, e o que ela passa a saber com a conexão. */
+  ligar?: string;
+  serve?: string;
 }
 
 /**
@@ -282,12 +329,13 @@ export interface Situacao {
   /** As contas de teste que o Ronda criou no sistema da pessoa (as apagadas também, com quando). */
   contasDeTeste: ContaNoPainel[];
   /**
-   * As conexões: cada fonte de fora, ligada ou não, quando foi lida e o que destrava. `verificadas` é false antes da
-   * primeira conferência. `fontes` são as mesmas conexões de `lista`, agrupadas por de onde vêm; `ligadas` de
-   * `aplicaveis` (as que se aplicam a este projeto) e `abertas` (as vulnerabilidades em aberto que vieram delas) são
-   * os números do rótulo da aba.
+   * As conexões. `conectadas` são as que aparecem na aba, um grupo cada (a conexão aberta com a receita aprovada, e a
+   * receita conhecida ligada), as que pedem atenção primeiro; `lista` tem também as que não estão conectadas, que não
+   * vão para a frente. `sugestoes` é a linha do fim da aba. `abertas` (as vulnerabilidades em aberto que vieram
+   * delas) e `foraDoNormal` (os sinais fora do normal, cada um com a conexão dele) são o que o rótulo da aba conta e o
+   * que a faixa do topo da aba Painel mostra. `verificadas` é false enquanto não há registro nenhum.
    */
-  conexoes: { verificadas: boolean; lista: ConexaoNoPainel[]; fontes: FonteNoPainel[]; ligadas: number; aplicaveis: number; abertas: AbertasNasConexoes };
+  conexoes: { verificadas: boolean; lista: ConexaoNoPainel[]; conectadas: ConexaoNoPainel[]; sugestoes: SugestaoNoPainel[]; abertas: AbertasNasConexoes; foraDoNormal: Array<{ conexao: { id: string; nome: string }; sinal: SinalNoPainel }> };
   /**
    * As vulnerabilidades fechadas (as provadas; a suspeita descartada não entra): `protegidas` são as que deixaram um
    * teste de regressão cujo arquivo ainda existe no projeto.
@@ -338,70 +386,106 @@ export function atualizacaoNoPainel(estado: ReturnType<typeof lerAtualizacao>, c
 /** A vulnerabilidade que o placar do topo conta: provada (não é suspeita) e ainda sem conserto. */
 export const ehVulnerabilidadeAberta = (f: Pick<AchadoNoPainel, 'nivel' | 'status'>): boolean => f.nivel !== 'suspeita forte' && f.status === 'aberto';
 
-/** O mesmo motivo, escrito com outra caixa, outro espaço ou sem o ponto final. */
-const mesmoMotivo = (a: string, b: string): boolean => {
-  const n = (x: string) => x.trim().toLowerCase().replace(/\s+/g, ' ').replace(/[.!]+$/, '');
-  return n(a) === n(b);
-};
-
 /** O que o painel sabe de um achado citado por uma conexão: o título, o cartão (em aberto) ou que já fechou. */
 export type AchadoCitado = { titulo: string; cartao?: AchadoNoPainel; fechada?: boolean };
 
 /**
- * As conexões, para a aba do painel: a ligada com o que disse e as vulnerabilidades que vieram dela, a desligada com
- * o que destrava e como ligar, e todas agrupadas por de onde vêm. `achados` diz, de cada achado, o título e o cartão
- * dele (o em aberto) ou que já fechou. O cartão do achado em aberto entra uma vez só, na conexão de origem.
+ * As conexões, para a aba do painel: as conectadas, cada uma com os sinais já julgados, o que a leitura disse e as
+ * vulnerabilidades que vieram dela; e as sugestões do que ainda dá para conectar (as que a sessão gravou, e as
+ * receitas conhecidas que estão desligadas, com o que falta). `achados` diz, de cada achado, o título e o cartão dele
+ * (o em aberto) ou que já fechou. O cartão do achado em aberto entra uma vez só, na conexão de origem.
  */
-export function conexoesNoPainel(registros: ReturnType<typeof lerConexoes>, agora: Date, commitDoAr?: string, achados: ReadonlyMap<string, AchadoCitado> = new Map()): Situacao['conexoes'] {
+export function conexoesNoPainel(registros: ReturnType<typeof lerConexoes>, agora: Date, commitDoAr?: string, achados: ReadonlyMap<string, AchadoCitado> = new Map(), historico: Historico = {}, sugestoes: readonly Sugestao[] = []): Situacao['conexoes'] {
   const situacoes = situacaoDasConexoes(registros, agora, commitDoAr);
   const origem = origemDosAchados(situacoes);
   const lista = situacoes.map((c): ConexaoNoPainel => {
-    const l = c.registro?.leitura;
+    const r = c.registro;
+    const l = r?.leitura;
     // A leitura só aparece na conexão que segue ligada: a que desligou depois mostra o motivo, não o resumo antigo.
     const lida = c.situacao === 'ligada' ? l : undefined;
+    const sinais = c.situacao === 'ligada' && r?.receita ? julgarSinais(r.receita.sinais, historico[c.def.id]).map(({ sinal, juizo }): SinalNoPainel => ({ id: sinal.id, nome: sinal.nome, tipo: sinal.tipo, situacao: juizo.situacao, valor: juizo.valor, faixa: juizo.faixa, ...(juizo.porque ? { porque: juizo.porque } : {}), ...(juizo.motivo ? { motivo: juizo.motivo } : {}) })) : [];
+    const vulnerabilidades = (lida ? achadosDaLeitura(lida) : []).map((x): VulnerabilidadeDaConexao => {
+      const a = achados.get(x.achado);
+      const de = origem.get(x.achado);
+      const onde = a?.cartao ? { onde: 'conexoes' as const, ...(de && de.id !== c.def.id ? { cartaoEm: { id: de.id, nome: de.nome } } : { cartao: a.cartao }) } : a?.fechada ? { onde: 'fechadas' as const } : {};
+      return { id: x.achado, ...(a ? { titulo: a.titulo } : {}), ...onde, origem: x.origem };
+    });
+    const abertas = vulnerabilidades.filter((v) => v.cartao && ehVulnerabilidadeAberta(v.cartao)).length;
+    const fora = sinais.filter((s) => s.situacao === 'fora');
+    const falha = c.situacao === 'ligada' ? r?.falha : undefined;
+    const antiga = Boolean(lida) && leituraAntiga(c);
+    const lidos = sinais.filter((s) => s.situacao !== 'sem-leitura' && s.situacao !== 'nao-leu');
+    const selo: SeloDaConexao = abertas
+      ? 'vulnerabilidades'
+      : fora.length
+        ? 'fora'
+        : falha || (sinais.length > 0 && lida && !lidos.length)
+          ? 'nao-leu'
+          : !lida
+            ? 'nao-lida'
+            : antiga
+              ? 'antiga'
+              : !sinais.length
+                ? 'lida'
+                : sinais.some((s) => s.situacao === 'normal')
+                  ? 'normal'
+                  : 'sem-base';
+    // A linha do grupo fechado: o que está fora do normal primeiro, depois na ordem da receita.
+    const numeros = sinais.length
+      ? [...fora, ...lidos.filter((s) => s.situacao !== 'fora')].slice(0, 3).map((s) => ({ rotulo: s.nome, valor: s.valor, ...(s.situacao === 'fora' ? { fora: true } : {}) }))
+      : lida
+        ? numerosDaLeitura(lida).map((n) => ({ rotulo: n.rotulo, valor: String(n.valor) }))
+        : [];
     return {
       id: c.def.id,
       nome: c.def.nome,
-      fonte: c.def.fonte,
+      conhecida: c.def.conhecida,
       situacao: c.situacao,
       destrava: c.def.destrava,
       ligar: c.def.ligar,
       pedido: c.def.pedido,
-      ...(c.registro?.motivo && c.situacao !== 'ligada' ? { motivo: c.registro.motivo } : {}),
+      ...(r?.motivo && c.situacao !== 'ligada' ? { motivo: r.motivo } : {}),
+      ...(r?.receita && c.situacao === 'ligada' ? { le: r.receita.le, aprovada: r.receita.aprovada } : {}),
       ...(lida ? { lidaEm: lida.em, resumo: resumoDaLeitura(lida) } : {}),
+      ...(lida && c.dias !== undefined ? { dias: c.dias } : {}),
+      antiga,
+      ...(falha ? { falha } : {}),
+      selo,
+      numeros,
+      sinais,
+      foraDoNormal: fora.length,
+      abertas,
       fatos: lida ? fatosDaLeitura(lida) : [],
-      vulnerabilidades: (lida ? achadosDaLeitura(lida) : []).map((x): VulnerabilidadeDaConexao => {
-        const a = achados.get(x.achado);
-        const de = origem.get(x.achado);
-        const onde = a?.cartao ? { onde: 'conexoes' as const, ...(de && de.id !== c.def.id ? { cartaoEm: { id: de.id, nome: de.nome } } : { cartao: a.cartao }) } : a?.fechada ? { onde: 'fechadas' as const } : {};
-        return { id: x.achado, ...(a ? { titulo: a.titulo } : {}), ...onde, origem: x.origem };
-      }),
+      vulnerabilidades,
       contados: lida ? soContados(lida) : [],
-      ...(lida?.tipo === 'ar' && lida.pode_escrever ? { podeEscrever: true } : {}),
+      ...(lida && (lida.tipo === 'ar' || lida.tipo === 'sinais') && lida.pode_escrever ? { podeEscrever: true } : {}),
+      ...(abertas ? { pedidoDeConserto: pedidoDeConserto(c.def.nome) } : {}),
+      pedidoDeDesconectar: pedidoDeDesconectar(c.def.nome),
     };
   });
-  const fontes = FONTES.map((f): FonteNoPainel => {
-    const conexoes = lista.filter((c) => c.fonte === f.id);
-    const motivo = conexoes[0]?.motivo;
-    // Um "como ligar" só: a fonte tem mais de uma conexão, todas desligadas, e o motivo é o mesmo.
-    const juntas = f.ligarJunto && conexoes.length > 1 && motivo && conexoes.every((c) => c.situacao === 'desligada' && c.motivo && mesmoMotivo(c.motivo, motivo));
-    const temAberta = conexoes.some((c) => c.vulnerabilidades.some((v) => v.cartao && ehVulnerabilidadeAberta(v.cartao)));
-    return { id: f.id, nome: f.nome, oQueE: f.oQueE, conexoes, ...(juntas ? { ligarJunto: { motivo, ...f.ligarJunto! } } : {}), ...(temAberta ? { pedidoDeConserto: f.pedidoDeConserto } : {}) };
-  });
+  // Na frente da aba, só o que está conectado; o que pede atenção vem primeiro.
+  const atencao = (c: ConexaoNoPainel) => (c.abertas ? 0 : c.foraDoNormal ? 1 : 2);
+  const conectadas = lista.filter((c) => c.situacao === 'ligada').sort((a, b) => atencao(a) - atencao(b));
+  // As sugestões: o que a sessão gravou e ainda não está conectado, e as receitas conhecidas desligadas (com o que falta).
+  const jaConectadas = new Set(conectadas.map((c) => c.id));
+  const daSessao = sugestoes.filter((s) => !jaConectadas.has(idDaConexao(s.nome))).map((s): SugestaoNoPainel => ({ nome: s.nome, pronta: s.pronta, detalhe: (s.pronta ? s.como : s.falta) ?? '', pedido: s.pedido }));
+  const desligadas = situacoes
+    .filter((c) => c.def.conhecida && c.situacao === 'desligada' && !c.registro?.a_pedido)
+    .map((c): SugestaoNoPainel => ({ nome: c.def.nome, pronta: false, detalhe: c.registro?.motivo ?? '', pedido: c.def.pedido, ligar: c.def.ligar, serve: c.def.destrava }));
   const cartoes = lista.flatMap((c) => c.vulnerabilidades.flatMap((v) => (v.cartao ? [v.cartao] : [])));
   const abertas = cartoes.filter(ehVulnerabilidadeAberta);
   return {
-    verificadas: Object.keys(registros).length > 0,
+    verificadas: Object.keys(registros).length > 0 || sugestoes.length > 0,
     lista,
-    fontes,
-    ligadas: lista.filter((c) => c.situacao === 'ligada').length,
-    aplicaveis: lista.filter((c) => c.situacao !== 'nao-se-aplica').length,
+    conectadas,
+    sugestoes: [...daSessao.filter((s) => s.pronta), ...daSessao.filter((s) => !s.pronta), ...desligadas],
     abertas: {
       vulnerabilidades: abertas.length,
       criticas: abertas.filter((f) => f.perigo === 'critico').length,
       altas: abertas.filter((f) => f.perigo === 'alto').length,
       suspeitas: cartoes.filter((f) => f.nivel === 'suspeita forte').length,
     },
+    foraDoNormal: conectadas.flatMap((c) => c.sinais.filter((s) => s.situacao === 'fora').map((sinal) => ({ conexao: { id: c.id, nome: c.nome }, sinal }))),
   };
 }
 
@@ -429,6 +513,8 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
   const evidencias = new Map((tenta('As evidências', () => lerEvidencias(p.dadosDir)) ?? []).map((e) => [e.id, e]));
   const fichas = tenta('O catálogo', () => fichasDoCatalogo(opcoes.catalogo ?? CATALOGO_DO_PLUGIN, p.rondaDir)) ?? new Map();
   const registros = tenta('As conexões', () => lerConexoes(arq.conexoes)) ?? {};
+  const historico = tenta('Os sinais das conexões', () => lerSinais(arq.sinais)) ?? {};
+  const sugestoes = tenta('As sugestões de conexão', () => lerSugestoes(arq.conexoes)) ?? [];
   const pendencias = naCaixa(tenta('A caixa de pendências', () => lerPendencias(p.dadosDir)) ?? []).filter((x) => x.estado === 'aberta').length;
   // O achado de uma área arquivada cuja parte continua no ar (e foi para outra área) aparece na área nova.
   const arquivadasNomes = new Set((partes?.areas ?? []).filter((a) => a.arquivada).map((a) => a.nome));
@@ -496,7 +582,7 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       ...(f.teste ? { teste: f.teste.caminho } : {}),
       ultimo: { data: ult.date, nota: ult.note },
       pedido: ehSuspeita(f) ? PEDIDO_SUSP(base) : PEDIDO_VULN(base),
-      ...(de ? { conexao: { id: de.id, nome: de.nome, fonte: de.fonte } } : {}),
+      ...(de ? { conexao: { id: de.id, nome: de.nome } } : {}),
     };
   };
   // Aberto é o que ainda vale no ar: o corrigido cujo conserto já foi publicado espera só o reteste. O de uma área
@@ -536,10 +622,10 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       .filter((x) => vale(x)?.resultado === NAO_DEU_PARA_VER && !partesVelhas.has(x.id))
       .map((x) => {
         const o = vale(x)!;
-        const d = o.conexao ? definicaoDe(o.conexao) : undefined;
+        const d = o.conexao ? definicaoDe(o.conexao, registros) : undefined;
         const lidaEm = o.conexao ? registros[o.conexao]?.leitura?.em : undefined;
         const lida = Boolean(lidaEm && registros[o.conexao!]!.estado === 'ligada');
-        return { parte: x.id, ...(o.nota ? { nota: o.nota } : {}), ...(d ? { conexao: d.nome, conexaoId: d.id, ...(lida ? { lida } : { pedido: d.pedido }) } : {}) };
+        return { parte: x.id, ...(o.nota ? { nota: o.nota } : {}), ...(d ? { conexao: d.nome, ...(registros[d.id]?.estado === 'ligada' ? { conexaoId: d.id } : {}), ...(lida ? { lida } : { pedido: d.pedido }) } : {}) };
       });
     const ultima = [...inspecoes.filter((i) => i.area === a.nome && !i.live).map((i) => i.date), ...(antigas.get(a.nome) ? [antigas.get(a.nome)!.fim] : [])].sort().at(-1);
     const emRodada = rodada?.areas.includes(a.nome) ?? false;
@@ -656,7 +742,7 @@ export function lerSituacao(p: Pasta, opcoes: OpcoesDoPainel = {}): Situacao {
       ...(c.estado === 'apagada' && c.apagada ? { detalhe: c.apagada.como, apagadaEm: c.apagada.em } : {}),
       ...(c.estado === 'mantida' && c.mantida ? { detalhe: c.mantida.motivo } : {}),
     })),
-    conexoes: conexoesNoPainel(registros, opcoes.agora ?? new Date(), codigo?.curto, achadosCitados),
+    conexoes: conexoesNoPainel(registros, opcoes.agora ?? new Date(), codigo?.curto, achadosCitados, historico, sugestoes),
     fechadas: { total: listaDeFechadas.length, protegidas: listaDeFechadas.filter((f) => f.teste?.existe).length, lista: listaDeFechadas },
     avisos,
   };

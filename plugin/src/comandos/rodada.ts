@@ -22,7 +22,7 @@ import { estaAberto, ehSuspeita, loadInspections, nivelDe, whoIsRunning, type Ni
 import { lerAprendizado } from '../aprendizado.ts';
 import { lerAutorizacao, lerRecusa, PERGUNTA_DA_AUTORIZACAO } from '../autorizacao.ts';
 import { contaEmTexto, contasDaRodada, contasNoSistema, contasSemRegistro, lerContas } from '../contas.ts';
-import { definicaoDe } from '../conexoes.ts';
+import { definicaoDe, lerConexoes, receitaConhecida } from '../conexoes.ts';
 import { faltamNaRodada, fraseDaRetomada, gravarInspecao, lerCobertura, lerRodada, NAO_DEU_PARA_VER, normalizarItem, olhadaQueVale, partesDoEscopo, partesHerdadas, percentualConferido, proximaArea, registrarOlhadas, type ItemOlhado, type RodadaAberta } from '../cobertura.ts';
 import { lerEvidencias } from '../evidencia.ts';
 import { mascarar } from '../guard.ts';
@@ -168,7 +168,7 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
         return SAIDA_COM_PROBLEMA;
       }
       const c = lerCodigoLido(p.dadosDir);
-      const problemas = registrarOlhadas(itens, partes, p.arquivos.cobertura, { agora, ...(c?.curto ? { versao: c.curto } : {}) });
+      const problemas = registrarOlhadas(itens, partes, p.arquivos.cobertura, { agora, ...(c?.curto ? { versao: c.curto } : {}), conexoes: Object.keys(lerConexoes(p.arquivos.conexoes)).filter((id) => !receitaConhecida(id)) });
       if (problemas.length) {
         out('Nada foi gravado:');
         for (const x of problemas) out(`  - ${x}`);
@@ -262,7 +262,8 @@ export function runRodada(pasta: string | undefined, sub: string | undefined, o:
       // O que não deu para ver só pelo código: não é limpo nem suspeita, e a pessoa precisa saber o que resolveria.
       const semVer = partesDoEscopo(partes, r.areas).filter((x) => olhadaQueVale(x, cob.olhadas[x.id])?.resultado === NAO_DEU_PARA_VER);
       if (semVer.length) {
-        const conexoes = [...new Set(semVer.map((x) => olhadaQueVale(x, cob.olhadas[x.id])!.conexao).filter((c): c is string => Boolean(c)))].map((c) => definicaoDe(c)).filter((d) => d !== undefined);
+        const registros = lerConexoes(p.arquivos.conexoes);
+        const conexoes = [...new Set(semVer.map((x) => olhadaQueVale(x, cob.olhadas[x.id])!.conexao).filter((c): c is string => Boolean(c)))].map((c) => definicaoDe(c, registros)).filter((d) => d !== undefined);
         out(
           `Não deu para ver só pelo código: ${plural(semVer.length, 'parte', 'partes')} (${semVer.map((x) => x.id).join(', ')}). Não diga que está limpa nem que é suspeita: diga à pessoa, numa linha, que a proteção depende do que está ligado fora do repositório e o que resolveria${conexoes.length ? ` (${conexoes.map((d) => `${d.nome}: "${d.pedido}"`).join('; ')})` : ''}.`,
         );

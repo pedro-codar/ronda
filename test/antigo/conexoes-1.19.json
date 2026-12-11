@@ -1,0 +1,113 @@
+{
+  "$comentario": "O que as fontes de fora disseram do seu sistema, e quando o Ronda as leu. Nenhum valor de chave, token ou senha fica aqui.",
+  "versao": 1,
+  "conexoes": {
+    "alertas-de-biblioteca": {
+      "estado": "ligada",
+      "visto_em": "2026-12-01T12:00:00.000Z",
+      "leitura": {
+        "em": "2026-12-01T12:00:00.000Z",
+        "commit": "abc1234",
+        "fonte": "gh api dos alertas de dependência",
+        "tipo": "bibliotecas",
+        "alertas": [
+          {
+            "pacote": "biblioteca-de-imagem",
+            "ecossistema": "npm",
+            "versao": "2.1.0",
+            "id": "GHSA-xxxx-yyyy-zzzz",
+            "gravidade": "high",
+            "escopo": "producao",
+            "alcance": "alcanca",
+            "porque": "a rota abre a imagem que o cliente manda",
+            "achado": "F-001"
+          },
+          {
+            "pacote": "ferramenta-de-teste",
+            "versao": "9.0.1",
+            "id": "GHSA-aaaa-bbbb-cccc",
+            "gravidade": "critical",
+            "escopo": "desenvolvimento",
+            "alcance": "sem-alcance",
+            "porque": "só roda nos testes, não vai para produção"
+          },
+          {
+            "pacote": "leitor-de-planilha",
+            "alcance": "a-avaliar"
+          }
+        ]
+      }
+    },
+    "alertas-de-segredo": {
+      "estado": "desligada",
+      "visto_em": "2026-12-01T12:00:00.000Z",
+      "motivo": "o repositório não tem os alertas de segredo ligados no GitHub",
+      "commit": "abc1234"
+    },
+    "auditoria-de-pacotes": {
+      "estado": "nao-se-aplica",
+      "visto_em": "2026-12-01T12:00:00.000Z",
+      "motivo": "o projeto não tem gerenciador de pacotes com auditoria",
+      "commit": "abc1234"
+    },
+    "historico-do-git": {
+      "estado": "ligada",
+      "visto_em": "2026-12-02T12:00:00.000Z",
+      "leitura": {
+        "em": "2026-12-02T12:00:00.000Z",
+        "commit": "abc1234",
+        "fonte": "git log, só commit e nome de arquivo",
+        "tipo": "segredos",
+        "segredos": [
+          {
+            "tipo": "chave secreta do meio de pagamento",
+            "arquivo": "config/pagamento.js",
+            "commit": "0123456789ab",
+            "linha": 12,
+            "valido": "sim",
+            "acesso": "cobra e estorna em nome da loja",
+            "achado": "F-002"
+          },
+          {
+            "tipo": "senha de exemplo na documentação",
+            "arquivo": "docs/instalar.md",
+            "valido": "nao",
+            "porque": "é valor de exemplo, nunca valeu"
+          }
+        ]
+      }
+    },
+    "provedor": {
+      "estado": "ligada",
+      "visto_em": "2026-12-02T12:00:00.000Z",
+      "commit": "abc1234"
+    },
+    "visao-de-fora": {
+      "estado": "ligada",
+      "visto_em": "2026-12-03T12:00:00.000Z",
+      "leitura": {
+        "em": "2026-12-03T12:00:00.000Z",
+        "commit": "abc1234",
+        "fonte": "leituras de páginas e arquivos públicos, sem conta",
+        "tipo": "fora",
+        "endereco": "http://127.0.0.1:56380",
+        "requisicoes": 9,
+        "itens": [
+          {
+            "nome": "/copia-do-banco.sql",
+            "tipo": "arquivo",
+            "resultado": "exposto",
+            "nota": "responde 200 com o conteúdo",
+            "achado": "F-003"
+          },
+          {
+            "nome": "cabeçalhos de proteção do navegador",
+            "tipo": "cabeçalho",
+            "resultado": "ok",
+            "nota": "a página inicial manda os quatro"
+          }
+        ]
+      }
+    }
+  }
+}

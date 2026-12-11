@@ -1,5 +1,6 @@
 // As conexões: o registro do que as fontes de fora dizem, o alcance de cada alerta, o segredo sem o valor, o que só
-// existe no ar, a visão de fora dentro do teto, e a aba do painel (o agrupamento por fonte está em test/abas.test.ts).
+// existe no ar, a visão de fora dentro do teto, e a aba do painel (o grupo de cada conexão está em test/abas.test.ts;
+// a conexão aberta, a receita e os sinais, em test/sinais.test.ts).
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,7 +11,7 @@ import { autorizar } from '../plugin/src/autorizacao.ts';
 import { rodar } from '../plugin/src/cli.ts';
 import { gravarInspecao, lerCobertura, percentualConferido, registrarOlhadas } from '../plugin/src/cobertura.ts';
 import { linhaDasConexoes } from '../plugin/src/comandos/conexao.ts';
-import { CONEXOES, conexoesAFazer, DIAS_DA_LEITURA, gravarLeitura, IDS_DAS_CONEXOES, lerConexoes, marcarConexoes, situacaoDasConexoes, temSegredo, TETO_DA_VISAO_DE_FORA } from '../plugin/src/conexoes.ts';
+import { conexoesAFazer, DIAS_DA_LEITURA, gravarLeitura, IDS_CONHECIDOS, lerConexoes, RECEITAS_CONHECIDAS, marcarConexoes, situacaoDasConexoes, temSegredo, TETO_DA_VISAO_DE_FORA } from '../plugin/src/conexoes.ts';
 import { gravarEvidencia } from '../plugin/src/evidencia.ts';
 import { lerSituacao, seloDaArea } from '../plugin/src/painel/dados.ts';
 import { NAO_DEU_PARA_VER_TITULO, paginaDaSituacao, TITULO_DAS_CONEXOES } from '../plugin/src/painel/pagina.ts';
@@ -77,20 +78,21 @@ function tudoDoRonda(dir: string): string {
 
 const ctx = (achados: string[] = [], autorizado = false, commit?: string) => ({ achados: new Set(achados), partes: new Set(partes.partes.flatMap((x) => [x.id, x.nome])), autorizado, ...(commit ? { commit } : {}) });
 
-test('o registro: seis conexões com a frase do que destravam; estado com motivo; a leitura fica quando a conexão desliga', () => {
+test('o registro: seis receitas conhecidas com a frase do que destravam; estado com motivo; a leitura fica quando a conexão desliga', () => {
   const p = projeto();
-  assert.equal(CONEXOES.length, 6);
-  for (const c of CONEXOES) {
+  assert.equal(RECEITAS_CONHECIDAS.length, 6);
+  assert.deepEqual(RECEITAS_CONHECIDAS.map((c) => c.id), [...IDS_CONHECIDOS]);
+  for (const c of RECEITAS_CONHECIDAS) {
     // Cada conexão diz, em palavras simples, o que destrava, o que lê, o que a pessoa faz para ligar e a frase pronta.
     for (const campo of [c.destrava, c.le, c.ligar, c.descobrir]) assert.ok(campo.length > 20, `${c.id}: ${campo}`);
     assert.ok(c.nome.length > 5);
     assert.match(c.pedido, /^Ronda, .+\.$/);
   }
-  assert.equal(new Set(CONEXOES.map((c) => c.pedido)).size, 6);
+  assert.equal(new Set(RECEITAS_CONHECIDAS.map((c) => c.pedido)).size, 6);
   // Sem registro, tudo está por verificar, e ninguém pergunta nada à pessoa.
   assert.deepEqual(situacaoDasConexoes({}, agora).map((c) => c.aFazer), Array(6).fill('verificar'));
 
-  assert.throws(() => marcarConexoes(p.conexoes, p.travas, ['nao-existe'], 'ligada', undefined, agora), /não é uma conexão do Ronda/);
+  assert.throws(() => marcarConexoes(p.conexoes, p.travas, ['nao-existe'], 'ligada', undefined, agora), /valem para as receitas conhecidas .+ Uma conexão aberta entra com a receita aprovada/);
   assert.throws(() => marcarConexoes(p.conexoes, p.travas, ['provedor'], 'desligada', undefined, agora), /diga por que está desligada/);
   assert.throws(() => marcarConexoes(p.conexoes, p.travas, ['provedor'], 'nao-se-aplica', ' ', agora), /por que não se aplica/);
   assert.equal(existsSync(p.conexoes), false);
@@ -346,16 +348,17 @@ test('a visão de fora: só com o sim gravado, dentro do teto de requisições, 
   assert.match(p.saida.join('\n'), /30 requisições \(o teto é 30\): 1 coisa exposta \(F-001\)/);
 });
 
-test('o bloco do painel: a conexão desligada diz o que destrava e o que a pessoa faz, sem cor de defeito e sem mexer na conta do que foi conferido', () => {
+test('a aba do painel: a conexão desligada não aparece como conexão, vira uma sugestão com o que falta e o passo para ligar, sem cor de defeito e sem mexer na conta do que foi conferido', () => {
   const p = projeto();
   const cob = join(p.dados, 'cobertura.json');
   registrarOlhadas([{ parte: 'cadastro', resultado: 'sem-vulnerabilidade', nota: 'o cadastro só cria a conta de quem pede' }], partes, cob, { agora });
   const antes = lerSituacao(abrirPasta(p.raiz), { agora, semGit: true });
-  // Antes de qualquer verificação, o bloco é uma linha só, com a frase pronta.
+  // Antes de qualquer conexão, a aba diz o que é uma conexão e dá a frase pronta para descobrir o que dá para conectar.
   assert.equal(antes.conexoes.verificadas, false);
+  assert.deepEqual([antes.conexoes.conectadas.length, antes.conexoes.sugestoes.length], [0, 0]);
   const curto = paginaDaSituacao(antes);
   assert.match(curto, new RegExp(`<h2 id="t-conexoes">${TITULO_DAS_CONEXOES}</h2>`));
-  assert.match(curto, /Ronda, o que as minhas conexões dizem\?/);
+  assert.match(curto, /Ronda, o que dá para conectar no meu sistema\?/);
   assert.doesNotMatch(curto, /data-id="conexao:/);
 
   assert.equal(p.cli('conexao', 'desligada', 'alertas-de-biblioteca', 'alertas-de-segredo', '--motivo', 'o repositório não tem os alertas ligados no GitHub'), 0);
@@ -368,12 +371,15 @@ test('o bloco do painel: a conexão desligada diz o que destrava e o que a pesso
   assert.deepEqual(s.areas.map((a) => [a.nome, a.status]), antes.areas.map((a) => [a.nome, a.status]));
   const html = paginaDaSituacao(s);
   const bloco = html.slice(html.indexOf('data-id="conexoes"'), html.indexOf('</section>', html.indexOf('data-id="conexoes"')));
-  for (const id of IDS_DAS_CONEXOES) assert.match(bloco, new RegExp(`data-id="conexao:${id}"`));
-  const def = CONEXOES.find((c) => c.id === 'alertas-de-biblioteca')!;
-  assert.ok(bloco.includes('O que destrava') && bloco.includes('fica sabendo quando uma biblioteca que o seu sistema usa tem uma falha conhecida'));
+  // Nenhuma das seis está conectada: nenhuma tem grupo na aba. As duas desligadas ficam na linha de sugestões do fim.
+  for (const id of IDS_CONHECIDOS) assert.doesNotMatch(bloco, new RegExp(`data-id="conexao:${id}"`));
+  assert.deepEqual(s.conexoes.sugestoes.map((x) => x.nome), ['Alertas de biblioteca do GitHub', 'Alertas de segredo do GitHub']);
+  const def = RECEITAS_CONHECIDAS.find((c) => c.id === 'alertas-de-biblioteca')!;
+  assert.ok(bloco.includes('data-id="sugestoes"') && bloco.includes('fica sabendo quando uma biblioteca que o seu sistema usa tem uma falha conhecida'));
   assert.ok(bloco.includes('Dependabot alerts') && bloco.includes(def.pedido));
   assert.match(bloco, /o repositório não tem os alertas ligados no GitHub/);
-  assert.match(bloco, /o projeto não tem gerenciador de pacotes/);
+  // A que não se aplica não vira sugestão: o projeto não tem o que ela lê.
+  assert.doesNotMatch(bloco, /o projeto não tem gerenciador de pacotes/);
   assert.doesNotMatch(bloco, /st-vulneravel|st-suspeitas/);
 
   // A consulta do Claude: o que cada uma pede, a frase da pessoa, e que desligada não é defeito.

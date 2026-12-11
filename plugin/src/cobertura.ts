@@ -12,7 +12,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Inspection } from './achados.ts';
-import { definicaoDe, IDS_DAS_CONEXOES } from './conexoes.ts';
+import { IDS_CONHECIDOS } from './conexoes.ts';
 import { mascarar } from './guard.ts';
 import { estimativaDaArea, minutosDe, tempoEmTexto } from './estimativa.ts';
 import { writeFileAtomic } from './lock.ts';
@@ -36,7 +36,7 @@ export interface Olhada {
   achados?: string[];
   /** A versão do que estava no ar (o commit curto), quando havia. */
   versao?: string;
-  /** No "não deu para ver": a conexão que resolveria (o id de src/conexoes.ts). */
+  /** No "não deu para ver": a conexão que resolveria (uma receita conhecida de src/conexoes.ts, ou uma conexão aberta do projeto). */
   conexao?: string;
   /** Na parte que depende do provedor: como a configuração foi vista no ar (o conector, a resposta pública, a pessoa). */
   visto_no_ar?: string;
@@ -119,7 +119,8 @@ export function normalizarItem(it: ItemOlhado): ItemOlhado {
 const PULADA_SEM_MOTIVO_REAL = /(nesta rodada|não deu tempo|nao deu tempo|sem tempo|falta de tempo|por tempo|por brevidade|fica(?:m)? para (?:a )?(?:próxima|proxima|depois|outra)|próxima rodada|proxima rodada|outra rodada|depois eu|não priorizad[ao]|nao priorizad[ao]|baixa prioridade)/i;
 
 /** Confere e grava as olhadas (uma ou muitas de uma vez). Devolve os problemas; com problema, nada é gravado. */
-export function registrarOlhadas(itens: readonly ItemOlhado[], partes: Pick<Partes, 'partes'>, arquivo: string, opcoes: { agora?: Date; versao?: string } = {}): string[] {
+export function registrarOlhadas(itens: readonly ItemOlhado[], partes: Pick<Partes, 'partes'>, arquivo: string, opcoes: { agora?: Date; versao?: string; /** Os ids das conexões abertas deste projeto: também resolvem o que não deu para ver. */ conexoes?: readonly string[] } = {}): string[] {
+  const conexoes = [...IDS_CONHECIDOS, ...(opcoes.conexoes ?? [])];
   const ids = new Map(partes.partes.map((p) => [p.id, p]));
   const porNome = new Map(partes.partes.map((p) => [p.nome.toLowerCase(), p]));
   const problemas: string[] = [];
@@ -150,8 +151,8 @@ export function registrarOlhadas(itens: readonly ItemOlhado[], partes: Pick<Part
         problemas.push(`${onde}: "nao-deu-para-ver" precisa dizer o que o código mostra e o que não deu para ver (nota).`);
         return;
       }
-      if (!it.conexao || !definicaoDe(it.conexao)) {
-        problemas.push(`${onde}: "nao-deu-para-ver" precisa da conexão que resolveria ("conexao": ${IDS_DAS_CONEXOES.join(', ')}).`);
+      if (!it.conexao || !conexoes.includes(it.conexao)) {
+        problemas.push(`${onde}: "nao-deu-para-ver" precisa da conexão que resolveria ("conexao": ${conexoes.join(', ')}).`);
         return;
       }
     }

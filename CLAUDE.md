@@ -24,12 +24,25 @@ O arquivo se recarrega sozinho a cada 5 minutos com um `<meta refresh>`, sem scr
 arquivo (`situacao.html`, `situacao-conexoes.html`, `situacao-fechadas.html`), porque o navegador não recarrega a
 página que tem `#aba` no endereço. Todo comando que muda dado regrava o arquivo no fim, uma vez (o CLI, em
 `MANTEM_O_PAINEL`), só se a página sairia diferente, e a falha ao regravar nunca derruba o comando. O "Atualizado
-em" é a hora da última gravação. O gancho de início de sessão não regrava nada. O desenho está no documento do dono (link na memória da sessão, não aqui).
+em" é a hora da última gravação. O gancho de início de sessão não regrava nada.
 Desde a 1.19.1, montar o painel num repositório grande custa décimos de segundo, não segundos: o que o git respondeu
 fica em `.ronda/dados/producao/leitura-do-git.json` (`ConsultasAoGit.comMemoria`, em `src/producao.ts`), amarrado ao
 commit de produção e ao HEAD, fora da marca dos dados; mudou um dos dois, tudo é relido. O que o git não achou nunca é
 guardado como certo. E a conta de quais áreas e partes mudaram no ar (`LeituraDoQueMudou`) usa um índice no lugar de
 perguntar a `tocaAArea` parte por parte: o resultado é o mesmo (o teste `test/leitura-do-git.test.ts` compara os dois).
+Desde a 1.20, as conexões são
+abertas e trazem sinais: não há lista fechada, qualquer nome é aceito (`ronda conexao conecta`), e as seis das
+versões anteriores viraram receitas conhecidas (`RECEITAS_CONHECIDAS` em `src/conexoes.ts`, com as mesmas regras). A
+receita de uma conexão aberta é a lista de sinais que a pessoa aprovou (o nome em linguagem de negócio, o tipo
+`seguranca` ou `saude`, a unidade, como ler e a faixa normal), gravada em `.ronda/dados/conexoes.json` (versão 2; a
+versão 1 continua lendo) com quem aprovou e quando; as leituras ficam em `.ronda/dados/sinais.json`, até
+`TETO_DO_HISTORICO` por sinal, uma por dia. O valor de um sinal é um número ou um estado de um conjunto fixo, nunca
+uma lista de gente ou de endereços, e toda leitura traz os mesmos sinais da receita. Quem decide o "fora do normal" é
+o código (`src/sinais.ts`: limite fixo aprovado, estado esperado, ou a mediana das leituras anteriores; com poucas,
+"ainda sem base de comparação"), nunca a opinião de quem leu, e sinal fora do normal não é vulnerabilidade sozinho
+(regras 22 a 24 do juiz). No painel, a aba Conexões mostra só o conectado, um grupo `<details>` por conexão, com as
+sugestões no fim (quem as grava é a sessão, `ronda conexao sugere`), e a aba Painel ganha uma faixa no topo só quando
+há sinal fora do normal. O desenho está no documento do dono (link na memória da sessão, não aqui).
 
 ## Regras
 
@@ -40,7 +53,8 @@ perguntar a `tocaAArea` parte por parte: o resultado é o mesmo (o teste `test/l
    próprio repositório (`src/producao.ts`: só leitura, pelo git e pelas credenciais da pessoa, sem pedir senha).
    Quem consulta uma fonte de fora (uma conexão) é o Claude da pessoa, com o que ela já tem ligado (o `gh` já
    autenticado, o comando de auditoria do gerenciador de pacotes do projeto, um conector só de leitura), e só com
-   leituras: o CLI recebe, confere, mascara, guarda e mostra (`src/conexoes.ts` não importa rede nem processo). O
+   leituras: o CLI recebe, confere, mascara, guarda e mostra (`src/conexoes.ts` e `src/sinais.ts` não importam rede nem processo). De um provedor ficam
+   números e estados, nunca credenciais nem lista de gente ou de endereços. O
    Ronda não instala ferramenta, não cria conta, não aceita termo, não faz login por ninguém e não muda
    configuração de repositório nem de provedor. O valor de um segredo nunca entra em `.ronda/`, na saída do CLI,
    no painel nem em commit. A visão de fora é comprovação: só com o sim, só leituras sem conta, no máximo
@@ -65,8 +79,8 @@ perguntar a `tocaAArea` parte por parte: o resultado é o mesmo (o teste `test/l
    funcionalidade nova. O plugin é instalado pelo GitHub, e o `claude plugin update` só entrega versão nova.
 9. **O painel reflete o que está no ar.** A inspeção lê o código de `<remoto>/<branch de produção>`, nunca a pasta de
    trabalho (`src/producao.ts`), e o Claude da pessoa nunca faz pergunta técnica: decide e diz no painel. As únicas
-   perguntas são o sim das comprovações e, no conserto, o sim para a correção que muda o comportamento e o sim para
-   deixar o teste de regressão no projeto.
+   perguntas são o sim das comprovações, o sim para a lista de sinais de uma conexão (em linguagem de negócio) e, no
+   conserto, o sim para a correção que muda o comportamento e o sim para deixar o teste de regressão no projeto.
 10. **O que roda sozinho é só o aviso, e ele é barato.** O gancho de `SessionStart` não usa a rede, não consulta
     conexão nenhuma, chama o `git` no
     máximo uma vez (nunca uma vez por achado ou por área), só escreve em `.ronda/dados/aviso.json`, termina sempre com
