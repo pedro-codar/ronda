@@ -9,7 +9,7 @@ import { addFinding, caminhoDoTeste, changeFinding, FindingError, loadFindingSta
 import { montarBrief } from '../plugin/src/brief.ts';
 import { rodar } from '../plugin/src/cli.ts';
 import { lerSituacao } from '../plugin/src/painel/dados.ts';
-import { FRASES, NENHUMA_FECHADA, paginaDaSituacao, PARA_QUE_SERVEM_AS_FECHADAS, PROTEGIDA_POR_TESTE, SEM_TESTE, TITULO_DAS_FECHADAS } from '../plugin/src/painel/pagina.ts';
+import { FRASES, NENHUMA_FECHADA, paginaDaSituacao, semTesteAutomatico, comTesteAutomatico, TITULO_DAS_FECHADAS } from '../plugin/src/painel/pagina.ts';
 import { abrirPasta } from '../plugin/src/projeto.ts';
 import { evidenciaDeTeste } from './apoio.ts';
 
@@ -148,9 +148,14 @@ test('o painel: as vulnerabilidades fechadas, as protegidas por teste e as sem t
   assert.equal(s.numeros.vulnerabilidades, 0);
   const html = paginaDaSituacao(s);
   assert.match(html, new RegExp(`<h2 id="t-fechadas">${TITULO_DAS_FECHADAS}</h2>`));
-  // No topo da aba, para que ela serve; depois, primeiro as sem teste (com a frase pronta) e só então as protegidas.
-  assert.ok(html.includes(PARA_QUE_SERVEM_AS_FECHADAS) && !html.includes(NENHUMA_FECHADA));
-  assert.match(PARA_QUE_SERVEM_AS_FECHADAS, /guardadas por um teste automático.*se alguém desfizer a correção, ele falha antes de a mudança ir para o ar.*pode ser desfeita sem ninguém perceber/s);
+  // A aba não tem parágrafo de abertura: o título de cada grupo e uma frase curta dizem, sozinhos, o que é e por que
+  // importa. Primeiro as sem teste (com a frase pronta) e só então as protegidas.
+  assert.ok(!html.includes(NENHUMA_FECHADA));
+  assert.doesNotMatch(html, /Esta aba mostra|<p class="explica">[^<]*teste automático/);
+  assert.match(html, /<h3>Podem ser desfeitas sem ninguém perceber \(3\)<\/h3>\s*<p class="pequeno">Não têm teste automático: se alguém desfizer uma, só a próxima inspeção do Ronda percebe\.<\/p>/);
+  assert.match(html, /<h3>Guardadas por um teste automático \(1\)<\/h3>\s*<p class="pequeno">Se alguém desfizer esta correção, o teste falha antes de a mudança ir para o ar\.<\/p>/);
+  assert.equal(semTesteAutomatico(1), 'Não tem teste automático: se alguém a desfizer, só a próxima inspeção do Ronda percebe.');
+  assert.equal(comTesteAutomatico(2), 'Se alguém desfizer uma destas correções, o teste falha antes de a mudança ir para o ar.');
   const [semTeste, pedido, protegidas] = ['data-id="fechadas:sem-teste"', FRASES.testes, 'data-id="fechadas:protegidas"'].map((t) => html.indexOf(t)) as [number, number, number];
   assert.ok(semTeste > 0 && semTeste < pedido && pedido < protegidas, `${semTeste} ${pedido} ${protegidas}`);
   assert.match(html, /<h3>Podem ser desfeitas sem ninguém perceber \(3\)<\/h3>/);
@@ -159,14 +164,16 @@ test('o painel: as vulnerabilidades fechadas, as protegidas por teste e as sem t
     const onde = html.indexOf(`data-id="fechada:${id}"`);
     assert.ok(grupo === protegidas ? onde > protegidas : onde > semTeste && onde < protegidas, id);
   }
-  // O rótulo da aba diz quantas ficaram sem teste, e a aba Painel tem uma linha só, que leva à aba.
+  // O rótulo da aba diz quantas ficaram sem teste; a aba Painel não repete isso numa faixa.
   assert.match(html, /<a class="aba" href="#fechadas" data-aba="fechadas">Fechadas <span class="aba-n">3 sem teste<\/span>/);
-  assert.match(html, /<a class="resumo" href="#fechadas" data-id="resumo:fechadas"><b>Fechadas<\/b><span>4 vulnerabilidades corrigidas · 3 correções podem ser desfeitas sem ninguém perceber<\/span>/);
+  assert.doesNotMatch(html, /data-id="resumo:fechadas"|Ver as fechadas/);
   const item = (id: string) => new RegExp(`data-id="fechada:${id}"[^\\n]*`).exec(html)?.[0] ?? '';
-  assert.ok(item(a.id).includes(PROTEGIDA_POR_TESTE) && item(a.id).includes('<code>test/notas.test.js</code>'), item(a.id));
-  assert.ok(item(b.id).includes(SEM_TESTE) && item(b.id).includes('não está mais no projeto'), item(b.id));
-  assert.ok(item(c.id).includes(SEM_TESTE) && item(c.id).includes('o projeto não tem framework de teste'), item(c.id));
-  assert.ok(item(d.id).includes(SEM_TESTE) && !item(d.id).includes(PROTEGIDA_POR_TESTE), item(d.id));
+  // Cada linha diz só o que é dela (o arquivo do teste, ou por que ficou sem): o grupo já diz se tem teste ou não.
+  assert.ok(item(a.id).includes('</span> · <code>test/notas.test.js</code></li>'), item(a.id));
+  assert.ok(item(b.id).includes('não está mais no projeto'), item(b.id));
+  assert.ok(item(c.id).includes('o projeto não tem framework de teste'), item(c.id));
+  assert.ok(/fechada em \d\d\/\d\d\/\d{4}<\/span><\/li>/.test(item(d.id)), item(d.id));
+  assert.doesNotMatch(html, /Sem teste automático|Protegida por teste|class="status st-(aviso|limpa)">(Sem|Protegida)/);
   assert.ok(html.includes(FRASES.testes));
   // a foto do painel continua sem script
   assert.doesNotMatch(html, /<script/);

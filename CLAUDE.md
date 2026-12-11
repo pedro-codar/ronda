@@ -54,7 +54,17 @@ que vieram dela) e "Falta ligar"; os serviços sem nada ligado ficam no fim, em 
 uma vez (o que está na linha não volta no detalhe), e todo número concorda em singular e plural. As logos
 (`src/painel/logos.ts`) são SVG em linha, do Simple Icons (CC0 1.0; a origem está no arquivo e no `plugin/NOTICE`):
 nada é buscado na rede, a CSP é a mesma, e o serviço sem logo usa a inicial. O desenho está no documento do dono
-(link na memória da sessão, não aqui).
+(link na memória da sessão, não aqui). Desde a 1.21.1, o serviço aberto segue o padrão de uma área da aba Painel: o
+bloco das vulnerabilidades é o mesmo componente (`blocoDeVulnerabilidades`, em `src/painel/pagina.ts`) e vem
+primeiro, só quando há, com a frase para pedir o conserto no fim; cada cartão diz de qual leitura veio e o que a fonte
+apontou, dentro do próprio detalhe; depois vêm "Leituras ligadas" e "Falta ligar". A situação de um serviço é dita uma
+vez, pelo selo: a frase ao lado só diz quantas leituras estão ligadas e quantas faltam, e o que o selo não diz. O topo
+de toda aba é uma linha só ("Atualizado em ... · recarrega sozinha a cada 5 minutos"); o que é de sempre (o que está no
+ar e de onde vem, que o painel é só de consulta, o que a recarga faz) fica no rodapé. As abas Painel e Fechadas
+seguem a mesma regra: a aba Painel não repete as outras duas (só uma linha com link quando há vulnerabilidade vinda de
+conexão), o que é cada nível está no ⓘ do cartão dele, e na aba Fechadas quem diz se há teste é o título do grupo, com
+uma frase, não um rótulo em cada linha. Texto de tela que só explica o que a tela já mostra é para cortar, não para
+reescrever.
 
 ## Regras
 
