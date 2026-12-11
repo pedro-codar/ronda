@@ -7,8 +7,9 @@
 //     producao.json                         de onde sai o que está no ar (src/producao.ts)
 //   <projeto>/.ronda/dados/                 fica nesta máquina (o .gitignore do .ronda o deixa fora do git)
 //     achados.json, inspecoes/, cobertura.json, rodada.json, autorizacao.json, contas-de-teste.json (as contas
-//     que o Ronda criou no sistema da pessoa, src/contas.ts), conexoes.json (o que as fontes de fora disseram,
-//     src/conexoes.ts), o painel em arquivo (situacao.html, situacao-conexoes.html, situacao-fechadas.html e
+//     que o Ronda criou no sistema da pessoa, src/contas.ts), conexoes.json (as conexões: o que as fontes de fora
+//     disseram e a receita aprovada de cada uma, src/conexoes.ts), sinais.json (as últimas leituras de cada sinal:
+//     números e estados, src/sinais.ts), o painel em arquivo (situacao.html, situacao-conexoes.html, situacao-fechadas.html e
 //     painel-gravado.json, src/painel/arquivo.ts), producao/, travas/,
 //     agenda.json e agenda/ (a atualização automática, src/agenda.ts)
 //
@@ -51,6 +52,7 @@ export function caminhos(p: Pick<Pasta, 'rondaDir' | 'dadosDir'>) {
     situacao: join(p.dadosDir, 'situacao.html'),
     contas: join(p.dadosDir, 'contas-de-teste.json'),
     conexoes: join(p.dadosDir, 'conexoes.json'),
+    sinais: join(p.dadosDir, 'sinais.json'),
   };
 }
 

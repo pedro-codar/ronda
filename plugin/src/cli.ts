@@ -95,15 +95,24 @@ git dele) e em <projeto>/.ronda/dados/ (o que é desta máquina, fora do git).
         as contas de teste que o Claude criou no sistema da pessoa (.ronda/dados/contas-de-teste.json): cada uma
         registrada logo que nasce; no fim da área, listadas para a pessoa decidir. Nada é apagado sem o sim dela, e só
         o que está no registro
-  conexao [ver] | conexao ligada <id> ... | conexao desligada <id> ... --motivo "..." | conexao nao-se-aplica <id> ...
-        --motivo "..." | conexao grava <id> --arquivo <json>
-        o que as fontes de fora dizem do sistema, num lugar só (.ronda/dados/conexoes.json): alertas-de-biblioteca e
-        alertas-de-segredo (o GitHub, pelo gh da pessoa), auditoria-de-pacotes (o gerenciador de pacotes do projeto),
-        historico-do-git, provedor (um conector só de leitura na sessão) e visao-de-fora (o que um desconhecido vê,
-        só com o sim das comprovações e até 30 requisições). Quem consulta é o Claude; este comando não usa a rede:
-        diz o que cada conexão pede agora, e o grava recebe a leitura já julgada (cada alerta com o alcance; o
-        segredo sem o valor, nunca; o que só existe no ar com a parte). Desligada não é defeito: o painel diz o que
-        ela destrava e o que a pessoa faz para ligar
+  conexao [ver] | conexao conecta <nome> --arquivo <receita.json> --por "<quem aprovou>" | conexao receita <id> |
+        conexao grava <id> --arquivo <json> | conexao nao-deu <id> --motivo "..." | conexao desconecta <id> |
+        conexao sugere --arquivo <json> | conexao ligada <id> ... | conexao desligada <id> ... --motivo "..." |
+        conexao nao-se-aplica <id> ... --motivo "..."
+        as conexões do projeto, num lugar só (.ronda/dados/conexoes.json; as leituras dos sinais em sinais.json).
+        Qualquer nome é aceito: a pessoa conecta o que quiser (o banco gerenciado, a hospedagem, a proteção na
+        borda). O conecta grava a receita que ela aprovou (os sinais em linguagem de negócio, como ler cada um e a
+        faixa normal; nunca uma credencial), com quem aprovou e quando; o grava recebe o valor de cada sinal da
+        receita (os mesmos, sempre: número ou estado, nunca uma lista de gente ou de endereços); o nao-deu guarda
+        o motivo da leitura que falhou, sem inventar número; o desconecta tira a conexão sem apagar os achados que
+        vieram dela; o sugere guarda o que o projeto usa e ainda dá para conectar. "Fora do normal" é decidido pelo
+        Ronda (o limite aprovado, ou a comparação com as leituras anteriores) e não é vulnerabilidade sozinho.
+        As receitas conhecidas, que a inspeção cuida sozinha: alertas-de-biblioteca e alertas-de-segredo (o GitHub,
+        pelo gh da pessoa), auditoria-de-pacotes (o gerenciador de pacotes do projeto), historico-do-git, provedor
+        (um conector só de leitura na sessão) e visao-de-fora (o que um desconhecido vê, só com o sim das
+        comprovações e até 30 requisições); nelas, o grava recebe a leitura já julgada (cada alerta com o alcance;
+        o segredo sem o valor, nunca; o que só existe no ar com a parte). Quem consulta é o Claude; este comando
+        não usa a rede
   aprendi --tipo <negocio|sistema|inspecao|falso-alarme> --texto "..."
         o que a rodada ensinou sobre este projeto (.ronda/aprendizado.json)
   painel [--sem-abrir]
@@ -156,7 +165,7 @@ export const COMANDOS: Readonly<Record<string, readonly string[]>> = {
   pendencia: ['nova', 'lista', 'responder', 'resolver'],
   autorizar: ['ver', 'retirar'],
   conta: ['nova', 'lista', 'apagada', 'manter'],
-  conexao: ['ver', 'ligada', 'desligada', 'nao-se-aplica', 'grava'],
+  conexao: ['ver', 'conecta', 'receita', 'grava', 'nao-deu', 'desconecta', 'sugere', 'ligada', 'desligada', 'nao-se-aplica'],
   aprendi: [],
   situacao: [],
   painel: ['servir'],
@@ -330,7 +339,7 @@ function executar(argv: string[], comProjeto: (pasta: string | undefined) => voi
           out,
         );
       case 'conexao':
-        return runConexao(projeto, sub, args, { ...(v.arquivo ? { arquivo: v.arquivo } : {}), ...(v.motivo ? { motivo: v.motivo } : {}) }, out);
+        return runConexao(projeto, sub, args, { ...(v.arquivo ? { arquivo: v.arquivo } : {}), ...(v.motivo ? { motivo: v.motivo } : {}), ...(v.por ? { por: v.por } : {}) }, out);
       case 'aprendi':
         return runAprendi(projeto, { ...(v.texto ? { texto: v.texto } : {}), ...(v.tipo ? { tipo: v.tipo } : {}) }, out);
       case 'situacao':
